@@ -9,7 +9,7 @@ PYTEST         = pytest
 SRC_DIRS       = src tests
 
 .PHONY: all setup update-env install-hooks test test-cov lint format clean \
-        check-env data mlflow-ui help
+        check-env data data-m5 data-fred data-check mlflow-ui help
 
 # ─── Ayuda ────────────────────────────────────────────────────────────────────
 help:
@@ -26,6 +26,10 @@ help:
 	@echo "  make check-env      Verifica versiones clave del entorno"
 	@echo "  make mlflow-ui      Lanza la UI de MLflow en localhost:5000"
 	@echo "  make clean          Elimina archivos temporales de Python/pytest"
+	@echo "  make data           Descarga M5 (~3 GB) + FRED (idempotente)"
+	@echo "  make data-m5        Solo M5 — verifica o descarga"
+	@echo "  make data-fred      Solo FRED — verifica o descarga"
+	@echo "  make data-check     Verifica integridad sin re-descargar"
 	@echo ""
 
 # ─── Entorno ──────────────────────────────────────────────────────────────────
@@ -93,3 +97,28 @@ clean:
 	find . -type f -name ".coverage" -delete
 	find . -type f -name "*.log" -delete
 	@echo "  ✓ Limpieza completada."
+
+# ─── Datos ────────────────────────────────────────────────────────────────────
+.PHONY: data data-m5 data-fred data-check
+
+data: data-m5 data-fred
+	@echo "  ✓ Pipeline de datos completo."
+
+data-m5:
+	@echo "  → Verificando M5 dataset..."
+	@python src/data/download_m5.py || \
+	  (echo "  → M5 no encontrado. Descargando (~3 GB, varios minutos)..." && \
+	   python src/data/download_m5.py --force)
+
+data-fred:
+	@if [ -f "data/raw/fred/fred_all_series.csv" ]; then \
+	  echo "  FRED ya descargado — omitiendo."; \
+	else \
+	  echo "  → Descargando series FRED..."; \
+	  python src/data/etl_fred.py; \
+	fi
+
+data-check:
+	@echo "  → Verificando integridad de datos..."
+	@python src/data/download_m5.py --check-only
+	@python src/data/etl_fred.py --check-only
