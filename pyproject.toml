@@ -77,7 +77,9 @@ source = ["src"]
 omit = [
     "tests/*",
     "*/site-packages/*",
-    "src/api/main.py",   # testeado con locust, no con pytest
+    "src/api/main.py",        # testeado con locust, no con pytest
+    "src/data/download_m5.py",  # script de ingesta — requiere dataset real (~430 MB)
+    "src/data/etl_fred.py",     # script de ingesta — requiere llamadas reales a FRED API
 ]
 
 [tool.coverage.report]

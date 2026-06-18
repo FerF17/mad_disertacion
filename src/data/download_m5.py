@@ -59,23 +59,31 @@ def _setup_kaggle_credentials() -> None:
     """
     load_dotenv(PROJECT_ROOT / ".env")
 
-    username = os.getenv("KAGGLE_USERNAME")
     key = os.getenv("KAGGLE_KEY")
 
-    if not username or not key:
+    if not key:
         raise EnvironmentError(
-            "Las variables KAGGLE_USERNAME y KAGGLE_KEY deben estar definidas en .env. "
+            "La variable KAGGLE_KEY debe estar definida en .env. "
             "Obtener credenciales en: https://www.kaggle.com/settings → API"
         )
 
     kaggle_dir = Path.home() / ".kaggle"
     kaggle_dir.mkdir(parents=True, exist_ok=True)
 
-    kaggle_json = kaggle_dir / "kaggle.json"
-    kaggle_json.write_text(json.dumps({"username": username, "key": key}))
-    kaggle_json.chmod(0o600)
-
-    logger.info("Credenciales de Kaggle configuradas en %s", kaggle_json)
+    # Tokens KGAT_ usan Bearer auth via variable de entorno KAGGLE_API_TOKEN.
+    # Eliminar kaggle.json viejo para evitar que la librería lo lea primero.
+    if key.startswith("KGAT_"):
+        old_json = kaggle_dir / "kaggle.json"
+        if old_json.exists():
+            old_json.unlink()
+        os.environ["KAGGLE_API_TOKEN"] = key
+        logger.info("Credenciales de Kaggle (KGAT_) configuradas via KAGGLE_API_TOKEN")
+    else:
+        username = os.getenv("KAGGLE_USERNAME")
+        kaggle_json = kaggle_dir / "kaggle.json"
+        kaggle_json.write_text(json.dumps({"username": username, "key": key}))
+        kaggle_json.chmod(0o600)
+        logger.info("Credenciales de Kaggle configuradas en %s", kaggle_json)
 
 
 def _compute_md5(filepath: Path, chunk_size: int = 8192) -> str:

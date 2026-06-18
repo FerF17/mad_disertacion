@@ -19,8 +19,11 @@ Uso:
 
 import argparse
 import logging
+import ssl
 import sys
+import urllib.request
 
+import certifi
 import pandas as pd
 from fredapi import Fred
 
@@ -171,7 +174,7 @@ def download_all_series(
 
     report = generate_download_report(df)
     report_path = RAW_FRED_DIR / "download_report.txt"
-    report_path.write_text(report)
+    report_path.write_text(report, encoding="utf-8")
     logger.info("Reporte guardado en %s", report_path)
 
     return df
@@ -321,8 +324,21 @@ def print_summary(df: pd.DataFrame) -> None:
     print("═" * 75 + "\n")
 
 
+def _setup_ssl() -> None:
+    """Configura urllib con bundle de certificados de certifi.
+
+    Evita ASN1: NOT_ENOUGH_DATA en Windows con inspección TLS corporativa/antivirus,
+    ya que fredapi usa urllib directamente en lugar de requests.
+    """
+    _ssl_ctx = ssl.create_default_context(cafile=certifi.where())
+    urllib.request.install_opener(
+        urllib.request.build_opener(urllib.request.HTTPSHandler(context=_ssl_ctx))
+    )
+
+
 def main() -> None:
     """Punto de entrada CLI del pipeline de ingesta de datos FRED."""
+    _setup_ssl()
     parser = argparse.ArgumentParser(
         description="Descarga indicadores macroeconómicos desde FRED API.",
         formatter_class=argparse.RawDescriptionHelpFormatter,

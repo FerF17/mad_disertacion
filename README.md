@@ -74,7 +74,7 @@ hierarchical-demand-forecasting/
 
 | Sprint | Período          | Estado       | Descripción                          |
 |--------|-----------------|--------------|--------------------------------------|
-| S0     | 03–16 Jun 2026  | 🔄 En curso  | Fundaciones y configuración de entorno |
+| S0     | 03–16 Jun 2026  | ✅ Listo  | Fundaciones y configuración de entorno |
 | S1     | 17 Jun–07 Jul   | ⬜ Pendiente | Pipeline ETL (M5 + FRED + Census)    |
 | S2     | 08–28 Jul       | ⬜ Pendiente | Feature Engineering                  |
 | S3     | 29 Jul–18 Ago   | ⬜ Pendiente | Modelos Baseline                     |

@@ -41,7 +41,7 @@ def test_setup_kaggle_credentials_missing_env(tmp_path: Path) -> None:
         patch("src.data.download_m5.PROJECT_ROOT", tmp_path),
     ):
         # Asegurar que no hay .env que pueda cargar variables reales
-        with pytest.raises(EnvironmentError, match="KAGGLE_USERNAME"):
+        with pytest.raises(EnvironmentError, match="KAGGLE_KEY"):
             _setup_kaggle_credentials()
 
 

@@ -111,12 +111,8 @@ data-m5:
 	   python src/data/download_m5.py --force)
 
 data-fred:
-	@if [ -f "data/raw/fred/fred_all_series.csv" ]; then \
-	  echo "  FRED ya descargado — omitiendo."; \
-	else \
-	  echo "  → Descargando series FRED..."; \
-	  python src/data/etl_fred.py; \
-	fi
+	@python -c "import pathlib; f=pathlib.Path('data/raw/fred/fred_all_series.csv'); print('  FRED ya descargado — omitiendo.' if f.exists() else '  → Descargando series FRED...')"
+	@python -c "import pathlib, subprocess, sys; f=pathlib.Path('data/raw/fred/fred_all_series.csv'); sys.exit(0) if f.exists() else subprocess.run([sys.executable, '-m', 'src.data.etl_fred'], check=True)"
 
 data-check:
 	@echo "  → Verificando integridad de datos..."
