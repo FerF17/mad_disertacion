@@ -1,0 +1,95 @@
+# =============================================================================
+# MAKEFILE — HIERARCHICAL DEMAND FORECASTING DISSERTATION
+# Uso: make <target>
+# =============================================================================
+
+CONDA_ENV_NAME = hierarchical-forecasting
+PYTHON         = python
+PYTEST         = pytest
+SRC_DIRS       = src tests
+
+.PHONY: all setup update-env install-hooks test test-cov lint format clean \
+        check-env data mlflow-ui help
+
+# ─── Ayuda ────────────────────────────────────────────────────────────────────
+help:
+	@echo ""
+	@echo "  HIERARCHICAL DEMAND FORECASTING — Comandos disponibles"
+	@echo "  ─────────────────────────────────────────────────────────"
+	@echo "  make setup          Crea el entorno conda desde environment.yml"
+	@echo "  make update-env     Actualiza el entorno conda existente"
+	@echo "  make install-hooks  Instala pre-commit hooks + genera .secrets.baseline"
+	@echo "  make test           Ejecuta tests con pytest"
+	@echo "  make test-cov       Tests con reporte de cobertura HTML"
+	@echo "  make lint           Ejecuta todos los pre-commit hooks"
+	@echo "  make format         Aplica black + isort"
+	@echo "  make check-env      Verifica versiones clave del entorno"
+	@echo "  make mlflow-ui      Lanza la UI de MLflow en localhost:5000"
+	@echo "  make clean          Elimina archivos temporales de Python/pytest"
+	@echo ""
+
+# ─── Entorno ──────────────────────────────────────────────────────────────────
+setup:
+	conda env create -f environment.yml
+	@echo ""
+	@echo "  ✓ Entorno '$(CONDA_ENV_NAME)' creado."
+	@echo "  → Activar con: conda activate $(CONDA_ENV_NAME)"
+	@echo "  → Luego ejecutar: make install-hooks"
+
+update-env:
+	conda env update -f environment.yml --prune
+	@echo "  ✓ Entorno '$(CONDA_ENV_NAME)' actualizado."
+
+install-hooks:
+	@echo "  → Generando .secrets.baseline..."
+	detect-secrets scan \
+	    --exclude-files '.*\.env\.example' \
+	    --exclude-files '.*setup\.md' \
+	    > .secrets.baseline
+	pre-commit install
+	pre-commit install --hook-type commit-msg
+	@echo "  ✓ Pre-commit hooks instalados."
+	@echo "  ✓ .secrets.baseline generado."
+
+# ─── Calidad de código ────────────────────────────────────────────────────────
+test:
+	$(PYTEST) tests/ -v
+
+test-cov:
+	$(PYTEST) tests/ --cov=src --cov-report=html --cov-report=term-missing
+
+lint:
+	pre-commit run --all-files
+
+format:
+	black $(SRC_DIRS)
+	isort $(SRC_DIRS)
+
+# ─── Verificación del entorno ─────────────────────────────────────────────────
+check-env:
+	@echo "  Verificando versiones del stack..."
+	@$(PYTHON) -c "import numpy as np; print(f'  numpy:              {np.__version__}')"
+	@$(PYTHON) -c "import pandas as pd; print(f'  pandas:             {pd.__version__}')"
+	@$(PYTHON) -c "import torch; print(f'  torch:              {torch.__version__}')"
+	@$(PYTHON) -c "import pytorch_forecasting as pf; print(f'  pytorch-forecasting:{pf.__version__}')"
+	@$(PYTHON) -c "import neuralforecast; print(f'  neuralforecast:     {neuralforecast.__version__}')"
+	@$(PYTHON) -c "import mlflow; print(f'  mlflow:             {mlflow.__version__}')"
+	@$(PYTHON) -c "import lightgbm as lgb; print(f'  lightgbm:           {lgb.__version__}')"
+	@$(PYTHON) -c "import fastapi; print(f'  fastapi:            {fastapi.__version__}')"
+	@$(PYTHON) -c "import pandera; print(f'  pandera:            {pandera.__version__}')"
+	@$(PYTHON) -c "import fredapi; print(f'  fredapi:            {fredapi.__version__}')"
+	@echo "  ✓ Verificación completa."
+
+# ─── MLflow ───────────────────────────────────────────────────────────────────
+mlflow-ui:
+	mlflow ui --host 0.0.0.0 --port 5000 --backend-store-uri ./mlruns
+
+# ─── Limpieza ─────────────────────────────────────────────────────────────────
+clean:
+	find . -type f -name "*.pyc" -delete
+	find . -type d -name "__pycache__" -delete
+	find . -type d -name ".pytest_cache" -delete
+	find . -type d -name "htmlcov" -delete
+	find . -type f -name ".coverage" -delete
+	find . -type f -name "*.log" -delete
+	@echo "  ✓ Limpieza completada."

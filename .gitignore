@@ -1,0 +1,81 @@
+# ─── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+.installed.cfg
+*.cfg.bak
+
+# ─── Entornos virtuales ───────────────────────────────────────────────────────
+.env
+.venv/
+venv/
+env/
+ENV/
+# NOTA: .env.example SÍ se commitea (es el template)
+
+# ─── Jupyter Notebooks ────────────────────────────────────────────────────────
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/*
+# Los outputs de notebooks son eliminados por nbstripout en pre-commit.
+# El .ipynb limpio (sin outputs) sí se commitea.
+
+# ─── Datos (datasets de investigación — demasiado grandes para Git) ───────────
+data/raw/*
+data/processed/*
+data/external/*
+# Los archivos .gitkeep sí se versionan (mantienen la estructura de directorios)
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/external/.gitkeep
+
+# ─── Modelos entrenados ───────────────────────────────────────────────────────
+models/*
+!models/.gitkeep
+*.ckpt
+*.pt
+*.pkl
+*.joblib
+
+# ─── MLflow artifacts ────────────────────────────────────────────────────────
+mlruns/
+mlartifacts/
+
+# ─── Resultados y figuras intermedias ────────────────────────────────────────
+results/*
+!results/.gitkeep
+figures/*
+!figures/.gitkeep
+
+# ─── Testing y cobertura ─────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# ─── Mypy ────────────────────────────────────────────────────────────────────
+.mypy_cache/
+.dmypy.json
+
+# ─── IDEs ────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# ─── Secrets ─────────────────────────────────────────────────────────────────
+.secrets.baseline
+
+# ─── Docker ──────────────────────────────────────────────────────────────────
+.docker/
+
+# ─── Logs ────────────────────────────────────────────────────────────────────
+*.log
+logs/

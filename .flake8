@@ -1,0 +1,16 @@
+[flake8]
+max-line-length = 88
+extend-ignore = E203,W503,E501,D100,D101,D102,D103,D104,D105,D107
+exclude =
+    .git,
+    __pycache__,
+    data/,
+    models/,
+    mlruns/,
+    .eggs,
+    *.egg,
+    build/,
+    dist/
+per-file-ignores =
+    tests/*:D,S101
+    notebooks/*:E501,D
