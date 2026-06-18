@@ -7,7 +7,7 @@ dependencies:
   - python=3.11.8
 
   # ── Core científico ────────────────────────────────────────────────
-  - numpy>=1.26,<2.0           # <2.0 requerido: pytorch-forecasting + neuralforecast
+  - numpy>=2.0           # <2.0 requerido: pytorch-forecasting + neuralforecast
   - pandas>=2.1,<3.0
   - scipy>=1.11
   - statsmodels>=0.14
