@@ -1,0 +1,373 @@
+"""
+Pipeline de ingesta de indicadores macroeconómicos desde FRED.
+
+Este módulo descarga series temporales del Federal Reserve Economic Data
+(FRED) para enriquecer los modelos de forecasting jerárquico del M5 dataset
+con covariables macroeconómicas externas.
+
+Referencia metodológica:
+    McCracken, M. W., & Ng, S. (2020). FRED-MD: A monthly database for
+    macroeconomic research. *Journal of Business & Economic Statistics*,
+    38(3), 1–11. https://doi.org/10.1080/07350015.2019.1615866
+
+Uso:
+    python src/data/etl_fred.py              # descarga FRED_CORE_INDICATORS
+    python src/data/etl_fred.py --check-only # verifica integridad
+    python src/data/etl_fred.py --force      # fuerza re-descarga
+    python src/data/etl_fred.py --extended   # descarga indicadores extendidos
+"""
+
+import argparse
+import logging
+import sys
+
+import pandas as pd
+from fredapi import Fred
+
+from src.config import (
+    FRED_API_KEY,
+    FRED_CORE_INDICATORS,
+    FRED_EXTENDED_INDICATORS,
+    PROJECT_ROOT,
+)
+
+# ─── Logging ─────────────────────────────────────────────────────────────────
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-8s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger(__name__)
+
+# ─── Constantes ──────────────────────────────────────────────────────────────
+RAW_FRED_DIR = PROJECT_ROOT / "data" / "raw" / "fred"
+FRED_START_DATE = "2010-01-01"
+FRED_END_DATE = "2016-12-31"
+
+
+# ─── Funciones privadas ───────────────────────────────────────────────────────
+
+
+def _get_fred_client() -> Fred:
+    """Crea y retorna una instancia autenticada del cliente FRED.
+
+    Lee la clave API desde la configuración centralizada del proyecto
+    (src.config), que a su vez la obtiene desde el archivo .env.
+
+    Returns:
+        Instancia de fredapi.Fred autenticada y lista para usar.
+
+    Raises:
+        EnvironmentError: si FRED_API_KEY no está definida en .env.
+    """
+    if not FRED_API_KEY:
+        raise EnvironmentError(
+            "FRED_API_KEY no está configurada. "
+            "Registrarse en https://fred.stlouisfed.org/docs/api/api_key.html"
+        )
+    return Fred(api_key=FRED_API_KEY)
+
+
+# ─── Funciones públicas ───────────────────────────────────────────────────────
+
+
+def download_series(
+    fred: Fred,
+    series_id: str,
+    start: str,
+    end: str,
+) -> "pd.Series | None":
+    """Descarga una serie individual de FRED dentro del rango de fechas dado.
+
+    Diseñado para ser tolerante a fallos: si la descarga falla por cualquier
+    motivo (series_id inválido, error de red, API rate limit) registra un
+    warning y retorna None sin interrumpir el pipeline.
+
+    Args:
+        fred: Instancia autenticada del cliente FRED.
+        series_id: Identificador de la serie en FRED (ej. "CPIAUCSL").
+        start: Fecha de inicio en formato "YYYY-MM-DD".
+        end: Fecha de fin en formato "YYYY-MM-DD".
+
+    Returns:
+        pd.Series con DatetimeIndex y nombre=series_id, o None si falla.
+    """
+    try:
+        series = fred.get_series(
+            series_id, observation_start=start, observation_end=end
+        )
+        series.name = series_id
+        return series
+    except Exception as exc:
+        logger.warning("No se pudo descargar %s: %s", series_id, exc)
+        return None
+
+
+def download_all_series(
+    indicators: dict[str, str],
+    force: bool = False,
+) -> pd.DataFrame:
+    """Descarga todas las series FRED especificadas de forma idempotente.
+
+    Si el archivo fred_all_series.csv ya existe y force=False, carga el CSV
+    existente y lo retorna sin realizar ninguna petición a la API.
+
+    El proceso de descarga:
+        1. Autentica contra la API de FRED.
+        2. Descarga cada serie en el rango FRED_START_DATE–FRED_END_DATE.
+        3. Combina las series en un DataFrame (columna por serie, índice=fecha).
+        4. Guarda cada serie individualmente en RAW_FRED_DIR/<SERIES_ID>.csv.
+        5. Guarda el DataFrame combinado en RAW_FRED_DIR/fred_all_series.csv.
+        6. Genera y guarda un reporte en RAW_FRED_DIR/download_report.txt.
+
+    Args:
+        indicators: Diccionario {series_id: descripción} de series a descargar.
+        force: Si True, re-descarga aunque fred_all_series.csv ya exista.
+
+    Returns:
+        DataFrame con todas las series descargadas (puede tener NaN donde la
+        serie no tiene datos para una fecha determinada).
+    """
+    combined_csv = RAW_FRED_DIR / "fred_all_series.csv"
+
+    if not force and combined_csv.exists():
+        logger.info("FRED dataset ya descargado — cargando desde %s", combined_csv)
+        df = pd.read_csv(combined_csv, index_col=0, parse_dates=True)
+        return df
+
+    RAW_FRED_DIR.mkdir(parents=True, exist_ok=True)
+    fred = _get_fred_client()
+
+    series_list: list[pd.Series] = []
+    for series_id, description in indicators.items():
+        logger.info("Descargando %s — %s", series_id, description)
+        series = download_series(fred, series_id, FRED_START_DATE, FRED_END_DATE)
+        if series is None:
+            continue
+
+        n_obs = series.notna().sum()
+        date_range = f"{series.index.min().date()} → {series.index.max().date()}"
+        logger.info(
+            "OK    | %s | %d obs | %s",
+            series_id,
+            n_obs,
+            date_range,
+        )
+
+        individual_csv = RAW_FRED_DIR / f"{series_id}.csv"
+        series.to_csv(individual_csv, header=True)
+        series_list.append(series)
+
+    if not series_list:
+        raise RuntimeError(
+            "No se pudo descargar ninguna serie de FRED. "
+            "Verificar FRED_API_KEY y conectividad."
+        )
+
+    df = pd.concat(series_list, axis=1)
+    df.index.name = "date"
+    df.to_csv(combined_csv)
+    logger.info("DataFrame combinado guardado en %s", combined_csv)
+
+    report = generate_download_report(df)
+    report_path = RAW_FRED_DIR / "download_report.txt"
+    report_path.write_text(report)
+    logger.info("Reporte guardado en %s", report_path)
+
+    return df
+
+
+def generate_download_report(df: pd.DataFrame) -> str:
+    """Genera un reporte legible con estadísticas de las series descargadas.
+
+    Incluye por cada columna del DataFrame: identificador de la serie,
+    descripción (de FRED_CORE_INDICATORS si está disponible), número de
+    observaciones, primera y última fecha, y porcentaje de valores nulos.
+    Emite una advertencia al final si alguna serie supera el 5% de nulos.
+
+    Args:
+        df: DataFrame con series FRED (columnas = series_id, índice = fecha).
+
+    Returns:
+        String con la tabla formateada lista para imprimir o guardar.
+    """
+    all_indicators = {**FRED_CORE_INDICATORS, **FRED_EXTENDED_INDICATORS}
+    lines: list[str] = []
+    lines.append("=" * 80)
+    lines.append("  FRED INDICATORS — DOWNLOAD REPORT")
+    lines.append("=" * 80)
+    lines.append(
+        f"  {'Serie':<14} {'Descripción':<38} {'Obs':>5} "
+        f"{'Inicio':<12} {'Fin':<12} {'%Nulos':>7}"
+    )
+    lines.append("-" * 80)
+
+    high_null_series: list[str] = []
+    for col in df.columns:
+        s = df[col].dropna()
+        n_obs = len(s)
+        null_pct = df[col].isna().mean() * 100
+        first_date = s.index.min().date() if n_obs > 0 else "—"
+        last_date = s.index.max().date() if n_obs > 0 else "—"
+        description = all_indicators.get(col, "—")[:37]
+
+        lines.append(
+            f"  {col:<14} {description:<38} {n_obs:>5} "
+            f"{str(first_date):<12} {str(last_date):<12} {null_pct:>6.1f}%"
+        )
+
+        if null_pct > 5.0:
+            high_null_series.append(col)
+
+    lines.append("-" * 80)
+    lines.append(
+        f"  Total series: {len(df.columns)} | "
+        f"Rango solicitado: {FRED_START_DATE} → {FRED_END_DATE}"
+    )
+
+    if high_null_series:
+        lines.append("")
+        lines.append(
+            f"  ⚠ ADVERTENCIA: las siguientes series tienen > 5% de nulos: "
+            f"{', '.join(high_null_series)}"
+        )
+
+    lines.append("=" * 80)
+    return "\n".join(lines)
+
+
+def verify_fred_integrity() -> bool:
+    """Verifica la integridad del dataset FRED descargado.
+
+    Realiza tres verificaciones en orden:
+        1. Existencia de fred_all_series.csv.
+        2. Que el CSV contiene exactamente las columnas de FRED_CORE_INDICATORS.
+        3. Que el rango de fechas cubre desde FRED_START_DATE hasta FRED_END_DATE.
+
+    Returns:
+        True si los tres checks pasan; False en cualquier otro caso.
+    """
+    combined_csv = RAW_FRED_DIR / "fred_all_series.csv"
+
+    if not combined_csv.exists():
+        logger.warning("FALLO | fred_all_series.csv no encontrado en %s", RAW_FRED_DIR)
+        return False
+
+    df = pd.read_csv(combined_csv, index_col=0, parse_dates=True)
+
+    expected_cols = set(FRED_CORE_INDICATORS.keys())
+    actual_cols = set(df.columns)
+    missing = expected_cols - actual_cols
+    if missing:
+        logger.warning("FALLO | Columnas faltantes en fred_all_series.csv: %s", missing)
+        return False
+
+    start = pd.Timestamp(FRED_START_DATE)
+    end = pd.Timestamp(FRED_END_DATE)
+    if df.index.min() > start:
+        logger.warning(
+            "FALLO | Fecha mínima %s > esperada %s",
+            df.index.min().date(),
+            FRED_START_DATE,
+        )
+        return False
+    if df.index.max() < end:
+        logger.warning(
+            "FALLO | Fecha máxima %s < esperada %s",
+            df.index.max().date(),
+            FRED_END_DATE,
+        )
+        return False
+
+    logger.info(
+        "OK    | fred_all_series.csv — %d series, %d filas, %s → %s",
+        len(df.columns),
+        len(df),
+        df.index.min().date(),
+        df.index.max().date(),
+    )
+    return True
+
+
+def print_summary(df: pd.DataFrame) -> None:
+    """Imprime una tabla con estadísticas de cada serie descargada.
+
+    Muestra identificador de la serie, número de observaciones válidas,
+    valor mínimo, máximo y media redondeados a dos decimales.
+
+    Args:
+        df: DataFrame con series FRED descargadas.
+    """
+    all_indicators = {**FRED_CORE_INDICATORS, **FRED_EXTENDED_INDICATORS}
+
+    print("\n" + "═" * 75)
+    print("  FRED INDICATORS — RESUMEN")
+    print("═" * 75)
+    print(f"  {'Serie':<14} {'Obs':>5}   {'Mín':>12} {'Máx':>12} {'Media':>12}")
+    print("─" * 75)
+
+    for col in df.columns:
+        s = df[col].dropna()
+        desc = all_indicators.get(col, "")
+        print(
+            f"  {col:<14} {len(s):>5}   "
+            f"{s.min():>12.2f} {s.max():>12.2f} {s.mean():>12.2f}"
+            f"  {desc[:25]}"
+        )
+
+    print("─" * 75)
+    print(f"  Rango: {FRED_START_DATE} → {FRED_END_DATE}")
+    print(f"  Directorio: {RAW_FRED_DIR.resolve()}")
+    print("═" * 75 + "\n")
+
+
+def main() -> None:
+    """Punto de entrada CLI del pipeline de ingesta de datos FRED."""
+    parser = argparse.ArgumentParser(
+        description="Descarga indicadores macroeconómicos desde FRED API.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Solo verifica la integridad del dataset sin descargar.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Fuerza la re-descarga aunque los archivos ya existan.",
+    )
+    parser.add_argument(
+        "--extended",
+        action="store_true",
+        help="Descarga FRED_EXTENDED_INDICATORS en lugar de FRED_CORE_INDICATORS.",
+    )
+    args = parser.parse_args()
+
+    try:
+        if args.check_only:
+            logger.info("Modo verificación — no se realizará descarga.")
+            ok = verify_fred_integrity()
+            if not ok:
+                logger.error("Verificación de integridad FRED fallida.")
+                sys.exit(1)
+            logger.info("Verificación completada exitosamente.")
+            return
+
+        indicators = FRED_EXTENDED_INDICATORS if args.extended else FRED_CORE_INDICATORS
+        label = "extendidos" if args.extended else "core"
+        logger.info("Descargando %d indicadores FRED (%s)...", len(indicators), label)
+
+        df = download_all_series(indicators, force=args.force)
+        print_summary(df)
+
+    except EnvironmentError as exc:
+        logger.error("Error de configuración: %s", exc)
+        sys.exit(1)
+    except RuntimeError as exc:
+        logger.error("Error en la descarga: %s", exc)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
