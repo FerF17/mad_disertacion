@@ -30,6 +30,9 @@ help:
 	@echo "  make data-m5        Solo M5 — verifica o descarga"
 	@echo "  make data-fred      Solo FRED — verifica o descarga"
 	@echo "  make data-check     Verifica integridad sin re-descargar"
+	@echo "  make etl-m5         M5 wide → long particionado en Parquet"
+	@echo "  make etl-m5-dev     Igual, solo FOODS_3 (subset de desarrollo)"
+	@echo "  make etl-check      Verifica el Parquet particionado del M5"
 	@echo ""
 
 # ─── Entorno ──────────────────────────────────────────────────────────────────
@@ -118,3 +121,18 @@ data-check:
 	@echo "  → Verificando integridad de datos..."
 	@python src/data/download_m5.py --check-only
 	@python src/data/etl_fred.py --check-only
+
+# ─── ETL (Sprint S1) ──────────────────────────────────────────────────────────
+.PHONY: etl-m5 etl-m5-dev etl-check
+
+etl-m5:
+	@echo "  → Transformando M5 wide → long particionado..."
+	@python -m src.data.etl_m5
+
+etl-m5-dev:
+	@echo "  → Construyendo subset de desarrollo (FOODS_3)..."
+	@python -m src.data.etl_m5 --dev
+
+etl-check:
+	@echo "  → Verificando integridad del feature store..."
+	@python -m src.data.etl_m5 --check-only

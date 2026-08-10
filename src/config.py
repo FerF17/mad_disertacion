@@ -45,6 +45,7 @@ RAW_CENSUS_DIR: Path = RAW_DATA_DIR / "census"
 # census_retail  : ventas minoristas del Census Bureau (mensual → diario)
 # feature_store/ : join de las tres fuentes — insumo de Sprint S2
 M5_LONG_DIR: Path = PROCESSED_DATA_DIR / "m5_long"
+M5_LONG_DEV_DIR: Path = PROCESSED_DATA_DIR / "m5_long_dev"
 FRED_DAILY_PATH: Path = PROCESSED_DATA_DIR / "fred_daily.parquet"
 CENSUS_DAILY_PATH: Path = PROCESSED_DATA_DIR / "census_retail_daily.parquet"
 FEATURE_STORE_DIR: Path = PROCESSED_DATA_DIR / "feature_store"
