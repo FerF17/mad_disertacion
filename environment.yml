@@ -40,9 +40,9 @@ dependencies:
   # ── Herramientas de desarrollo y calidad de código ─────────────────
   - pytest>=7.4
   - pytest-cov>=4.1
-  - black>=24.1
-  - isort>=5.13
-  - flake8>=7.0
+  - black==24.4.2         # pin exacto: debe coincidir con el rev en .pre-commit-config.yaml
+  - isort==5.13.2         # pin exacto: debe coincidir con el rev en .pre-commit-config.yaml
+  - flake8==7.1.0         # pin exacto: debe coincidir con el rev en .pre-commit-config.yaml
   - mypy>=1.7
   - pre-commit>=3.6
   - nbstripout>=0.6.1          # elimina outputs de notebooks antes de commit
