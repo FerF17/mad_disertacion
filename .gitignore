@@ -20,6 +20,9 @@ env/
 ENV/
 # NOTA: .env.example SÍ se commitea (es el template)
 
+# ─── Files ───────────────────────────────────────────────────────
+Dissertation Research Tracks_ Data Architecture.docx
+
 # ─── Jupyter Notebooks ────────────────────────────────────────────────────────
 .ipynb_checkpoints/
 */.ipynb_checkpoints/*

@@ -1,6 +1,6 @@
 # Referencia Técnica del Proyecto — Estado Sprint S0
 
-**Última actualización:** 2026-06-18
+**Última actualización:** 2026-06-19
 **Sprint actual:** S0 — Fundaciones (completado)
 **Próximo sprint:** S1 — Pipeline ETL (17 Jun – 07 Jul 2026)
 
