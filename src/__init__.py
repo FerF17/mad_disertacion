@@ -1,8 +1,8 @@
 """
-hierarchical-demand-forecasting
-================================
-Framework end-to-end reproducible para predicción jerárquica de demanda
-con integración de variables macroeconómicas exógenas (FRED API).
+Framework reproducible de predicción jerárquica de demanda con variables macro.
+
+Integra indicadores macroeconómicos exógenos (FRED API) en modelos de
+forecasting jerárquico end-to-end.
 
 Dataset principal : M5 Walmart Dataset (Makridakis et al., 2022)
 Modelos           : TFT (Lim et al., 2021), DeepAR (Salinas et al., 2020),

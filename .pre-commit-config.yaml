@@ -35,14 +35,14 @@ repos:
         args: ["--profile", "black", "--line-length=88"]
 
   # ─── Linting: Flake8 ──────────────────────────────────────────────────────
+  # Sin `args`: la configuración vive únicamente en .flake8. Duplicarla aquí
+  # provoca que los argumentos de CLI pisen al archivo y que `flake8 src tests`
+  # y este hook den veredictos distintos sobre el mismo código.
   - repo: https://github.com/pycqa/flake8
     rev: 7.1.0
     hooks:
       - id: flake8
         additional_dependencies: [flake8-docstrings>=1.7]
-        args:
-          - "--max-line-length=88"
-          - "--extend-ignore=E203,W503,D100,D101,D102,D103,D104,D105"
 
   # ─── Strip de outputs en notebooks (CRÍTICO para reproducibilidad) ─────────
   # Elimina todos los outputs y metadatos de ejecución de los .ipynb
