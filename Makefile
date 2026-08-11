@@ -34,6 +34,8 @@ help:
 	@echo "  make etl-m5-dev     Igual, solo FOODS_3 (subset de desarrollo)"
 	@echo "  make etl-fred-daily Alinea las 20 series FRED a frecuencia diaria"
 	@echo "  make etl-census     Ingesta del US Census Bureau (MARTS)"
+	@echo "  make feature-store  Construye el Feature Store base (M5 + macro)"
+	@echo "  make etl-all        Pipeline ETL completo de S1 en orden"
 	@echo "  make etl-check      Verifica todas las capas procesadas"
 	@echo ""
 
@@ -125,7 +127,8 @@ data-check:
 	@python src/data/etl_fred.py --check-only
 
 # ─── ETL (Sprint S1) ──────────────────────────────────────────────────────────
-.PHONY: etl-m5 etl-m5-dev etl-fred-daily etl-census etl-check
+.PHONY: etl-m5 etl-m5-dev etl-fred-daily etl-census etl-all etl-check \
+        feature-store feature-store-dev
 
 etl-m5:
 	@echo "  → Transformando M5 wide → long particionado..."
@@ -143,8 +146,20 @@ etl-census:
 	@echo "  → Ingesta del US Census Bureau (MARTS)..."
 	@python -m src.data.etl_census
 
+feature-store:
+	@echo "  → Construyendo el Feature Store base (M5 + macro)..."
+	@python -m src.data.build_feature_store
+
+feature-store-dev:
+	@echo "  → Construyendo el Feature Store de desarrollo (FOODS_3)..."
+	@python -m src.data.build_feature_store --dev
+
+etl-all: etl-m5 etl-fred-daily etl-census feature-store
+	@echo "  ✓ Pipeline ETL completo (S1)."
+
 etl-check:
 	@echo "  → Verificando integridad de las capas procesadas..."
 	@python -m src.data.etl_m5 --check-only
 	@python -m src.data.etl_fred --check-only
 	@python -m src.data.etl_census --check-only
+	@python -m src.data.build_feature_store --check-only
