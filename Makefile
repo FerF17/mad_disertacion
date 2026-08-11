@@ -32,7 +32,9 @@ help:
 	@echo "  make data-check     Verifica integridad sin re-descargar"
 	@echo "  make etl-m5         M5 wide → long particionado en Parquet"
 	@echo "  make etl-m5-dev     Igual, solo FOODS_3 (subset de desarrollo)"
-	@echo "  make etl-check      Verifica el Parquet particionado del M5"
+	@echo "  make etl-fred-daily Alinea las 20 series FRED a frecuencia diaria"
+	@echo "  make etl-census     Ingesta del US Census Bureau (MARTS)"
+	@echo "  make etl-check      Verifica todas las capas procesadas"
 	@echo ""
 
 # ─── Entorno ──────────────────────────────────────────────────────────────────
@@ -123,7 +125,7 @@ data-check:
 	@python src/data/etl_fred.py --check-only
 
 # ─── ETL (Sprint S1) ──────────────────────────────────────────────────────────
-.PHONY: etl-m5 etl-m5-dev etl-check
+.PHONY: etl-m5 etl-m5-dev etl-fred-daily etl-census etl-check
 
 etl-m5:
 	@echo "  → Transformando M5 wide → long particionado..."
@@ -133,6 +135,16 @@ etl-m5-dev:
 	@echo "  → Construyendo subset de desarrollo (FOODS_3)..."
 	@python -m src.data.etl_m5 --dev
 
+etl-fred-daily:
+	@echo "  → Alineando series FRED a frecuencia diaria (anti look-ahead)..."
+	@python -m src.data.etl_fred --extended --daily
+
+etl-census:
+	@echo "  → Ingesta del US Census Bureau (MARTS)..."
+	@python -m src.data.etl_census
+
 etl-check:
-	@echo "  → Verificando integridad del feature store..."
+	@echo "  → Verificando integridad de las capas procesadas..."
 	@python -m src.data.etl_m5 --check-only
+	@python -m src.data.etl_fred --check-only
+	@python -m src.data.etl_census --check-only

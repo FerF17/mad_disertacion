@@ -28,11 +28,18 @@ import pandas as pd
 from fredapi import Fred
 
 from src.config import (
+    FRED_ALIGN_LAG_MONTHS,
     FRED_API_KEY,
+    FRED_COLUMN_PREFIX,
     FRED_CORE_INDICATORS,
+    FRED_DAILY_PATH,
     FRED_EXTENDED_INDICATORS,
-    PROJECT_ROOT,
+    M5_CALENDAR_END,
+    M5_DAY_ONE,
+    RAW_FRED_DIR,
 )
+from src.data.align import monthly_to_daily, to_monthly
+from src.data.schemas import FRED_DAILY_SCHEMA, validate
 
 # ─── Logging ─────────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -43,7 +50,8 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # ─── Constantes ──────────────────────────────────────────────────────────────
-RAW_FRED_DIR = PROJECT_ROOT / "data" / "raw" / "fred"
+# RAW_FRED_DIR se importa de src.config para que exista una sola definición
+# de la ruta en todo el codebase.
 FRED_START_DATE = "2010-01-01"
 FRED_END_DATE = "2016-12-31"
 
@@ -134,9 +142,20 @@ def download_all_series(
     combined_csv = RAW_FRED_DIR / "fred_all_series.csv"
 
     if not force and combined_csv.exists():
-        logger.info("FRED dataset ya descargado — cargando desde %s", combined_csv)
         df = pd.read_csv(combined_csv, index_col=0, parse_dates=True)
-        return df
+        # El caché solo sirve si contiene TODAS las series pedidas. Sin esta
+        # comprobación, solicitar el catálogo extendido sobre un caché con
+        # solo las 8 core devolvía 8 columnas en silencio, y la configuración
+        # B del experimento se habría entrenado con un vector macro truncado.
+        missing = set(indicators) - set(df.columns)
+        if not missing:
+            logger.info("FRED dataset ya descargado — cargando desde %s", combined_csv)
+            return df
+        logger.info(
+            "Caché incompleto (faltan %d series: %s) — descargando el catálogo.",
+            len(missing),
+            ", ".join(sorted(missing)),
+        )
 
     RAW_FRED_DIR.mkdir(parents=True, exist_ok=True)
     fred = _get_fred_client()
@@ -292,6 +311,107 @@ def verify_fred_integrity() -> bool:
     return True
 
 
+def build_fred_daily(
+    indicators: dict[str, str] | None = None,
+    force: bool = False,
+    lag_months: int = FRED_ALIGN_LAG_MONTHS,
+) -> pd.DataFrame:
+    """Construye la capa diaria de series macro FRED lista para el feature store.
+
+    Encadena tres pasos: cargar las series crudas (descargándolas si faltan),
+    unificarlas a frecuencia mensual y expandirlas a diaria con el rezago
+    anti look-ahead. El resultado se valida contra FRED_DAILY_SCHEMA y se
+    guarda en `data/processed/fred_daily.parquet`.
+
+    Args:
+        indicators: catálogo a usar. Por defecto el extendido, que es el que
+            alimenta la configuración B del diseño experimental.
+        force: reconstruye aunque el Parquet ya exista.
+        lag_months: rezago en meses de la alineación temporal.
+
+    Returns:
+        DataFrame diario indexado por fecha, con columnas `fred_*` y la
+        columna de procedencia `fred_source_month`.
+    """
+    catalog = indicators if indicators is not None else FRED_EXTENDED_INDICATORS
+
+    if FRED_DAILY_PATH.exists() and not force:
+        cached = pd.read_parquet(FRED_DAILY_PATH)
+        # Misma cautela que en download_all_series: un artefacto en caché solo
+        # es reutilizable si contiene todas las series del catálogo pedido.
+        missing = {f"{FRED_COLUMN_PREFIX}{s}" for s in catalog} - set(cached.columns)
+        if not missing:
+            logger.info("fred_daily ya existe — cargando desde %s", FRED_DAILY_PATH)
+            return cached
+        logger.info(
+            "fred_daily en caché no cubre %d serie(s) del catálogo — reconstruyendo.",
+            len(missing),
+        )
+
+    raw = download_all_series(catalog, force=False)
+    logger.info(
+        "Alineando %d series a frecuencia diaria (rezago: %d mes)",
+        len(raw.columns),
+        lag_months,
+    )
+
+    monthly = to_monthly(raw)
+    daily = monthly_to_daily(
+        monthly,
+        start=M5_DAY_ONE,
+        end=M5_CALENDAR_END,
+        lag_months=lag_months,
+        prefix=FRED_COLUMN_PREFIX,
+        provenance_col=f"{FRED_COLUMN_PREFIX}source_month",
+    )
+
+    validate(daily, FRED_DAILY_SCHEMA, "fred_daily")
+    FRED_DAILY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    daily.to_parquet(FRED_DAILY_PATH, compression="snappy")
+    logger.info("fred_daily guardado en %s (%d filas)", FRED_DAILY_PATH, len(daily))
+    return daily
+
+
+def verify_fred_daily_integrity() -> bool:
+    """Verifica la capa diaria: cobertura, contrato y ausencia de look-ahead.
+
+    La comprobación de look-ahead se rehace aquí sobre el artefacto ya escrito
+    en disco, no sobre el frame en memoria que produjo el ETL. Así la garantía
+    no depende de que el código que lo generó fuese correcto.
+
+    Returns:
+        True si el Parquet existe, cumple el contrato y no filtra futuro.
+    """
+    if not FRED_DAILY_PATH.exists():
+        logger.warning("FALLO | %s no encontrado", FRED_DAILY_PATH)
+        return False
+
+    daily = pd.read_parquet(FRED_DAILY_PATH)
+    provenance = f"{FRED_COLUMN_PREFIX}source_month"
+
+    try:
+        validate(daily, FRED_DAILY_SCHEMA, "fred_daily")
+    except Exception as exc:
+        logger.warning("FALLO | contrato incumplido: %s", exc)
+        return False
+
+    own_month = daily.index.to_period("M").to_timestamp()
+    leaks = int((daily[provenance] >= own_month).sum())
+    if leaks:
+        logger.error("FALLO | %d filas con look-ahead bias detectado", leaks)
+        return False
+
+    indicator_cols = [c for c in daily.columns if c != provenance]
+    logger.info(
+        "OK    | fred_daily — %d días, %d indicadores, %s → %s, sin look-ahead",
+        len(daily),
+        len(indicator_cols),
+        daily.index.min().date(),
+        daily.index.max().date(),
+    )
+    return True
+
+
 def print_summary(df: pd.DataFrame) -> None:
     """Imprime una tabla con estadísticas de cada serie descargada.
 
@@ -358,12 +478,19 @@ def main() -> None:
         action="store_true",
         help="Descarga FRED_EXTENDED_INDICATORS en lugar de FRED_CORE_INDICATORS.",
     )
+    parser.add_argument(
+        "--daily",
+        action="store_true",
+        help="Construye la capa diaria alineada (anti look-ahead) en processed/.",
+    )
     args = parser.parse_args()
 
     try:
         if args.check_only:
             logger.info("Modo verificación — no se realizará descarga.")
             ok = verify_fred_integrity()
+            if FRED_DAILY_PATH.exists() or args.daily:
+                ok = verify_fred_daily_integrity() and ok
             if not ok:
                 logger.error("Verificación de integridad FRED fallida.")
                 sys.exit(1)
@@ -376,6 +503,9 @@ def main() -> None:
 
         df = download_all_series(indicators, force=args.force)
         print_summary(df)
+
+        if args.daily:
+            build_fred_daily(indicators, force=args.force)
 
     except EnvironmentError as exc:
         logger.error("Error de configuración: %s", exc)

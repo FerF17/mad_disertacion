@@ -116,6 +116,17 @@ CENSUS_API_KEY: str | None = os.getenv("CENSUS_API_KEY")
 CENSUS_API_BASE: str = "https://api.census.gov/data/timeseries/eits/marts"
 CENSUS_COLUMN_PREFIX: str = "census_"
 
+# Categorías de la MARTS a descargar. 4400A es el análogo directo de RSXFS
+# (retail excluyendo concesionarios de vehículos); 44000 y 44X72 dan el
+# agregado con y sin servicios de comida, útiles como control de nivel.
+CENSUS_MARTS_CATEGORIES: dict[str, str] = {
+    "4400A": "Retail Trade excl. Motor Vehicle and Parts Dealers",
+    "44000": "Retail Trade (total)",
+    "44X72": "Retail Trade and Food Services",
+}
+CENSUS_MARTS_DATA_TYPE: str = "SM"  # Sales, monthly
+CENSUS_MARTS_SEASONALLY_ADJ: str = "yes"
+
 # ─── Indicadores FRED core (Tabla 2 del plan de disertación) ─────────────────
 # Frecuencia: mensual. Alineación a diaria via forward-fill con lag de 1 mes
 # para evitar look-ahead bias (información del mes t asignada desde t+1).
