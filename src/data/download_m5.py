@@ -21,7 +21,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-from dotenv import load_dotenv
+from src.config import KAGGLE_KEY, KAGGLE_USERNAME, RAW_M5_DIR
 
 # ─── Logging ─────────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -32,8 +32,11 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # ─── Constantes ──────────────────────────────────────────────────────────────
-PROJECT_ROOT = Path(__file__).parent.parent.parent
-RAW_M5_DIR = PROJECT_ROOT / "data" / "raw" / "m5"
+# Las rutas y credenciales vienen de src.config, único punto del codebase que
+# lee variables de entorno. Antes este módulo llamaba a load_dotenv por su
+# cuenta y definía su propio PROJECT_ROOT, con lo que un cambio de DATA_DIR en
+# .env — el caso del NFS universitario — solo surtía efecto en la mitad de los
+# módulos.
 KAGGLE_COMPETITION = "m5-forecasting-accuracy"
 
 M5_EXPECTED_FILES: dict[str, int] = {
@@ -57,9 +60,7 @@ def _setup_kaggle_credentials() -> None:
     Raises:
         EnvironmentError: si KAGGLE_USERNAME o KAGGLE_KEY no están definidas.
     """
-    load_dotenv(PROJECT_ROOT / ".env")
-
-    key = os.getenv("KAGGLE_KEY")
+    key = KAGGLE_KEY
 
     if not key:
         raise EnvironmentError(
@@ -79,9 +80,8 @@ def _setup_kaggle_credentials() -> None:
         os.environ["KAGGLE_API_TOKEN"] = key
         logger.info("Credenciales de Kaggle (KGAT_) configuradas via KAGGLE_API_TOKEN")
     else:
-        username = os.getenv("KAGGLE_USERNAME")
         kaggle_json = kaggle_dir / "kaggle.json"
-        kaggle_json.write_text(json.dumps({"username": username, "key": key}))
+        kaggle_json.write_text(json.dumps({"username": KAGGLE_USERNAME, "key": key}))
         kaggle_json.chmod(0o600)
         logger.info("Credenciales de Kaggle configuradas en %s", kaggle_json)
 

@@ -284,20 +284,29 @@ def verify_fred_integrity() -> bool:
         logger.warning("FALLO | Columnas faltantes en fred_all_series.csv: %s", missing)
         return False
 
-    start = pd.Timestamp(FRED_START_DATE)
-    end = pd.Timestamp(FRED_END_DATE)
-    if df.index.min() > start:
+    # La cobertura se compara a granularidad MENSUAL, no diaria. Una serie
+    # mensual se sella el día 1 del mes, así que su índice máximo es
+    # 2016-12-01 y nunca alcanzaría el 2016-12-31 de FRED_END_DATE: exigir la
+    # fecha exacta hacía la comprobación insatisfacible para un catálogo
+    # puramente mensual, y solo pasaba de rebote cuando el catálogo extendido
+    # aportaba series de frecuencia diaria.
+    first_month = df.index.min().to_period("M")
+    last_month = df.index.max().to_period("M")
+    expected_first = pd.Timestamp(FRED_START_DATE).to_period("M")
+    expected_last = pd.Timestamp(FRED_END_DATE).to_period("M")
+
+    if first_month > expected_first:
         logger.warning(
-            "FALLO | Fecha mínima %s > esperada %s",
-            df.index.min().date(),
-            FRED_START_DATE,
+            "FALLO | Primer mes %s posterior al esperado %s",
+            first_month,
+            expected_first,
         )
         return False
-    if df.index.max() < end:
+    if last_month < expected_last:
         logger.warning(
-            "FALLO | Fecha máxima %s < esperada %s",
-            df.index.max().date(),
-            FRED_END_DATE,
+            "FALLO | Último mes %s anterior al esperado %s",
+            last_month,
+            expected_last,
         )
         return False
 
