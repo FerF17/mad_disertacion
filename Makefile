@@ -35,6 +35,7 @@ help:
 	@echo "  make etl-fred-daily Alinea las 20 series FRED a frecuencia diaria"
 	@echo "  make etl-census     Ingesta del US Census Bureau (MARTS)"
 	@echo "  make feature-store  Construye el Feature Store base (M5 + macro)"
+	@echo "  make quality-report Genera results/data_quality_report.html"
 	@echo "  make etl-all        Pipeline ETL completo de S1 en orden"
 	@echo "  make etl-check      Verifica todas las capas procesadas"
 	@echo ""
@@ -128,7 +129,7 @@ data-check:
 
 # ─── ETL (Sprint S1) ──────────────────────────────────────────────────────────
 .PHONY: etl-m5 etl-m5-dev etl-fred-daily etl-census etl-all etl-check \
-        feature-store feature-store-dev
+        feature-store feature-store-dev quality-report
 
 etl-m5:
 	@echo "  → Transformando M5 wide → long particionado..."
@@ -154,7 +155,11 @@ feature-store-dev:
 	@echo "  → Construyendo el Feature Store de desarrollo (FOODS_3)..."
 	@python -m src.data.build_feature_store --dev
 
-etl-all: etl-m5 etl-fred-daily etl-census feature-store
+quality-report:
+	@echo "  → Generando el reporte de calidad de datos..."
+	@python -m src.data.quality_report
+
+etl-all: etl-m5 etl-fred-daily etl-census feature-store quality-report
 	@echo "  ✓ Pipeline ETL completo (S1)."
 
 etl-check:
