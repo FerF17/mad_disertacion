@@ -1,10 +1,15 @@
 """
 Pipeline de ingesta del US Census Bureau — Monthly Retail Trade Survey (MARTS).
 
-La serie RSXFS que el proyecto obtiene de FRED es un espejo de este dato: la
-Reserva Federal redistribuye la estadística que produce el Census Bureau.
-Descargarla del origen permite auditar la cadena de procedencia en el
-manuscrito y deja de depender de un único proveedor para la señal exógena más
+La serie RSXFS que el proyecto obtiene de FRED es un espejo de la categoría
+MARTS "44000" (Retail Trade total): la Reserva Federal redistribuye la
+estadística que produce el Census Bureau, y ambas series son numéricamente
+idénticas. Por eso este módulo NO descarga "44000" — sería colinealidad
+perfecta con `fred_RSXFS` — sino tres categorías distintas alineadas a la
+jerarquía de categorías del M5 (FOODS, HOUSEHOLD, HOBBIES; ver
+`CENSUS_MARTS_CATEGORIES` en src/config.py). Descargar del origen, en lugar de
+depender solo de FRED, permite además auditar la cadena de procedencia en el
+manuscrito y no depender de un único proveedor para la señal exógena más
 directamente relacionada con la variable objetivo (§4.2 del plan).
 
 Estrategia de degradación
@@ -66,10 +71,14 @@ CENSUS_RAW_CSV = RAW_CENSUS_DIR / "marts_retail_monthly.csv"
 CENSUS_PROVENANCE = RAW_CENSUS_DIR / "provenance.json"
 REQUEST_TIMEOUT_SECONDS = 30
 
-# Serie de FRED que replica la categoría 4400A de la MARTS. Es el puente que
-# hace posible la degradación sin cambiar el significado del indicador.
+# Serie de FRED que replica la categoría "44000" (Retail Trade total) de la
+# MARTS — no "4400A", código que no existe en el endpoint. Es el puente que
+# hace posible la degradación sin cambiar el significado del indicador. El
+# fallback devuelve por tanto una única columna con un esquema DISTINTO al de
+# las 3 categorías del catálogo principal (ver `_fallback_from_fred` y
+# `_write_provenance`, que deja constancia explícita de este desajuste).
 FRED_MIRROR_SERIES = "RSXFS"
-FRED_MIRROR_CATEGORY = "4400A"
+FRED_MIRROR_CATEGORY = "44000"
 
 
 # ─── Descarga desde el origen ─────────────────────────────────────────────────
@@ -81,6 +90,12 @@ def fetch_marts(
     end: str = CENSUS_END,
 ) -> pd.DataFrame:
     """Descarga ventas minoristas mensuales desde la API MARTS del Census.
+
+    Nota de implementación: `time` es un predicado del endpoint, no una
+    columna a proyectar — incluirlo dentro de `get` produce
+    HTTP 400 "unknown variable 'time'". Tampoco se incluye `category_code`
+    en `get`: pedirlo explícitamente hace que el servidor devuelva HTTP 204
+    (vacío); el filtrado por categoría se hace del lado del cliente más abajo.
 
     Args:
         categories: categorías MARTS a solicitar {código: descripción}.
@@ -97,7 +112,7 @@ def fetch_marts(
     catalog = categories if categories is not None else CENSUS_MARTS_CATEGORIES
 
     params = {
-        "get": "cell_value,category_code,data_type_code,seasonally_adj,time",
+        "get": "cell_value,category_code,data_type_code,seasonally_adj",
         "time": f"from {start} to {end}",
         "data_type_code": CENSUS_MARTS_DATA_TYPE,
         "seasonally_adj": CENSUS_MARTS_SEASONALLY_ADJ,
@@ -139,6 +154,13 @@ def fetch_marts(
     header, *rows = payload
     raw = pd.DataFrame(rows, columns=header)
 
+    # La API repite columnas en el header de la respuesta (p. ej.
+    # "data_type_code" y "seasonally_adj" aparecen una vez por haberlas
+    # pedido y otra vez como parte del predicado geográfico/temporal que el
+    # servidor añade). pivot_table no tolera columnas duplicadas, así que se
+    # deduplican quedándose con la primera ocurrencia de cada nombre.
+    raw = raw.loc[:, ~raw.columns.duplicated()]
+
     missing = {"cell_value", "category_code", "time"} - set(raw.columns)
     if missing:
         raise ValueError(f"La respuesta MARTS no trae las columnas {missing}.")
@@ -163,9 +185,17 @@ def fetch_marts(
 def _fallback_from_fred() -> pd.DataFrame:
     """Reconstruye la serie desde el espejo de FRED cuando el Census falla.
 
+    IMPORTANTE: el esquema resultante NO coincide con el del camino principal.
+    `fetch_marts` devuelve 3 columnas (una por cada categoría de
+    `CENSUS_MARTS_CATEGORIES`: 4451, 452, 722); este fallback solo puede
+    reconstruir la categoría "44000" (Retail Trade total), que es la que FRED
+    redistribuye como `RSXFS`. `_write_provenance` deja registrado sin
+    ambigüedad qué columnas trae cada corrida, para que nunca se asuma que el
+    fallback cubre las mismas categorías que el catálogo pedido.
+
     Returns:
-        DataFrame mensual con una sola columna, la equivalente a la categoría
-        4400A de la MARTS.
+        DataFrame mensual con una sola columna, `marts_44000`, equivalente a
+        la categoría "44000" de la MARTS (idéntica a `fred_RSXFS`).
 
     Raises:
         FileNotFoundError: si tampoco existen las series FRED descargadas.
@@ -193,7 +223,17 @@ def _fallback_from_fred() -> pd.DataFrame:
 
 
 def _write_provenance(source: str, columns: list[str], reason: str | None) -> None:
-    """Registra de qué fuente salió el dato, para poder citarlo con precisión."""
+    """Registra de qué fuente salió el dato, para poder citarlo con precisión.
+
+    Cuando `source` es "fred_mirror", `columns` NO coincide con el catálogo
+    pedido en `CENSUS_MARTS_CATEGORIES` (ver `_fallback_from_fred`): el
+    fallback solo puede reconstruir la categoría "44000", equivalente a
+    `fred_RSXFS`, mientras que el catálogo pedido tiene 3 categorías
+    distintas. Se registra explícitamente `columns_match_requested_catalog`
+    para que esa diferencia de esquema nunca quede implícita ni se descubra
+    tarde, en una etapa posterior del pipeline.
+    """
+    requested = list(CENSUS_MARTS_CATEGORIES)
     RAW_CENSUS_DIR.mkdir(parents=True, exist_ok=True)
     CENSUS_PROVENANCE.write_text(
         json.dumps(
@@ -201,7 +241,9 @@ def _write_provenance(source: str, columns: list[str], reason: str | None) -> No
                 "source": source,
                 "endpoint": CENSUS_API_BASE if source == "census_api" else None,
                 "fallback_reason": reason,
+                "requested_categories": requested,
                 "columns": columns,
+                "columns_match_requested_catalog": source == "census_api",
                 "retrieved_at": datetime.now(timezone.utc).isoformat(),
                 "range": {"start": CENSUS_START, "end": CENSUS_END},
             },
@@ -350,4 +392,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        # La consola de Windows suele usar cp1252, que no cubre los símbolos
+        # ✓/✗/→/─ que este módulo escribe en logs y en print_summary.
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     main()

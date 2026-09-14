@@ -116,13 +116,18 @@ CENSUS_API_KEY: str | None = os.getenv("CENSUS_API_KEY")
 CENSUS_API_BASE: str = "https://api.census.gov/data/timeseries/eits/marts"
 CENSUS_COLUMN_PREFIX: str = "census_"
 
-# Categorías de la MARTS a descargar. 4400A es el análogo directo de RSXFS
-# (retail excluyendo concesionarios de vehículos); 44000 y 44X72 dan el
-# agregado con y sin servicios de comida, útiles como control de nivel.
+# Categorías de la MARTS a descargar. Se descartó "4400A" porque el código no
+# existe en el endpoint de series de tiempo (la API responde sin esa
+# categoría). También se descartó "44000" (Retail Trade total): es
+# numéricamente idéntica a la serie `fred_RSXFS` ya presente en el catálogo
+# FRED (correlación 1.0000, diferencia exacta 0) — incluirla junto a RSXFS
+# sería colinealidad perfecta sin aportar información nueva. En su lugar se
+# eligen tres categorías que sí mapean a la jerarquía de categorías del M5
+# (FOODS, HOUSEHOLD, HOBBIES) y aportan señal independiente de RSXFS:
 CENSUS_MARTS_CATEGORIES: dict[str, str] = {
-    "4400A": "Retail Trade excl. Motor Vehicle and Parts Dealers",
-    "44000": "Retail Trade (total)",
-    "44X72": "Retail Trade and Food Services",
+    "4451": "Grocery Stores",  # ↔ M5 FOODS
+    "452": "General Merchandise Stores",  # ↔ M5 HOUSEHOLD / formato tipo Walmart
+    "722": "Food Services and Drinking Places",  # sustituto de FOODS (comer fuera)
 }
 CENSUS_MARTS_DATA_TYPE: str = "SM"  # Sales, monthly
 CENSUS_MARTS_SEASONALLY_ADJ: str = "yes"

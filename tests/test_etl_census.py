@@ -22,10 +22,28 @@ from src.data.schemas import CENSUS_DAILY_SCHEMA, validate
 
 _MARTS_PAYLOAD = [
     ["cell_value", "category_code", "data_type_code", "seasonally_adj", "time", "us"],
-    ["325674", "4400A", "SM", "yes", "2011-01", "1"],
-    ["330000", "4400A", "SM", "yes", "2011-02", "1"],
-    ["400000", "44000", "SM", "yes", "2011-01", "1"],
-    ["405000", "44000", "SM", "yes", "2011-02", "1"],
+    ["325674", "4451", "SM", "yes", "2011-01", "1"],
+    ["330000", "4451", "SM", "yes", "2011-02", "1"],
+    ["400000", "452", "SM", "yes", "2011-01", "1"],
+    ["405000", "452", "SM", "yes", "2011-02", "1"],
+]
+
+# La API real repite columnas en el header (ver hallazgo documentado en
+# `fetch_marts`): "data_type_code" y "seasonally_adj" llegan duplicadas.
+# Este payload reproduce esa forma para probar la deduplicación.
+_MARTS_PAYLOAD_WITH_DUPLICATE_COLUMNS = [
+    [
+        "cell_value",
+        "category_code",
+        "data_type_code",
+        "seasonally_adj",
+        "time",
+        "data_type_code",
+        "seasonally_adj",
+        "us",
+    ],
+    ["325674", "4451", "SM", "yes", "2011-01", "SM", "yes", "1"],
+    ["330000", "452", "SM", "yes", "2011-01", "SM", "yes", "1"],
 ]
 
 _MISSING_KEY_HTML = (
@@ -82,14 +100,14 @@ class TestFetchMarts:
             "get",
             return_value=_mock_response("[[...]]", _MARTS_PAYLOAD),
         ):
-            frame = etl_census.fetch_marts({"4400A": "x", "44000": "y"})
+            frame = etl_census.fetch_marts({"4451": "x", "452": "y"})
 
-        assert set(frame.columns) == {"marts_4400A", "marts_44000"}
+        assert set(frame.columns) == {"marts_4451", "marts_452"}
         assert frame.index.tolist() == [
             pd.Timestamp("2011-01-01"),
             pd.Timestamp("2011-02-01"),
         ]
-        assert frame.loc["2011-01-01", "marts_4400A"] == 325674.0
+        assert frame.loc["2011-01-01", "marts_4451"] == 325674.0
 
     def test_filters_out_categories_not_requested(self):
         with patch.object(
@@ -97,8 +115,26 @@ class TestFetchMarts:
             "get",
             return_value=_mock_response("[[...]]", _MARTS_PAYLOAD),
         ):
-            frame = etl_census.fetch_marts({"4400A": "solo esta"})
-        assert list(frame.columns) == ["marts_4400A"]
+            frame = etl_census.fetch_marts({"4451": "solo esta"})
+        assert list(frame.columns) == ["marts_4451"]
+
+    def test_deduplicates_repeated_header_columns(self):
+        """La API repite columnas en el header (data_type_code, seasonally_adj).
+
+        Sin deduplicar, `pivot_table` falla al construir el DataFrame porque
+        no puede indexar sobre columnas con nombres repetidos.
+        """
+        with patch.object(
+            etl_census.requests,
+            "get",
+            return_value=_mock_response(
+                "[[...]]", _MARTS_PAYLOAD_WITH_DUPLICATE_COLUMNS
+            ),
+        ):
+            frame = etl_census.fetch_marts({"4451": "x", "452": "y"})
+
+        assert set(frame.columns) == {"marts_4451", "marts_452"}
+        assert frame.loc["2011-01-01", "marts_4451"] == 325674.0
 
     def test_missing_key_html_raises_actionable_message(self):
         """La API responde 200 con HTML cuando falta la clave.
@@ -146,8 +182,8 @@ class TestFallback:
         ):
             frame = etl_census.download_census_retail(force=True)
 
-        assert "marts_4400A" in frame.columns
-        assert frame["marts_4400A"].notna().sum() > 0
+        assert "marts_44000" in frame.columns
+        assert frame["marts_44000"].notna().sum() > 0
 
     def test_missing_key_falls_back_to_fred(self, census_paths, fred_mirror):
         """El fallo real observado no debe abortar el pipeline completo."""
@@ -155,7 +191,7 @@ class TestFallback:
             etl_census.requests, "get", return_value=_mock_response(_MISSING_KEY_HTML)
         ):
             frame = etl_census.download_census_retail(force=True)
-        assert "marts_4400A" in frame.columns
+        assert "marts_44000" in frame.columns
 
     def test_provenance_records_the_source_and_reason(self, census_paths, fred_mirror):
         """El origen del dato debe quedar registrado, no inferido después.
@@ -172,6 +208,11 @@ class TestFallback:
         assert record["source"] == "fred_mirror"
         assert "CENSUS_API_KEY" in record["fallback_reason"]
         assert record["endpoint"] is None
+        # El fallback solo reconstruye "marts_44000"; el catálogo pedido
+        # tiene 3 categorías distintas (4451, 452, 722) — el esquema NO
+        # coincide y debe quedar marcado explícitamente como tal.
+        assert record["columns"] == ["marts_44000"]
+        assert record["columns_match_requested_catalog"] is False
 
     def test_provenance_records_api_success(self, census_paths, fred_mirror):
         with patch.object(
@@ -185,6 +226,7 @@ class TestFallback:
         assert record["source"] == "census_api"
         assert record["fallback_reason"] is None
         assert record["endpoint"] is not None
+        assert record["columns_match_requested_catalog"] is True
 
     def test_fallback_without_fred_mirror_raises(
         self, census_paths, tmp_path, monkeypatch
@@ -264,3 +306,64 @@ class TestBuildCensusDaily:
         corrupt.to_parquet(etl_census.CENSUS_DAILY_PATH)
 
         assert etl_census.verify_census_integrity() is False
+
+
+# ─── Procedencia: 44000 (Census) == RSXFS (FRED) ──────────────────────────────
+
+
+class TestCensus44000MatchesFredMirror:
+    """Documenta y verifica el hallazgo que justifica excluir "44000" del catálogo.
+
+    La categoría MARTS "44000" (Retail Trade total) es la misma estadística
+    que FRED redistribuye como RSXFS: el Census Bureau produce el dato y la
+    Reserva Federal lo republica sin transformarlo. Es la evidencia auditable
+    de la cadena de redistribución, y por eso `CENSUS_MARTS_CATEGORIES` no
+    incluye "44000" — incluirla junto a `fred_RSXFS` sería colinealidad
+    perfecta. No se golpea la red: se construyen frames sintéticos con los
+    mismos valores para ambas fuentes.
+    """
+
+    def test_marts_44000_equals_fred_rsxfs_mirror(self, tmp_path, monkeypatch):
+        valores = [325674.0, 330000.0, 331500.0]
+        meses = ["2011-01", "2011-02", "2011-03"]
+
+        payload_44000 = [
+            [
+                "cell_value",
+                "category_code",
+                "data_type_code",
+                "seasonally_adj",
+                "time",
+                "us",
+            ],
+            *[
+                ["%.1f" % v, "44000", "SM", "yes", m, "1"]
+                for v, m in zip(valores, meses)
+            ],
+        ]
+        with patch.object(
+            etl_census.requests,
+            "get",
+            return_value=_mock_response("[[...]]", payload_44000),
+        ):
+            desde_census = etl_census.fetch_marts({"44000": "Retail Trade (total)"})
+
+        fred_dir = tmp_path / "fred_equivalencia"
+        fred_dir.mkdir()
+        indice = pd.to_datetime(meses, format="%Y-%m")
+        fred_frame = pd.DataFrame({"RSXFS": valores}, index=indice)
+        fred_frame.index.name = "date"
+        fred_frame.to_csv(fred_dir / "fred_all_series.csv")
+        monkeypatch.setattr(etl_census, "RAW_FRED_DIR", fred_dir)
+
+        desde_fred = etl_census._fallback_from_fred()
+
+        # Misma serie por dos rutas de acceso distintas: la equivalencia debe
+        # ser exacta (diferencia 0), no solo una alta correlación.
+        assert (
+            desde_census["marts_44000"].to_numpy()
+            == desde_fred["marts_44000"].to_numpy()
+        ).all(), (
+            "Census 44000 y el espejo de FRED (RSXFS) deben ser idénticos: "
+            "es la misma serie redistribuida por dos fuentes."
+        )
