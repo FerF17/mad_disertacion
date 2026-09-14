@@ -24,6 +24,8 @@ ENV/
 Dissertation Research Tracks_ Data Architecture.docx
 plan_disertacion_track_a.docx
 plan_disertacion.md
+docs/INFORME_AVANCE_DIRECTOR.md
+docs/INFORME_AVANCE_DIRECTOR.pdf
 
 # ─── Jupyter Notebooks ────────────────────────────────────────────────────────
 .ipynb_checkpoints/
@@ -55,6 +57,12 @@ mlartifacts/
 # ─── Resultados y figuras intermedias ────────────────────────────────────────
 results/*
 !results/.gitkeep
+# Artefactos auditables de S2 — se commitean a propósito (ver DECISIONS.md
+# D-11/H-07/H-08 y PROJECT_REFERENCE.md): S3/S4 los leen en vez de re-derivar
+# la selección o el escalador macro.
+!results/macro_scaler.json
+!results/macro_feature_selection.json
+!results/macro_selection_matrix.csv
 figures/*
 !figures/.gitkeep
 

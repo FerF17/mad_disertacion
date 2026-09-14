@@ -5,6 +5,7 @@ Verifican que las constantes críticas del proyecto tienen los valores
 correctos y que las rutas de directorios son accesibles.
 """
 
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import src.config as cfg
@@ -112,3 +113,89 @@ class TestMacroAlignment:
 
     def test_partition_keys_are_declared(self):
         assert cfg.PARQUET_PARTITION_KEYS == ("year", "store_id")
+
+
+class TestFeatureConstants:
+    """Verifica las constantes de feature engineering del Sprint S2.
+
+    Estas constantes fijan la regla anti look-ahead de `src/features/
+    temporal.py` (offsets, warmup) y la ventana de entrenamiento común a
+    todos los modelos de la comparativa del Cap. 4. Un valor incorrecto aquí
+    se propagaría en silencio a cada spec del registro de features.
+    """
+
+    def test_lags_are_at_least_one_and_strictly_increasing(self):
+        assert all(
+            lag >= 1 for lag in cfg.FEATURE_LAGS
+        ), "Un lag < 1 incluiría la propia observación y(t) o el futuro"
+        assert list(cfg.FEATURE_LAGS) == sorted(set(cfg.FEATURE_LAGS)), (
+            "Los lags deben ser estrictamente crecientes y sin duplicados: "
+            "el orden documenta la granularidad creciente de cada feature"
+        )
+
+    def test_rolling_windows_are_at_least_one_and_strictly_increasing(self):
+        assert all(
+            w >= 1 for w in cfg.FEATURE_ROLLING_WINDOWS
+        ), "Una ventana rolling < 1 no tiene interpretación estadística"
+        assert list(cfg.FEATURE_ROLLING_WINDOWS) == sorted(
+            set(cfg.FEATURE_ROLLING_WINDOWS)
+        ), "Las ventanas rolling deben ser estrictamente crecientes y sin duplicados"
+
+    def test_horizon_safe_offset_matches_forecast_horizon(self):
+        """El offset "seguro a horizonte" debe coincidir con h=28 del M5.
+
+        Si difiriera, la familia H28 del registro dejaría de ser válida para
+        el último paso del pronóstico directo (o sería más conservadora de lo
+        necesario para los primeros pasos).
+        """
+        assert cfg.FEATURE_HORIZON_SAFE_OFFSET == cfg.M5_FORECAST_HORIZON
+
+    def test_warmup_equals_max_lag(self):
+        assert cfg.FEATURE_WARMUP_DAYS == max(cfg.FEATURE_LAGS), (
+            "El warmup debe ser exactamente el lag más largo (lag_365): es el "
+            "número de días nulos que introduce en cada serie"
+        )
+
+    def test_model_train_start_is_day_one_plus_warmup(self):
+        """`MODEL_TRAIN_START` no debe hardcodearse de forma independiente.
+
+        Se calcula aquí con datetime, no se compara contra el mismo literal
+        que en config.py, para detectar una desincronización real entre
+        M5_DAY_ONE, FEATURE_WARMUP_DAYS y MODEL_TRAIN_START.
+        """
+        day_one = datetime.strptime(cfg.M5_DAY_ONE, "%Y-%m-%d")
+        expected = day_one + timedelta(days=cfg.FEATURE_WARMUP_DAYS)
+        actual = datetime.strptime(cfg.MODEL_TRAIN_START, "%Y-%m-%d")
+        assert actual == expected, (
+            f"MODEL_TRAIN_START={cfg.MODEL_TRAIN_START} debería ser "
+            f"{expected:%Y-%m-%d} (M5_DAY_ONE + FEATURE_WARMUP_DAYS días)"
+        )
+
+    def test_features_final_dirs_are_distinct_and_under_processed(self):
+        assert cfg.FEATURES_FINAL_DIR != cfg.FEATURES_FINAL_DEV_DIR, (
+            "El artefacto full y el subset de desarrollo deben vivir en "
+            "directorios distintos para no pisarse entre sí"
+        )
+        for path in (cfg.FEATURES_FINAL_DIR, cfg.FEATURES_FINAL_DEV_DIR):
+            assert path.is_relative_to(cfg.PROCESSED_DATA_DIR), (
+                f"{path} debe estar bajo PROCESSED_DATA_DIR, junto al resto "
+                "de artefactos de la capa processed"
+            )
+
+    def test_macro_top_k_is_smaller_than_the_available_catalog(self):
+        """MACRO_TOP_K selecciona un subconjunto: debe ser < al catálogo total."""
+        n_available = len(cfg.FRED_EXTENDED_INDICATORS) + len(
+            cfg.CENSUS_MARTS_CATEGORIES
+        )
+        assert cfg.MACRO_TOP_K < n_available, (
+            f"MACRO_TOP_K={cfg.MACRO_TOP_K} debe ser menor que las "
+            f"{n_available} covariables macro disponibles (FRED extendido + "
+            "Census); de lo contrario la selección no selecciona nada"
+        )
+
+    def test_macro_zscore_ddof_is_a_valid_degrees_of_freedom_choice(self):
+        assert cfg.MACRO_ZSCORE_DDOF in (0, 1), (
+            "ddof solo tiene dos convenciones razonables: 0 (sklearn, "
+            "estimador de máxima verosimilitud) o 1 (polars/pandas, "
+            "estimador insesgado)"
+        )

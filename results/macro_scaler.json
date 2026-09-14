@@ -1,0 +1,140 @@
+{
+  "columns": {
+    "fred_PCE": {
+      "mean": 11233.6220703125,
+      "std": 438.42742919921875
+    },
+    "fred_CPIAUCSL": {
+      "mean": 230.92250061035156,
+      "std": 4.5294976234436035
+    },
+    "fred_UNRATE": {
+      "mean": 7.675924777984619,
+      "std": 1.025488018989563
+    },
+    "fred_UMCSENT": {
+      "mean": 76.44905853271484,
+      "std": 7.291167736053467
+    },
+    "fred_CSUSHPISA": {
+      "mean": 149.4640655517578,
+      "std": 10.590837478637695
+    },
+    "fred_TOTALSL": {
+      "mean": 2933509.75,
+      "std": 193033.78125
+    },
+    "fred_RSXFS": {
+      "mean": 356959.25,
+      "std": 16717.13671875
+    },
+    "fred_INDPRO": {
+      "mean": 98.41544342041016,
+      "std": 2.8966782093048096
+    },
+    "fred_DSPIC96": {
+      "mean": 13041.6015625,
+      "std": 248.73477172851562
+    },
+    "fred_HOUST": {
+      "mean": 825.5436401367188,
+      "std": 162.81884765625
+    },
+    "fred_M2SL": {
+      "mean": 10350.8505859375,
+      "std": 809.3340454101562
+    },
+    "fred_T10Y2Y": {
+      "mean": 2.0053303241729736,
+      "std": 0.43412119150161743
+    },
+    "fred_VIXCLS": {
+      "mean": 17.585460662841797,
+      "std": 5.738964080810547
+    },
+    "fred_DCOILWTICO": {
+      "mean": 95.79179382324219,
+      "std": 7.332797527313232
+    },
+    "fred_USEPUINDXD": {
+      "mean": 123.52286529541016,
+      "std": 49.803768157958984
+    },
+    "fred_JTSJOL": {
+      "mean": 4004.7041015625,
+      "std": 513.1111450195312
+    },
+    "fred_ISRATIO": {
+      "mean": 1.283216953277588,
+      "std": 0.022375792264938354
+    },
+    "fred_RETAILIMSA": {
+      "mean": 496454.6875,
+      "std": 34281.2421875
+    },
+    "fred_PPIFIS": {
+      "mean": 108.29902648925781,
+      "std": 1.9806636571884155
+    },
+    "fred_DTWEXBGS": {
+      "mean": 92.00493621826172,
+      "std": 2.6765995025634766
+    },
+    "census_marts_4451": {
+      "mean": 47280.5390625,
+      "std": 1685.501708984375
+    },
+    "census_marts_452": {
+      "mean": 53819.91796875,
+      "std": 1469.20068359375
+    },
+    "census_marts_722": {
+      "mean": 43441.7578125,
+      "std": 2500.982177734375
+    }
+  },
+  "train_end": "2014-12-31",
+  "ddof": 0,
+  "n_days": 1433,
+  "weighting": "daily",
+  "date_range_used": {
+    "min": "2011-01-29",
+    "max": "2014-12-31"
+  },
+  "random_seed": 42,
+  "git_commit": "63fef92",
+  "library_versions": {
+    "polars": "1.43.2",
+    "numpy": "2.4.6",
+    "pandas": "2.3.3",
+    "scikit-learn": "1.9.0",
+    "statsmodels": "0.14.6",
+    "scipy": "1.15.3"
+  },
+  "generated_at": "2026-09-13T13:52:37",
+  "yoy_transform": {
+    "fred_PCE": "log",
+    "fred_CPIAUCSL": "log",
+    "fred_UNRATE": "log",
+    "fred_UMCSENT": "log",
+    "fred_CSUSHPISA": "log",
+    "fred_TOTALSL": "log",
+    "fred_RSXFS": "log",
+    "fred_INDPRO": "log",
+    "fred_DSPIC96": "log",
+    "fred_HOUST": "log",
+    "fred_M2SL": "log",
+    "fred_T10Y2Y": "log",
+    "fred_VIXCLS": "log",
+    "fred_DCOILWTICO": "log",
+    "fred_USEPUINDXD": "log",
+    "fred_JTSJOL": "log",
+    "fred_ISRATIO": "log",
+    "fred_RETAILIMSA": "log",
+    "fred_PPIFIS": "log",
+    "fred_DTWEXBGS": "log",
+    "census_marts_4451": "log",
+    "census_marts_452": "log",
+    "census_marts_722": "log"
+  }
+}

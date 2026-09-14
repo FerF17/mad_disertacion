@@ -163,3 +163,96 @@ FRED_EXTENDED_INDICATORS: dict[str, str] = {
     "PPIFIS": "PPI: Finished Goods",
     "DTWEXBGS": "US Dollar Broad Index",
 }
+
+# ─── Feature Store final y selección macro — Sprint S2 ───────────────────────
+# `FEATURES_FINAL_DIR` sustituye al `features_final.parquet` del plan maestro.
+# Un solo Parquet con 59,2 M filas × ~132 columnas (~132 tras sumar lags,
+# rolling y dummies de calendario a las 40 de S1) pesaría ~2,5 GB y forzaría a
+# materializarlo entero en RAM tanto para escribirlo como para leerlo. Se
+# mantiene en su lugar el particionado `year=YYYY/store_id=XX/` ya usado por
+# `feature_store/` en S1: permite escribir y leer por partición y escala al
+# resto del dataset sin cambiar de estrategia de I/O.
+FEATURES_FINAL_DIR: Path = PROCESSED_DATA_DIR / "features_final"
+FEATURES_FINAL_DEV_DIR: Path = PROCESSED_DATA_DIR / "features_final_dev"
+MACRO_SCALER_PATH: Path = RESULTS_DIR / "macro_scaler.json"
+MACRO_SELECTION_PATH: Path = RESULTS_DIR / "macro_feature_selection.json"
+MACRO_SELECTION_MATRIX_PATH: Path = RESULTS_DIR / "macro_selection_matrix.csv"
+FEATURE_CATALOG_PATH: Path = PROJECT_ROOT / "docs" / "feature_catalog.md"
+
+# Claves que identifican una serie individual (tienda × ítem). Todo lag y
+# rolling de `src/features/temporal.py` se calcula `.over(SERIES_KEYS)`: es
+# la garantía de que ninguna feature de una serie se contamina con datos de
+# la serie contigua en el orden de filas.
+SERIES_KEYS: tuple[str, ...] = ("item_id", "store_id")
+
+FEATURE_LAGS: tuple[int, ...] = (1, 7, 14, 28, 365)
+FEATURE_ROLLING_WINDOWS: tuple[int, ...] = (7, 14, 28)
+FEATURE_ROLLING_STATS: tuple[str, ...] = ("mean", "std", "q25", "q75")
+
+# Un pronóstico DIRECTO a horizonte h emitido en el origen T solo puede
+# depender, en el paso j-ésimo (j = 1..h), de observaciones hasta T: la
+# observación y(T+j-1) todavía no existe cuando el modelo produce esa
+# predicción. Por eso el catálogo de features de sales mantiene DOS familias
+# de estadísticos rolling con distinto offset: "H1" (offset=1, válida solo
+# para un modelo autoregresivo de un paso o para el propio día del feature
+# store) y "H28" (offset=FEATURE_HORIZON_SAFE_OFFSET, la única utilizable por
+# un modelo directo a h=28 en cualquiera de sus 28 pasos). Ver
+# `src/features/temporal.py::FeatureSpec.min_available_lag`.
+FEATURE_HORIZON_SAFE_OFFSET: int = M5_FORECAST_HORIZON  # 28
+
+# `lag_365` deja nulos los primeros 365 días de cada serie (365 / 1941 ≈
+# 25,5% del train). El artefacto CONSERVA esos nulos —no se imputan ni se
+# recortan filas— pero todos los modelos de la comparativa entrenan a partir
+# de `MODEL_TRAIN_START` (= M5_DAY_ONE + FEATURE_WARMUP_DAYS), con la MISMA
+# ventana de entrenamiento. La alternativa —dejar que cada modelo use todas
+# las filas que tolera (LightGBM soporta nulos, el TFT no)— confundiría el
+# efecto del modelo con el efecto del tamaño del training set en la tabla
+# comparativa del Cap. 4, que es exactamente lo que esta constante evita.
+FEATURE_WARMUP_DAYS: int = max(FEATURE_LAGS)  # 365
+MODEL_TRAIN_START: str = "2012-01-29"  # d_366 = M5_DAY_ONE + FEATURE_WARMUP_DAYS
+
+MACRO_TOP_K: int = 10  # Config. C del §4.4 del plan maestro (tratamiento macro)
+MACRO_MI_N_NEIGHBORS: int = 3  # k del estimador KSG de mutual_info_regression
+
+# El n efectivo de la selección de covariables macro es ~47 meses (2012-01 →
+# 2015-12 tras aplicar FEATURE_WARMUP_DAYS): las series macro son mensuales y
+# nacionales, no observaciones a nivel serie×día, así que no escalan con las
+# 59,2 M filas del feature store. Con un n tan bajo el estimador de
+# información mutua tiene varianza alta y el ranking de variables es
+# inestable frente al remuestreo. La selección se estabiliza por frecuencia
+# de aparición en un moving block bootstrap: los bloques preservan la
+# dependencia serial de la serie macro, algo que un bootstrap i.i.d. sobre
+# observaciones mensuales violaría (dos meses consecutivos no son
+# intercambiables).
+MACRO_CCF_MAX_LAG: int = 12
+MACRO_SELECTION_BOOTSTRAP: int = 200
+MACRO_SELECTION_BLOCK_MONTHS: int = 12
+
+# polars calcula desviaciones estándar y varianzas con ddof=1 por defecto;
+# scikit-learn (usado en la selección y el escalado macro de S2) usa ddof=0.
+# Se deja explícito aquí, en vez de confiar en el default de cada librería, y
+# se graba en `MACRO_SCALER_PATH` para que S3/S4 puedan reproducir el
+# escalado exacto sin tener que inspeccionar el código que lo generó.
+MACRO_ZSCORE_DDOF: int = 0
+
+# Corrección del defecto metodológico detectado tras la primera ejecución de
+# la selección de Config. C: el bootstrap por frecuencia (arriba) no
+# distingue una MI genuina de un empate en cero (`mutual_info_regression`
+# recorta a 0 los KSG negativos) ni fija un umbral de significancia frente
+# al ruido del estimador con n ~ 47. Se añade un test de permutación por
+# bloques que preserva la dependencia serial (ver
+# `permutation_null_mi` en `src/features/macro_selection.py`). 400
+# repeticiones dan un error estándar del p-valor estimado de
+# sqrt(0,05·0,95/400) ≈ 0,011 en la frontera alpha=0,05 — suficiente para no
+# confundir un indicador "justo significativo" con uno que no lo es, sin
+# encarecer `--force` (400 × 23 indicadores es del mismo orden que las 200
+# réplicas del bootstrap ya existente).
+MACRO_PERMUTATION_REPS: int = 400
+# Umbral convencional (Fisher, 1925). No se ajusta por comparaciones
+# múltiples (23 indicadores candidatos): la Config. C es un ejercicio
+# exploratorio para la RQ3 ("qué indicadores exhiben señal"), no una prueba
+# confirmatoria de una hipótesis única — un Bonferroni aquí dejaría la
+# Config. C vacía y ocultaría la pregunta de investigación en vez de
+# responderla. Se documenta la falta de corrección como limitación en el
+# Cap. 4, no se disimula subiendo el umbral.
+MACRO_SIGNIFICANCE_ALPHA: float = 0.05

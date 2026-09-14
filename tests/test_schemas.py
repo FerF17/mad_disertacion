@@ -11,7 +11,14 @@ import pandas as pd
 import polars as pl
 import pytest
 
-from src.config import FRED_COLUMN_PREFIX, FRED_CORE_INDICATORS, M5_SALES_LAST_D
+from src.config import (
+    CENSUS_COLUMN_PREFIX,
+    CENSUS_MARTS_CATEGORIES,
+    FRED_COLUMN_PREFIX,
+    FRED_CORE_INDICATORS,
+    FRED_EXTENDED_INDICATORS,
+    M5_SALES_LAST_D,
+)
 from src.data.schemas import (
     CALENDAR_SCHEMA,
     FRED_DAILY_SCHEMA,
@@ -19,8 +26,89 @@ from src.data.schemas import (
     SELL_PRICES_SCHEMA,
     SchemaValidationError,
     feature_store_schema,
+    features_final_schema,
     validate,
 )
+from src.features.registry import (
+    CALENDAR_SPECS,
+    FLAG_SPECS,
+    SALES_SPECS,
+    is_nullable,
+    macro_derived_specs,
+)
+
+# ─── Fixtures del contrato de la capa gold `features_final` ──────────────────
+
+_FRED_COLUMNS = [f"{FRED_COLUMN_PREFIX}{ind}" for ind in FRED_EXTENDED_INDICATORS]
+_CENSUS_COLUMNS = [
+    f"{CENSUS_COLUMN_PREFIX}marts_{code}" for code in CENSUS_MARTS_CATEGORIES
+]
+_MACRO_COLUMNS = _FRED_COLUMNS + _CENSUS_COLUMNS
+_DERIVED_SPECS = (
+    SALES_SPECS + CALENDAR_SPECS + FLAG_SPECS + macro_derived_specs(_MACRO_COLUMNS)
+)
+
+
+def _literal_for_dtype(dtype: pl.DataType | type[pl.DataType]):
+    """Un valor plausible y válido para `dtype`, para poblar columnas derivadas.
+
+    El contrato de `features_final` no impone `Check` de rango sobre las
+    columnas derivadas (eso vive, para `sales`, en la causalidad verificada
+    en `tests/test_temporal_features.py`); aquí solo interesa que el TIPO y
+    la nulabilidad sean correctos, así que un literal fijo por dtype basta.
+    """
+    if dtype in (pl.Int8, pl.Int16, pl.Int32, pl.Int64):
+        return 1
+    return 1.0
+
+
+def _valid_features_final_frame(n_rows: int = 3) -> pl.DataFrame:
+    """Un frame mínimo, bien tipado, que satisface `features_final_schema()`.
+
+    Construye las 42 columnas base (idénticas a `feature_store_schema`) más
+    las `len(_DERIVED_SPECS)` columnas derivadas del registro completo
+    (sales + calendario + banderas + macro). Para cada columna derivada
+    NULLABLE se deja NULL la primera fila, para ejercitar de verdad la
+    nulabilidad declarada en vez de solo aceptar valores no nulos.
+    """
+    dates = ["2011-01-29", "2011-01-30", "2011-01-31"][:n_rows]
+    wdays = [1, 2, 3][:n_rows]
+    base: dict[str, object] = {
+        "item_id": ["FOODS_3_001"] * n_rows,
+        "dept_id": ["FOODS_3"] * n_rows,
+        "cat_id": ["FOODS"] * n_rows,
+        "store_id": ["CA_1"] * n_rows,
+        "state_id": ["CA"] * n_rows,
+        "d": pl.Series(list(range(1, n_rows + 1)), dtype=pl.Int16),
+        "date": pl.Series(dates).str.to_date(),
+        "sales": pl.Series([0] * n_rows, dtype=pl.Int16),
+        "wm_yr_wk": pl.Series([11101] * n_rows, dtype=pl.Int32),
+        "sell_price": pl.Series([2.5] * n_rows, dtype=pl.Float32),
+        "wday": pl.Series(wdays, dtype=pl.Int8),
+        "month": pl.Series([1] * n_rows, dtype=pl.Int8),
+        "year": pl.Series([2011] * n_rows, dtype=pl.Int16),
+        "event_name_1": [None] * n_rows,
+        "event_type_1": [None] * n_rows,
+        "event_name_2": [None] * n_rows,
+        "event_type_2": [None] * n_rows,
+        "snap": pl.Series([0] * n_rows, dtype=pl.Int8),
+    }
+    for col in _MACRO_COLUMNS:
+        base[col] = pl.Series([1.0] * n_rows, dtype=pl.Float32)
+    base["macro_source_month"] = pl.Series(["2011-01-01"] * n_rows).str.to_date()
+
+    frame = pl.DataFrame(base)
+
+    for spec in _DERIVED_SPECS:
+        literal = _literal_for_dtype(spec.dtype)
+        if is_nullable(spec) and n_rows > 1:
+            values = [None] + [literal] * (n_rows - 1)
+        else:
+            values = [literal] * n_rows
+        frame = frame.with_columns(pl.Series(spec.name, values, dtype=spec.dtype))
+
+    return frame
+
 
 # ─── Fixtures locales ─────────────────────────────────────────────────────────
 
@@ -231,3 +319,87 @@ class TestValidateHelper:
         )
         with pytest.raises(SchemaValidationError):
             validate(frame, FRED_DAILY_SCHEMA, "fred_daily")
+
+
+# ─── Contrato de la capa gold `features_final` (Sprint S2, Fase 3) ────────────
+
+
+class TestFeaturesFinalSchemaAcceptsValidData:
+    def test_accepts_a_well_formed_frame_with_the_whole_registry(self):
+        """El contrato acepta un frame con las 42 columnas base + el registro completo.
+
+        Cubre sales (29), calendario (12), banderas (3) y macro derivada
+        (2 x 23 = 46): 42 + 90 = 132 columnas, la cifra que ya anticipaba el
+        comentario de `FEATURES_FINAL_DIR` en `src/config.py`.
+        """
+        frame = _valid_features_final_frame()
+        schema = features_final_schema(
+            fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
+        )
+        assert len(schema.columns) == 132
+        validate(frame, schema, "features_final")
+
+
+class TestFeaturesFinalSchemaRejectsCorruptData:
+    def test_rejects_frame_missing_a_registered_sales_lag(self):
+        """Sin `sales_lag_365` el contrato debe fallar: strict=True lo exige."""
+        frame = _valid_features_final_frame().drop("sales_lag_365")
+        schema = features_final_schema(
+            fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
+        )
+        with pytest.raises(SchemaValidationError):
+            validate(frame, schema, "features_final")
+
+    def test_rejects_an_unregistered_derived_column(self):
+        """strict=True: una columna derivada que no está en el registro no puede colarse.
+
+        Es la garantía central de este contrato -- ver el docstring de
+        `features_final_schema`: sin ella, `docs/feature_catalog.md`
+        (generado desde el mismo registro) podría quedar describiendo un
+        subconjunto de las columnas reales del artefacto sin que nada lo
+        señale.
+        """
+        frame = _valid_features_final_frame().with_columns(
+            pl.Series("sales_lag_999", [1, 1, 1], dtype=pl.Int16)
+        )
+        schema = features_final_schema(
+            fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
+        )
+        with pytest.raises(SchemaValidationError):
+            validate(frame, schema, "features_final")
+
+    def test_rejects_a_value_that_overflows_the_declared_dtype(self):
+        """Un valor que no cabe en el tipo declarado debe rechazarse.
+
+        `coerce=True` (heredado de todos los contratos de este módulo) hace
+        que un simple Float64 con valores representables en Float32 se
+        recaste EN SILENCIO -- no es una corrupción detectable con ese
+        truco. La forma real de observar el rechazo de un tipo erróneo es un
+        valor que NO sobrevive al cast al tipo más angosto declarado: aquí,
+        `day_of_month` (Int8, rango real 1-31) recibe 999 como Int64, que
+        desborda Int8 (max 127) y por tanto no puede coercionarse.
+        """
+        frame = _valid_features_final_frame().with_columns(
+            pl.Series("day_of_month", [999, 1, 1], dtype=pl.Int64)
+        )
+        schema = features_final_schema(
+            fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
+        )
+        with pytest.raises(SchemaValidationError):
+            validate(frame, schema, "features_final")
+
+
+class TestFeaturesFinalSchemaColumnCount:
+    def test_column_count_is_base_plus_derived_specs(self):
+        """El nº de columnas del contrato es exactamente 42 + len(specs)."""
+        custom_specs = SALES_SPECS + CALENDAR_SPECS  # subconjunto arbitrario
+        schema = features_final_schema(
+            fred_columns=_FRED_COLUMNS,
+            census_columns=_CENSUS_COLUMNS,
+            specs=custom_specs,
+        )
+        base_schema = feature_store_schema(
+            fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
+        )
+        assert len(base_schema.columns) == 42
+        assert len(schema.columns) == 42 + len(custom_specs)

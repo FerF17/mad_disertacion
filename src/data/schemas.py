@@ -16,6 +16,12 @@ Capas del pipeline y su contrato asociado:
                       CENSUS_DAILY_SCHEMA    data/processed/census_retail_daily.parquet
                       feature_store_schema() data/processed/feature_store/
 
+    processed (gold)  features_final_schema() data/processed/features_final/
+                      Capa gold de Sprint S2: feature_store_schema() + las
+                      features derivadas registradas en
+                      src/features/registry.py (sales causales, calendario,
+                      banderas de régimen y macro normalizada).
+
 Convención de motores: los artefactos de alto volumen (M5, feature store) se
 validan con `pandera.polars` porque el ETL los construye con polars en modo
 streaming; las series macro, que son pequeñas, se validan con `pandera.pandas`.
@@ -29,7 +35,7 @@ Uso:
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Sequence
 
 import pandas as pd
 import pandera.pandas as pa_pd
@@ -43,6 +49,14 @@ from src.config import (
     M5_SALES_LAST_D,
     M5_STATES,
 )
+from src.features.registry import (
+    CALENDAR_SPECS,
+    FLAG_SPECS,
+    SALES_SPECS,
+    is_nullable,
+    macro_derived_specs,
+)
+from src.features.temporal import FeatureSpec
 
 logger = logging.getLogger(__name__)
 
@@ -261,6 +275,95 @@ def feature_store_schema(
         description=(
             "Capa base del feature store: M5 long + macro alineada. Insumo "
             "directo del feature engineering de Sprint S2."
+        ),
+    )
+
+
+def features_final_schema(
+    fred_columns: list[str] | None = None,
+    census_columns: list[str] | None = None,
+    specs: Sequence[FeatureSpec] | None = None,
+) -> pa_pl.DataFrameSchema:
+    """Construye el contrato de la capa gold `features_final` (Sprint S2).
+
+    Se genera EXTENDIENDO `feature_store_schema()` (por dict-comprehension
+    sobre sus columnas, nunca redeclarándolas) y añadiendo las columnas
+    derivadas del registro `src.features.registry`: un cambio en la capa
+    silver (p. ej. una nueva columna FRED) se propaga aquí solo, sin editar
+    este módulo.
+
+    Las columnas derivadas se generan desde el registro y no se escriben a
+    mano: el contrato y el código que produce `features_final` (S2, otra
+    fase) comparten la misma fuente de verdad (`SALES_SPECS`,
+    `CALENDAR_SPECS`, `FLAG_SPECS`, `macro_derived_specs`), así que no pueden
+    divergir en silencio — si el registro cambia, este contrato cambia con
+    él automáticamente.
+
+    `strict=True` es la razón de ser de este contrato: sin él, una columna
+    derivada NO registrada (p. ej. un experimento del ETL que se cuela sin
+    pasar por `src/features/registry.py`) pasaría la validación sin que
+    nada lo señale, y `docs/feature_catalog.md` —generado desde el mismo
+    registro— quedaría describiendo un subconjunto de las columnas reales
+    del artefacto.
+
+    Nulabilidad: las derivadas causales de `sales` (familias H1/H28) SÍ son
+    nullable, por el warm-up de `causal_expr`. Las de calendario y las
+    banderas de régimen NO lo son, salvo `days_to_next_event` y
+    `days_since_last_event`, que quedan NULL en los extremos del rango de
+    `calendar.csv` sin evento futuro/pasado dentro de los datos (ver
+    `src.features.registry.NULLABLE_CALENDAR_NAMES`). Las macro derivadas
+    (`_z`, `_yoy`) son nullable, igual que la columna macro cruda de la que
+    derivan. Toda esta lógica vive en `src.features.registry.is_nullable`,
+    no aquí, por la misma razón de fuente única de verdad.
+
+    Args:
+        fred_columns: columnas FRED presentes (ver `feature_store_schema`).
+            Si es None se asume el catálogo extendido completo, prefijado.
+        census_columns: columnas del Census Bureau presentes. Si es None se
+            asume que no hay ninguna.
+        specs: catálogo de `FeatureSpec` derivadas a partir del cual generar
+            las columnas adicionales. Si es None se construye como
+            `SALES_SPECS + CALENDAR_SPECS + FLAG_SPECS +
+            macro_derived_specs(fred_columns + census_columns)` — el
+            catálogo completo de S2 para el conjunto de columnas macro
+            efectivamente presentes.
+
+    Returns:
+        Esquema polars de la capa gold `features_final`.
+    """
+    if fred_columns is None:
+        fred_columns = [
+            f"{FRED_COLUMN_PREFIX}{ind}" for ind in FRED_EXTENDED_INDICATORS
+        ]
+    if census_columns is None:
+        census_columns = []
+
+    base_schema = feature_store_schema(
+        fred_columns=fred_columns, census_columns=census_columns
+    )
+    columns: dict[str, Any] = {name: col for name, col in base_schema.columns.items()}
+
+    if specs is None:
+        macro_columns = [*fred_columns, *census_columns]
+        specs = [
+            *SALES_SPECS,
+            *CALENDAR_SPECS,
+            *FLAG_SPECS,
+            *macro_derived_specs(macro_columns),
+        ]
+
+    for spec in specs:
+        columns[spec.name] = pa_pl.Column(spec.dtype, nullable=is_nullable(spec))
+
+    return pa_pl.DataFrameSchema(
+        columns,
+        strict=True,
+        coerce=True,
+        name="features_final",
+        description=(
+            "Capa gold de Sprint S2: feature_store_schema() + features "
+            "derivadas (sales causales, calendario, banderas de régimen y "
+            "macro normalizada), generadas desde src.features.registry."
         ),
     )
 

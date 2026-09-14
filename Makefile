@@ -37,7 +37,14 @@ help:
 	@echo "  make feature-store  Construye el Feature Store base (M5 + macro)"
 	@echo "  make quality-report Genera results/data_quality_report.html"
 	@echo "  make etl-all        Pipeline ETL completo de S1 en orden"
-	@echo "  make etl-check      Verifica todas las capas procesadas"
+	@echo "  make etl-check      Verifica todas las capas procesadas (S1 + S2)"
+	@echo "  make macro-selection Selecciona covariables macro (MI + CCF, solo train)"
+	@echo "  make macro-scaler   Ajusta el escalador z-score macro (solo train)"
+	@echo "  make features       Construye la capa gold features_final (S2)"
+	@echo "  make features-dev   Igual, solo FOODS_3 (subset de desarrollo)"
+	@echo "  make features-check Verifica features_final (V1/V2/V3 + contrato)"
+	@echo "  make feature-catalog Genera docs/feature_catalog.md desde el registro"
+	@echo "  make features-all   Pipeline de feature engineering completo (S2)"
 	@echo ""
 
 # ─── Entorno ──────────────────────────────────────────────────────────────────
@@ -168,3 +175,35 @@ etl-check:
 	@python -m src.data.etl_fred --check-only
 	@python -m src.data.etl_census --check-only
 	@python -m src.data.build_feature_store --check-only
+	@python -m src.features.build_features --check-only
+
+# ─── Feature Engineering (Sprint S2) ──────────────────────────────────────────
+.PHONY: macro-selection macro-scaler features features-dev features-check \
+        feature-catalog features-all
+
+macro-selection:
+	@echo "  → Seleccionando covariables macro (MI + CCF, solo train)..."
+	@python -m src.features.macro_selection
+
+macro-scaler:
+	@echo "  → Ajustando el escalador z-score de covariables macro (solo train)..."
+	@python -m src.features.scaling
+
+features:
+	@echo "  → Construyendo la capa gold de features derivadas (features_final)..."
+	@python -m src.features.build_features
+
+features-dev:
+	@echo "  → Construyendo features_final de desarrollo (FOODS_3)..."
+	@python -m src.features.build_features --dev
+
+features-check:
+	@echo "  → Verificando la integridad de features_final (V1/V2/V3)..."
+	@python -m src.features.build_features --check-only
+
+feature-catalog:
+	@echo "  → Generando docs/feature_catalog.md desde el registro..."
+	@python -m src.features.catalog
+
+features-all: macro-selection macro-scaler features feature-catalog
+	@echo "  ✓ Pipeline de feature engineering completo (S2)."

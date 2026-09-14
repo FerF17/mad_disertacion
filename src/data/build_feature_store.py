@@ -509,4 +509,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    if sys.platform == "win32":
+        # La consola de Windows suele usar cp1252, que no cubre los símbolos
+        # ✓/✗/→/─ que este módulo escribe en logs y en print_summary.
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     main()
