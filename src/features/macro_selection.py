@@ -1103,8 +1103,13 @@ def verify_selection_integrity(path: Path = MACRO_SELECTION_PATH) -> bool:
             MACRO_TOP_K,
         )
 
+    # El infijo `marts_` es parte del nombre canónico: `etl_census.py` renombra
+    # a `marts_{código}` y `align.monthly_to_daily(prefix="census_")` antepone
+    # el prefijo. Sin él, esta verificación marcaría como "no reconocida"
+    # cualquier columna Census que llegara a entrar en la Config. C (hoy
+    # ninguna lo hace — ver H-08 —, por eso el defecto estaba latente).
     known_columns = {f"{FRED_COLUMN_PREFIX}{k}" for k in FRED_EXTENDED_INDICATORS} | {
-        f"{CENSUS_COLUMN_PREFIX}{k}" for k in CENSUS_MARTS_CATEGORIES
+        f"{CENSUS_COLUMN_PREFIX}marts_{k}" for k in CENSUS_MARTS_CATEGORIES
     }
     unknown = [c for c in config_c if c not in known_columns]
     if unknown:
