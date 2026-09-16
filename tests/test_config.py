@@ -199,3 +199,218 @@ class TestFeatureConstants:
             "estimador de máxima verosimilitud) o 1 (polars/pandas, "
             "estimador insesgado)"
         )
+
+
+class TestModelConstants:
+    """Verifica las constantes de diseño experimental congeladas en Sprint S3.
+
+    Estas constantes cierran H-01 (cobertura efectiva del test) y H-09
+    (disponibilidad macro a horizonte) y fijan el protocolo de backtesting y
+    los hiperparámetros de LightGBM compartidos por las configs A/B/C. Un
+    valor incorrecto aquí invalidaría la comparabilidad del [GATE] de S3.
+    """
+
+    def test_effective_test_end_matches_observed_sales_coverage(self):
+        """H-01: el test declarado debe terminar donde terminan los datos.
+
+        `M5_TEST_END` (especificación oficial) no se toca, pero el test set
+        *efectivamente evaluable* debe coincidir con la última fecha con
+        ventas observadas, no con `M5_CALENDAR_END`.
+        """
+        assert cfg.M5_TEST_END_EFFECTIVE == cfg.M5_SALES_END, (
+            f"M5_TEST_END_EFFECTIVE={cfg.M5_TEST_END_EFFECTIVE} debería "
+            f"coincidir con M5_SALES_END={cfg.M5_SALES_END}: el test set no "
+            "puede extenderse más allá de los datos públicos de Kaggle"
+        )
+
+    def test_test_n_days_is_derived_from_the_effective_range(self):
+        """`M5_TEST_N_DAYS` no debe hardcodearse de forma independiente.
+
+        Se recalcula aquí con datetime, ambos extremos inclusive, para
+        detectar una desincronización real entre M5_TEST_START,
+        M5_TEST_END_EFFECTIVE y M5_TEST_N_DAYS si alguno cambiara sin
+        actualizar los otros.
+        """
+        start = datetime.strptime(cfg.M5_TEST_START, "%Y-%m-%d")
+        end = datetime.strptime(cfg.M5_TEST_END_EFFECTIVE, "%Y-%m-%d")
+        expected_days = (end - start).days + 1
+        assert cfg.M5_TEST_N_DAYS == expected_days, (
+            f"M5_TEST_N_DAYS={cfg.M5_TEST_N_DAYS} debería ser "
+            f"{expected_days} días: {cfg.M5_TEST_START} a "
+            f"{cfg.M5_TEST_END_EFFECTIVE}, ambos extremos inclusive"
+        )
+
+    def test_test_origins_fit_within_the_effective_test_window(self):
+        """Los orígenes de backtest de test no pueden exceder los días reales.
+
+        Si `BACKTEST_N_ORIGINS_TEST * M5_FORECAST_HORIZON` superara
+        `M5_TEST_N_DAYS`, al menos un origen exigiría ventas que no existen
+        en el artefacto (H-01).
+        """
+        used_days = cfg.BACKTEST_N_ORIGINS_TEST * cfg.M5_FORECAST_HORIZON
+        assert used_days <= cfg.M5_TEST_N_DAYS, (
+            f"BACKTEST_N_ORIGINS_TEST × M5_FORECAST_HORIZON = {used_days} "
+            f"días excede M5_TEST_N_DAYS={cfg.M5_TEST_N_DAYS}: sobran "
+            "orígenes que caerían fuera de la cobertura real de datos"
+        )
+
+    def test_validation_origins_fit_within_2015(self):
+        """Análogo al test anterior, pero sobre la ventana de validación.
+
+        `M5_VAL_START`..`M5_VAL_END` sí está completamente cubierta por los
+        datos (no hay un H-01 de validación), pero los orígenes de backtest
+        igualmente no pueden exceder los días calendario disponibles en 2015.
+        """
+        start = datetime.strptime(cfg.M5_VAL_START, "%Y-%m-%d")
+        end = datetime.strptime(cfg.M5_VAL_END, "%Y-%m-%d")
+        val_n_days = (end - start).days + 1
+        used_days = cfg.BACKTEST_N_ORIGINS_VAL * cfg.M5_FORECAST_HORIZON
+        assert used_days <= val_n_days, (
+            f"BACKTEST_N_ORIGINS_VAL × M5_FORECAST_HORIZON = {used_days} "
+            f"días excede los {val_n_days} días de la ventana de validación "
+            f"{cfg.M5_VAL_START}..{cfg.M5_VAL_END}"
+        )
+
+    def test_macro_model_lag_is_stricter_than_the_alignment_lag(self):
+        """H-09: el rezago de modelado debe ser MÁS conservador que el de
+        alineación.
+
+        `FRED_ALIGN_LAG_MONTHS` garantiza que el dato de la fecha t sea
+        CAUSAL respecto de t (proviene de mes(t) − FRED_ALIGN_LAG_MONTHS),
+        pero un pronóstico directo a h=28 se emite desde un origen T, no
+        desde t: los días del horizonte que caen en mes(T) + 1 reciben, con
+        el rezago de alineación, un dato que en T aún no se ha publicado.
+        `MACRO_MODEL_LAG_MONTHS` es el rezago adicional que sí garantiza
+        disponibilidad EN EL ORIGEN T, no solo causalidad respecto de t.
+        """
+        assert cfg.MACRO_MODEL_LAG_MONTHS > cfg.FRED_ALIGN_LAG_MONTHS, (
+            f"MACRO_MODEL_LAG_MONTHS={cfg.MACRO_MODEL_LAG_MONTHS} debe ser "
+            f"estrictamente mayor que FRED_ALIGN_LAG_MONTHS="
+            f"{cfg.FRED_ALIGN_LAG_MONTHS}: el rezago de alineación solo "
+            "garantiza que el dato de la fecha t sea causal respecto de t "
+            "(D-02), no que esté disponible en el origen T de un pronóstico "
+            "directo a horizonte h=28 (H-09) — son dos garantías distintas "
+            "y la segunda exige un rezago estrictamente mayor que la primera"
+        )
+
+    def test_macro_model_lag_covers_the_full_forecast_horizon(self):
+        """H-09: el rezago de modelado debe bastar para TODO el horizonte.
+
+        Desde un origen T, el día más lejano del horizonte es T + h. Si h no
+        excede un mes calendario (h <= 31), ese día cae a lo sumo en
+        mes(T) + 1. Con un rezago de alineación de FRED_ALIGN_LAG_MONTHS, el
+        dato usado en ese día proviene de mes(T) + 1 − FRED_ALIGN_LAG_MONTHS;
+        para que ese mes ya se haya publicado en T (que solo conoce hasta
+        mes(T) − FRED_ALIGN_LAG_MONTHS + 1, el mes recién publicado) hace
+        falta un rezago de modelado de al menos FRED_ALIGN_LAG_MONTHS + 1.
+        El argumento solo es válido si el horizonte no excede un mes
+        calendario: por eso se verifica también M5_FORECAST_HORIZON <= 31.
+        """
+        assert cfg.MACRO_MODEL_LAG_MONTHS >= cfg.FRED_ALIGN_LAG_MONTHS + 1, (
+            f"MACRO_MODEL_LAG_MONTHS={cfg.MACRO_MODEL_LAG_MONTHS} no cubre "
+            f"el peor caso: hace falta al menos FRED_ALIGN_LAG_MONTHS + 1 = "
+            f"{cfg.FRED_ALIGN_LAG_MONTHS + 1} para que ningún día del "
+            "horizonte reciba un mes macro todavía no publicado en el "
+            "origen T"
+        )
+        assert cfg.M5_FORECAST_HORIZON <= 31, (
+            f"M5_FORECAST_HORIZON={cfg.M5_FORECAST_HORIZON} excede un mes "
+            "calendario: el argumento de disponibilidad de H-09 asume que "
+            "T + h cae a lo sumo en mes(T) + 1, lo cual deja de valer si el "
+            "horizonte supera los 31 días"
+        )
+
+    def test_effective_train_start_is_not_earlier_than_the_canonical_one(self):
+        """`MODEL_TRAIN_START_EFFECTIVE` es el MÁXIMO de dos warm-ups: el de
+        `sales_lag_365` (D-14, `MODEL_TRAIN_START`) y el de la macro `_yoy`
+        bajo el rezago de modelado (H-09). Nunca puede ser anterior al
+        canónico, o dejaría de cubrir el warm-up de `sales_lag_365` que
+        `MODEL_TRAIN_START` existe para garantizar.
+        """
+        canonical = datetime.strptime(cfg.MODEL_TRAIN_START, "%Y-%m-%d")
+        effective = datetime.strptime(cfg.MODEL_TRAIN_START_EFFECTIVE, "%Y-%m-%d")
+        assert effective >= canonical, (
+            f"MODEL_TRAIN_START_EFFECTIVE={cfg.MODEL_TRAIN_START_EFFECTIVE} "
+            f"no puede ser anterior a MODEL_TRAIN_START="
+            f"{cfg.MODEL_TRAIN_START}: es el máximo de los dos warm-ups "
+            "(sales_lag_365 y la macro _yoy bajo H-09), nunca puede relajar "
+            "el primero"
+        )
+
+    def test_effective_train_start_covers_the_macro_yoy_warmup(self):
+        """2012-02-01 debe ser el MÍNIMO que cubre el warm-up de `_yoy`.
+
+        Se verifica de forma derivacional (no contra el mismo literal de
+        `config.py`): con `MACRO_MODEL_LAG_MONTHS` de rezago, el mes fuente
+        que pide `MODEL_TRAIN_START_EFFECTIVE` debe alcanzar ya el primer mes
+        con `_yoy` no nulo del artefacto real (2011-12-01, verificado sobre
+        `features_final`) — y el día INMEDIATAMENTE ANTERIOR no debe
+        alcanzarlo, para descartar que sea un valor arbitrario con margen de
+        sobra en vez del mínimo que efectivamente funciona.
+        """
+        first_yoy_month = datetime(2011, 12, 1)
+
+        def month_start_minus(dt: datetime, months: int) -> datetime:
+            total_months = dt.year * 12 + (dt.month - 1) - months
+            year, month = divmod(total_months, 12)
+            return datetime(year, month + 1, 1)
+
+        effective = datetime.strptime(cfg.MODEL_TRAIN_START_EFFECTIVE, "%Y-%m-%d")
+        target_month = month_start_minus(effective, cfg.MACRO_MODEL_LAG_MONTHS)
+        assert target_month >= first_yoy_month, (
+            f"MODEL_TRAIN_START_EFFECTIVE={cfg.MODEL_TRAIN_START_EFFECTIVE} "
+            f"no cubre el warm-up de la macro _yoy: mes(EFFECTIVE) - "
+            f"MACRO_MODEL_LAG_MONTHS = {target_month:%Y-%m-%d}, anterior al "
+            f"primer mes con _yoy no nulo ({first_yoy_month:%Y-%m-%d})"
+        )
+
+        day_before = effective - timedelta(days=1)
+        target_month_before = month_start_minus(day_before, cfg.MACRO_MODEL_LAG_MONTHS)
+        assert target_month_before < first_yoy_month, (
+            f"El día anterior a MODEL_TRAIN_START_EFFECTIVE "
+            f"({day_before:%Y-%m-%d}) YA cubriría el warm-up de _yoy (mes "
+            f"objetivo {target_month_before:%Y-%m-%d} >= "
+            f"{first_yoy_month:%Y-%m-%d}): MODEL_TRAIN_START_EFFECTIVE="
+            f"{cfg.MODEL_TRAIN_START_EFFECTIVE} no sería el mínimo que "
+            "funciona, sino un valor con margen de sobra"
+        )
+
+    def test_lgbm_params_are_shared_by_all_configurations(self):
+        """Config. A/B/C deben compartir exactamente los mismos hiperparámetros.
+
+        `objective` se inyecta aparte de `LGBM_PARAMS` precisamente para que
+        el mismo diccionario sirva para entrenar tanto el objetivo tweedie
+        como el de robustez (L2) sin tener que declarar dos copias casi
+        idénticas que podrían divergir en silencio.
+        """
+        assert "objective" not in cfg.LGBM_PARAMS, (
+            "LGBM_PARAMS no debe fijar 'objective': se inyecta aparte "
+            "(LGBM_OBJECTIVE_PRIMARY / LGBM_OBJECTIVE_ROBUSTNESS) para que "
+            "tweedie y L2 compartan literalmente el mismo diccionario de "
+            "hiperparámetros restantes"
+        )
+        assert cfg.LGBM_PARAMS["seed"] == cfg.RANDOM_SEED, (
+            f"LGBM_PARAMS['seed']={cfg.LGBM_PARAMS.get('seed')} debe "
+            f"coincidir con RANDOM_SEED={cfg.RANDOM_SEED}: una semilla "
+            "propia y distinta rompería la reproducibilidad centralizada "
+            "que RANDOM_SEED garantiza para el resto del proyecto"
+        )
+
+    def test_s3_artifact_paths_live_under_results(self):
+        """Los artefactos auditables de S3 deben vivir bajo RESULTS_DIR.
+
+        Es la misma convención que S2 aplicó a `macro_scaler.json` y
+        similares (ver .gitignore y DECISIONS.md): S4/S5 deben poder leerlos
+        sin tener que buscarlos fuera del árbol de resultados versionado.
+        """
+        s3_artifact_paths = (
+            cfg.WRMSSE_WEIGHTS_PATH,
+            cfg.BASELINE_RESULTS_PATH,
+            cfg.BASELINE_METRICS_PATH,
+            cfg.SHAP_BASELINE_PATH,
+        )
+        for path in s3_artifact_paths:
+            assert path.is_relative_to(cfg.RESULTS_DIR), (
+                f"{path} debe estar bajo RESULTS_DIR={cfg.RESULTS_DIR}, "
+                "junto al resto de artefactos auditables del proyecto"
+            )

@@ -11,7 +11,7 @@ razonamiento cuando llegue la redacción del Capítulo 3 (Metodología).
 
 ## H-01 · El test set pierde 28 días: los datos públicos terminan antes
 
-**Sprint S1 · Estado: pendiente de decisión del director · Impacto: ALTO**
+**Sprint S1 · Estado: cerrado en S3 (15-sep-2026) · Impacto: ALTO**
 
 **Aclaración (S2):** una auditoría previa a S2 encontró que PROJECT_REFERENCE §13
 listaba este hallazgo como pre-requisito a resolver *antes de empezar* S2. No lo es:
@@ -40,7 +40,7 @@ opera sobre la cobertura real.
 **Consecuencia medida:** el test set efectivo tiene **143 días** (2016-01-01 →
 2016-05-22), el 7,4% de las filas, en vez de los 171 nominales.
 
-**Decisión pendiente — dos opciones:**
+**Decisión pendiente (S1/S2) — dos opciones consideradas:**
 
 1. Declarar el test como 2016-01-01 → 2016-05-22 en la metodología. Son 5
    ventanas completas de h = 28, suficiente para la evaluación. Coste: cero.
@@ -49,9 +49,23 @@ opera sobre la cobertura real.
    el horizonte oficial completo y comparar con la tabla de resultados del
    paper de Makridakis et al. (2022).
 
-La opción 2 es preferible si se quiere comparabilidad directa con la
-literatura del M5. **Debe resolverse antes de S3**, porque a partir de ahí el
-test set queda congelado.
+**Decisión tomada (S3, 15-sep-2026):** se elige la opción 1. `src/config.py`
+añade `M5_TEST_END_EFFECTIVE = M5_SALES_END` ("2016-05-22") y
+`M5_TEST_N_DAYS = 143`; `src/models/splits.py::test_windows` genera las
+`BACKTEST_N_ORIGINS_TEST = 5` ventanas de test sobre
+`M5_TEST_START..M5_TEST_END_EFFECTIVE`, nunca sobre `M5_TEST_END`.
+`M5_TEST_END` **no se modifica**: sigue siendo la especificación oficial del
+M5 y hay un test que la fija (`TestM5Constants.test_temporal_split_order`);
+lo que cambia es que ningún módulo de modelado la usa ya para acotar datos
+observados.
+
+**Consecuencia aceptada:** se renuncia a la comparabilidad numérica directa
+con la tabla de resultados de Makridakis et al. (2022) — la opción 2 queda
+descartada, no solo pospuesta, porque el coste de recuperar y validar el
+ground truth de `M5-methods` no se justificaba frente al coste cero de la
+opción 1 para el diseño experimental de esta disertación (A vs. B vs. C, no
+una comparación directa contra la tabla de la competencia). Se declara como
+limitación explícita en el Cap. 3.
 
 ---
 
@@ -245,6 +259,155 @@ S3**, porque determina cuántas covariables macro entran efectivamente al
 tratamiento "top-K por MI" del TFT — 2, no 10 — y puede requerir replantear la
 Config. C (p. ej. relajar el umbral de significancia, documentar explícitamente
 un top-2, o sustituir el criterio de selección).
+
+---
+
+## H-09 · Las covariables macro no están disponibles en el origen de un pronóstico a h=28
+
+**Sprint S3 · Estado: corregido · Impacto: ALTO · Requiere validación del director**
+
+`FRED_ALIGN_LAG_MONTHS = 1` garantiza que el dato de la fecha `t` venga de
+`mes(t) − 1`: eso es CAUSAL respecto de `t`, y es lo que `src/data/align.py`
+asegura (D-02). Pero no basta en un pronóstico DIRECTO a h=28.
+
+Verificado sobre el artefacto real: `date = 2015-01-25` →
+`macro_source_month = 2014-12-01`; `date = 2015-02-12` →
+`macro_source_month = 2015-01-01`. Desde un origen `T = 2015-01-15`, el
+horizonte cubre 2015-01-16 .. 2015-02-12; los días de febrero reciben macro
+de enero-2015, que por la propia regla del proyecto solo se publica el
+2015-02-01, **después del origen**. Aproximadamente la mitad de los días del
+horizonte estaban afectados.
+
+Las 46 columnas macro derivadas están etiquetadas `family="known"` en
+`src/features/registry.py::macro_derived_specs`, y
+`_HORIZON_EXEMPT_FAMILIES = ("known", "mask")` en `src/features/temporal.py`
+las exime de `assert_horizon_safe`. Es **el mismo error conceptual que D-12
+corrigió para `sales_lag_*`**, que quedó sin corregir para la capa macro — y
+afecta justo al brazo de tratamiento de H₁, es decir, al riesgo R07.
+
+**Qué se hizo:** nueva constante `MACRO_MODEL_LAG_MONTHS = 2` aplicada en
+`src/models/dataset.py::apply_macro_model_lag` al ensamblar el dataset de
+modelado. Garantía: para todo `t ≤ T + 28` se cumple `mes(t) ≤ mes(T) + 1`,
+luego `mes(t) − 2 ≤ mes(T) − 1`, que es exactamente lo publicado en `T`.
+**No requiere reconstruir `features_final/`**. La columna
+`macro_source_month` se actualiza al nuevo valor para que la ausencia de
+fuga sea auditable sobre el frame ensamblado, mismo principio que D-02.
+
+**Verificación:** par de tests discriminantes en
+`tests/test_dataset.py::TestMacroModelLagDiscriminant` — uno pasa con el
+arreglo y el otro, el mismo aserto sobre el frame sin corregir, **falla**
+(`DatasetError`, ventana de validación #2, origen 2015-01-29). Sin ese
+segundo test el primero no demostraría nada.
+
+**Por qué el director debe validarlo:** es un cambio de especificación
+respecto del §4.3 del plan maestro, endurece el criterio de disponibilidad
+macro y debe declararse en el Cap. 3 junto a D-03.
+
+---
+
+## H-10 · Columnas Census fantasma dejaban la Config. B sin su fuente independiente de FRED
+
+**Sprint S3 · Estado: corregido · Impacto: ALTO**
+
+El nombre canónico de las columnas Census se construye en **dos pasos y dos
+módulos**: `src/data/etl_census.py` renombra a `marts_{código}` y después
+`align.monthly_to_daily(prefix=CENSUS_COLUMN_PREFIX)` antepone `census_`. El
+nombre real es por tanto `census_marts_4451`, con infijo.
+
+Dos módulos reconstruían el nombre a mano omitiendo el infijo
+(`census_4451`): `src/models/dataset.py::_all_raw_macro_columns` y
+`src/features/macro_selection.py::verify_selection_integrity`. Consecuencia
+en el primero: la Config. B declaraba 82 columnas y `load_modeling_frame`
+entregaba 76, porque descartaba **en silencio** las que no existían. La
+Config. B es el brazo de tratamiento de H₁ y se habría entrenado sin las 3
+series del Census — exactamente las que H-05 añadió para que el vector
+macro tuviera una fuente independiente de FRED.
+
+El defecto no se parecía a un fallo: no lanzaba, no dejaba nulos, solo
+devolvía menos columnas. Se destapó al correr `--dev --config B`, que falló
+con `ColumnNotFoundError` al intentar castear la columna inexistente.
+
+**Qué se hizo:** corregido el nombrado en ambos módulos. Además,
+`load_modeling_frame` ahora **lanza `DatasetError`** si una configuración
+pide una columna que el artefacto no tiene, en vez de descartarla: una
+columna declarada y ausente es siempre un error, porque significa que el
+modelo entrenaría sin una covariable que el diseño experimental declara como
+parte de su tratamiento. Tests en
+`tests/test_dataset.py::TestDeclaredColumnsExistInTheArtifact`, comparando
+contra el **artefacto real** (comparar dos listas generadas por la misma
+regla equivocada habría pasado igual) más un test discriminante con una
+columna fantasma inyectada.
+
+En `macro_selection.py` el defecto estaba **latente**: hoy ninguna columna
+Census entra en la Config. C (ver H-08), así que la verificación nunca llegó
+a marcar un falso error.
+
+---
+
+## H-11 · `is_active` no es el denominador oficial del WRMSSE (la documentación afirmaba que sí)
+
+**Sprint S3 · Estado: corregido · Impacto: MEDIO**
+
+`docs/feature_catalog.md` (línea ~177) y el docstring de `FLAG_SPECS` en
+`src/features/registry.py` afirman que `is_active` *"coincide con el
+denominador oficial del WRMSSE del M5, que arranca en la primera venta
+observada"*. **Es falso**: `is_active` se deriva del primer `sell_price` no
+nulo, no de la primera venta.
+
+Medición sobre train (2011-01-29 → 2014-12-31), 30.490 series:
+
+- coincide con el primer `sell_price` no nulo en 29.584 series;
+- coincide con la **primera venta no nula** en solo **10.004 (32,8%)**;
+- 19.537 series (64%) activan `is_active` ANTES de su primera venta; nunca
+  después. Sobre esas 19.537 el adelanto tiene **mediana 3 días y media
+  3,97**, con **máximo 1.204 días**; medido sobre las 29.541 series con gap
+  definido —incluyendo las 10.004 sin adelanto— la mediana es 2 y la media
+  2,62. Las dos cifras son correctas y miden cosas distintas
+  (condicional vs. incondicional): al citarlas en el Cap. 4 hay que decir
+  cuál de las dos poblaciones se está describiendo, porque atribuir la media
+  incondicional al subconjunto subestima el adelanto en un 34%;
+- 949 series no registran ninguna venta en train.
+
+**Qué se hizo:** `src/evaluation/metrics.py::compute_scales` calcula la
+escala **desde la primera venta no nula**, no desde `is_active`. Test
+discriminante que demuestra que las dos definiciones dan escalas distintas.
+`is_active` se sigue usando para filtrar filas de entrenamiento (D-13), que
+es un uso distinto. **Corrige la afirmación del catálogo en el texto de
+H-11**, señalando que `docs/feature_catalog.md` y el docstring de
+`registry.py` quedan pendientes de regenerar/corregir.
+
+---
+
+## H-12 · Desbordamiento de Int16 al calcular la escala del RMSSE
+
+**Sprint S3 · Estado: corregido · Impacto: ALTO si no se hubiera detectado**
+
+`sales` es `pl.Int16` en `features_final`. Calcular
+`(sales − sales.shift(1))²` en aritmética Int16 **desborda en silencio**
+para diferencias > 181 y produce escalas NEGATIVAS — una media de cuadrados
+negativa. Reproducido: la primera implementación daba `min = −43,96`. Con
+cast a `Float64` la distribución es sana: mediana 1,6157, máximo 5.867,85.
+
+**Qué se hizo:** cast explícito a `Float64` antes de restar y elevar al
+cuadrado, más test de regresión con un salto 0 → 400 que verifica la forma
+cerrada. Lección transferible: un tipo estrecho elegido para ahorrar memoria
+en la capa de datos se convierte en un bug numérico silencioso en la capa de
+métricas.
+
+---
+
+## H-13 · mlflow 3.15.1 rechaza el backend de ficheros sin una variable de entorno
+
+**Sprint S3 · Estado: corregido · Impacto: ALTO**
+
+`mlflow==3.15.1` (pinneado en `environment.yml`) pone el backend de sistema
+de ficheros —`./mlruns`, que es el valor por defecto de
+`MLFLOW_TRACKING_URI`— en "maintenance mode": `FileStore.__init__` lanza
+`MlflowException` salvo que esté definida `MLFLOW_ALLOW_FILE_STORE=true`.
+Sin el arreglo, **toda** llamada a `start_baseline_run` fallaba, incluido el
+CLI real. Corregido con
+`os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")` en
+`src/evaluation/tracking.py`.
 
 ---
 
@@ -532,11 +695,133 @@ el criterio sin que S3/S4 tengan que reimplementarlo.
 
 ---
 
+## D-15 · Rezago macro de modelado de 2 meses
+
+**Sprint S3 · Decisión de diseño — implementa H-09**
+
+Alternativa considerada y descartada: congelar la macro en el valor del
+origen (más informativa, pero obliga a ensamblar una tabla por origen o a
+añadir `h` como feature, con duplicación ×28 de las filas de entrenamiento).
+Se eligió el rezago de 2 meses por ser demostrablemente seguro, mantener la
+tabla única y espejar el mecanismo ya existente de `FRED_ALIGN_LAG_MONTHS`.
+
+**Coste:** se pierde ~1 mes de información en los días tempranos del
+horizonte.
+
+---
+
+## D-16 · `MODEL_TRAIN_START_EFFECTIVE = "2012-02-01"`
+
+**Sprint S3 · Decisión de diseño**
+
+D-14 fijó `MODEL_TRAIN_START = 2012-01-29` (`d_366`) mirando SOLO el
+warm-up de `sales_lag_365`. Con H-09 aparece un segundo warm-up: el frame
+macro mensual arranca en 2010-12, `_yoy` necesita 12 meses (primer valor no
+nulo en **2011-12**), y con el rezago de modelado de 2 meses la primera
+fecha servible es **2012-02-01**. La constante es el **máximo de ambos
+warm-ups**.
+
+Se aplica a A, B y C por igual —aunque A no use macro— porque ese es el
+invariante que D-14 protege: si A arrancara 3 días antes, la tabla del
+Cap. 4 confundiría el efecto del modelo con el del tamaño del training set.
+
+**Coste medido:** 3 días de 1.068 (0,28% del train). Arreglarlo de raíz
+exigiría re-descargar FRED desde 2009-12 y reconstruir, lo que cambiaría
+`n_valid` en la selección macro y podría alterar `config_c_columns`,
+invalidando `results/macro_feature_selection.json` (commiteado) por 3 días
+de datos. Test derivacional que prueba que 2012-02-01 es el **mínimo** que
+funciona, no un valor con margen.
+
+---
+
+## D-17 · `is_active` filtra solo en entrenamiento, nunca en evaluación
+
+**Sprint S3 · Decisión de diseño**
+
+D-13 la define como criterio para excluir filas de entrenamiento. Aplicarla
+también a validación/test es un error distinto y más grave: el WRMSSE
+pondera y escala sobre TODAS las series-día del horizonte (definición
+oficial del M5), así que descartar filas al predecir haría que cada modelo
+se evaluara sobre un conjunto ligeramente distinto y las cifras del Cap. 4
+dejarían de ser comparables.
+
+Medido en el subset dev: filtrar en validación perdía **13.704 filas de
+2.993.172**, en silencio y de forma desigual entre series. Se detectó
+porque `verify_forecasts` (`src/models/baseline_lgbm.py`) exige el conteo
+exacto por ventana; sin esa verificación habría llegado al Cap. 4.
+
+---
+
+## D-18 · statsforecast en vez de statsmodels para los baselines estadísticos
+
+**Sprint S3 · Decisión de implementación**
+
+El plan (§S3, objetivos 1-2) especifica statsmodels "sobre subconjunto
+representativo". Pero el entregable exige WRMSSE en los 12 niveles para
+todos los baselines, y eso requiere pronósticos bottom-level para las
+30.490 series. `statsforecast 2.1.1` (ya pinneado) paraleliza sobre los 16
+cores y lo hace viable.
+
+**Catálogo:** `Naive`, `SeasonalNaive(7)`, `AutoETS`, `AutoARIMA`, más
+`CrostonClassic`, `TSB` y `ADIDA` — estos tres son benchmarks oficiales del
+M5 para demanda intermitente, pertinentes porque el 78,2% de las series
+tiene >50% de días en cero. Se declara la sustitución de motor en el Cap. 3.
+
+---
+
+## D-19 · Hiperparámetros fijos e idénticos en A/B/C
+
+**Sprint S3 · Decisión de diseño**
+
+El plan (§1.2, §5.2) exige "mantener constante la arquitectura base" para
+aislar el efecto de las covariables. Tunear por configuración introduciría
+el presupuesto de HPO como segundo factor y debilitaría la interpretación
+causal del [GATE]. Optuna queda para S4, como prevé el plan.
+`assert_hyperparameters_are_config_invariant`
+(`src/models/baseline_lgbm.py`) hace el criterio ejecutable.
+
+---
+
+## D-20 · Definición operativa del WRMSSE
+
+**Sprint S3 · Decisión de diseño**
+
+La escala se calcula desde la primera venta no nula (ver H-11) sobre el
+periodo de entrenamiento; los pesos son los dólares de los últimos 28 días
+del periodo de entrenamiento, normalizados a 1 dentro de cada nivel; los 12
+niveles contribuyen 1/12 cada uno.
+
+Se persisten **dos scopes** en `results/wrmsse_weights.parquet` —
+`"validation"` (escala y pesos hasta 2014-12-31) y `"test"` (hasta
+2015-12-31) — para que S4/S5 evalúen con exactamente los mismos pesos y no
+los re-deriven.
+
+Series con escala nula, cero o NaN: peso 0, excluidas, contadas y
+reportadas; el resto del nivel se renormaliza para que Σw siga siendo
+exactamente 1. Sobre el artefacto completo: 29.527 series con escala > 0 en
+el nivel 12; 963 excluidas (949 sin ninguna venta en train + 12 con menos
+de 2 observaciones tras el recorte + 2 con escala 0).
+
+---
+
+## D-21 · S3 no toca el test set
+
+**Sprint S3 · Decisión de sprint**
+
+Todo lo que S3 reporta se calcula sobre validación 2015 con orígenes
+rodantes. El test 2016 queda sellado hasta la evaluación final conjunta con
+los modelos DL. Usar `test_windows()` exige un flag explícito
+(`--split test` en `baseline_stats.py`, `allow_test=True` en
+`baseline_lgbm.py`) y emite `WARNING`; `run_baselines.py` (el orquestador
+del [GATE] de S3) ni siquiera expone ese flag.
+
+---
+
 ## Referencias cruzadas con la matriz de riesgos
 
-| Riesgo | Estado tras S1 | Actualización S2 |
-|--------|----------------|-------------------|
-| **R02** FRED API rate limiting | Mitigado: 20 series cacheadas en `data/raw/fred/`, pipeline idempotente | Sin cambios |
-| **R06** Coste de cómputo | Mitigado: subset `FOODS_3` disponible desde S1 (ver D-05) | **Ejecutado de verdad** (ver H-06): `m5_long_dev/`, `feature_store_dev/` y `features_final_dev/` confirmados en disco |
-| **R07** Look-ahead bias | **Mitigado y verificado**: 0 fugas en 59,2 M filas (ver D-02). Falta la revisión cruzada con el director antes de S3 | **Mitigado también en su vertiente endógena**: `assert_series_ordered` + `causal_expr(offset ≥ 1)` sobre `sales_lag_*`/`sales_roll_*` (D-12), verificado con tres mecanismos independientes V1 (nulos exactos), V2 (recomputación numpy) y V3 (cota causal + `macro_source_month` tras el re-particionado) sobre las 59.181.090 filas de `features_final/`. Revisión cruzada con el director sigue pendiente antes de S3 |
-| **R01** Disponibilidad del M5 | Sin cambios: dataset descargado y con checksums MD5 | Sin cambios |
+| Riesgo | Estado tras S1 | Actualización S2 | Actualización S3 |
+|--------|----------------|-------------------|-------------------|
+| **R02** FRED API rate limiting | Mitigado: 20 series cacheadas en `data/raw/fred/`, pipeline idempotente | Sin cambios | Sin cambios |
+| **R06** Coste de cómputo | Mitigado: subset `FOODS_3` disponible desde S1 (ver D-05) | **Ejecutado de verdad** (ver H-06): `m5_long_dev/`, `feature_store_dev/` y `features_final_dev/` confirmados en disco | **Presupuesto medido, no estimado**: 7 modelos estadísticos ≈18,8 h sobre el M5 completo × 13 ventanas (AutoARIMA solo, 12,61 h); pico de RAM de la Config. B extrapolado a ~52 GB sobre el M5 completo (medido 13,9 GB sobre 6,9 M filas de dev), por encima de los 31 GB de la máquina local — el servidor de la universidad necesita ≥64 GB o trocear la carga. Palanca de recorte disponible: 13→4 orígenes de validación divide el coste ×3,25 sin invalidar H₁ (el bootstrap remuestrea series, no ventanas) |
+| **R07** Look-ahead bias | **Mitigado y verificado**: 0 fugas en 59,2 M filas (ver D-02). Falta la revisión cruzada con el director antes de S3 | **Mitigado también en su vertiente endógena**: `assert_series_ordered` + `causal_expr(offset ≥ 1)` sobre `sales_lag_*`/`sales_roll_*` (D-12), verificado con tres mecanismos independientes V1 (nulos exactos), V2 (recomputación numpy) y V3 (cota causal + `macro_source_month` tras el re-particionado) sobre las 59.181.090 filas de `features_final/`. Revisión cruzada con el director sigue pendiente antes de S3 | **R07 cubre ahora también la disponibilidad macro a horizonte de pronóstico** (H-09): la causalidad de tabla que D-02/D-12 garantizan no bastaba para un pronóstico DIRECTO a h=28 — corregido con `MACRO_MODEL_LAG_MONTHS=2` (D-15) y verificado con `assert_macro_available_at_origin` sobre las ventanas reales de `src/models/splits.py`. La revisión cruzada con el director sigue pendiente y ahora incluye explícitamente H-09 (ver `INFORME_AVANCE_DIRECTOR.md` §5) |
+| **R01** Disponibilidad del M5 | Sin cambios: dataset descargado y con checksums MD5 | Sin cambios | Sin cambios |

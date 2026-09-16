@@ -256,3 +256,132 @@ MACRO_PERMUTATION_REPS: int = 400
 # responderla. Se documenta la falta de corrección como limitación en el
 # Cap. 4, no se disimula subiendo el umbral.
 MACRO_SIGNIFICANCE_ALPHA: float = 0.05
+
+# ─── Constantes de modelado — Sprint S3 ──────────────────────────────────────
+
+# ─── Cobertura efectiva del test (H-01, resuelto en S3) ──────────────────────
+# Los archivos públicos de Kaggle terminan en d_1941 (2016-05-22); los 28 días
+# finales (d_1942–d_1969) son el conjunto de evaluación oculto de la
+# competencia (ver H-01 en docs/DECISIONS.md). Decisión tomada en S3: el test
+# set se declara como 2016-01-01 → 2016-05-22 = 143 días = 5 ventanas
+# completas de h=28, en vez de esperar a recuperar el ground truth oficial.
+# M5_TEST_END NO se modifica: es la especificación oficial del M5 y hay tests
+# que la fijan (TestM5Constants.test_temporal_split_order).
+M5_TEST_END_EFFECTIVE: str = M5_SALES_END  # "2016-05-22"
+# M5_TEST_START .. M5_TEST_END_EFFECTIVE, ambos extremos inclusive.
+M5_TEST_N_DAYS: int = 143
+
+# ─── Disponibilidad macro a horizonte de pronóstico (H-09) ───────────────────
+# FRED_ALIGN_LAG_MONTHS = 1 garantiza que el dato de la fecha t provenga de
+# mes(t) − 1, lo cual es CAUSAL respecto de t (ver D-02 / D-12). Pero en un
+# pronóstico DIRECTO a horizonte 28 eso no basta: desde un origen T, los días
+# del horizonte que caen en mes(T) + 1 reciben macro de mes(T), que aún no se
+# ha publicado en T. Ejemplo verificado sobre el artefacto: date=2015-02-12 →
+# macro_source_month=2015-01-01, pero desde el origen T=2015-01-15 el dato de
+# enero-2015 solo se publica el 2015-02-01 — en T todavía no existe. Con un
+# rezago efectivo de 2 meses para modelado, mes(t) − 2 ≤ mes(T) − 1 para todo
+# t ≤ T + 28, que es la garantía que se necesita. Es la misma distinción que
+# D-12 hace entre causalidad (propiedad de la tabla) y disponibilidad a
+# horizonte (propiedad del esquema de pronóstico), aplicada a la capa macro.
+# NO requiere reconstruir features_final/: FRED_ALIGN_LAG_MONTHS sigue en 1 y
+# el artefacto de S2 no se toca. El rezago adicional se aplica al ensamblar el
+# dataset de modelado (src/models/dataset.py, Fase 2), donde se conoce el
+# origen T de cada ventana de pronóstico.
+MACRO_MODEL_LAG_MONTHS: int = 2
+
+# `MODEL_TRAIN_START` (D-14, arriba) se fijó mirando SOLO el warm-up de
+# `sales_lag_365`: d_366 = M5_DAY_ONE + FEATURE_WARMUP_DAYS. Con
+# `MACRO_MODEL_LAG_MONTHS = 2` (H-09, justo arriba) aparece un SEGUNDO
+# warm-up, independiente del de `sales`: el frame macro mensual arranca en
+# 2010-12 (primer `macro_source_month` del artefacto), la covariable `_yoy`
+# necesita 12 meses de historia para su primer valor no nulo (2011-12,
+# verificado sobre `features_final` real), y con el rezago de modelado de 2
+# meses la primera fecha de calendario que puede servir ese dato es
+# 2012-02-01 (`mes(2012-02) − 2 = 2011-12`, exactamente el primer mes
+# disponible). Descubierto al ensamblar por primera vez el dataset de
+# modelado de la Config. B/C (`src/models/dataset.py::load_modeling_frame`):
+# con `MODEL_TRAIN_START` a secas, los 3 primeros días de la ventana
+# (2012-01-29 a 2012-01-31) piden el mes 2011-11, un mes antes del primero
+# disponible, y quedan con `_yoy` nulo.
+#
+# `MODEL_TRAIN_START_EFFECTIVE` es el MÁXIMO de ambos warm-ups (el de
+# `sales_lag_365` y el de la macro `_yoy` bajo H-09) y es el origen real de
+# entrenamiento de TODOS los modelos de la comparativa — se aplica por igual
+# a las configs A, B y C, aunque A no use ninguna covariable macro:
+# `MODEL_TRAIN_START` existe (D-14) precisamente para que las tres
+# configuraciones compartan una única ventana de entrenamiento y la tabla
+# comparativa del Cap. 4 no confunda el efecto del modelo con el efecto del
+# tamaño del training set; dejar que A arrancara 3 días antes que B/C
+# rompería exactamente esa comparabilidad por un margen que no vale la pena.
+#
+# Arreglarlo de raíz (re-descargar el catálogo FRED/Census desde 2009-12 en
+# vez de 2010-12, para que `_yoy` tenga historia suficiente ya en 2011-11) se
+# descartó: cambiaría `n_valid`/`n_months` en `src/features/macro_selection.py`
+# y podría alterar `config_c_columns`, invalidando `results/
+# macro_feature_selection.json` (commiteado, Sprint S2) a cambio de evitar la
+# pérdida de solo 3 días de entrenamiento (~0,28% del train, ver
+# `tests/test_dataset.py::test_all_configurations_share_the_same_training_window`).
+MODEL_TRAIN_START_EFFECTIVE: str = "2012-02-01"
+
+# ─── Protocolo de backtesting ────────────────────────────────────────────────
+MODEL_SEASONAL_PERIOD: int = 7  # estacionalidad semanal de las ventas diarias del M5
+BACKTEST_N_ORIGINS_VAL: int = 13  # 365 // 28 — orígenes de validación en 2015
+# 143 // 28 — orígenes de test en la ventana efectiva de H-01 (M5_TEST_N_DAYS).
+BACKTEST_N_ORIGINS_TEST: int = 5
+BOOTSTRAP_B: int = 1_000  # réplicas del bootstrap para el [GATE] de S3
+BOOTSTRAP_ALPHA: float = 0.05  # nivel de significancia del intervalo (95%)
+
+# ─── LightGBM: hiperparámetros fijos, idénticos en las configs A/B/C ─────────
+# Fijos e IDÉNTICOS entre las configuraciones A/B/C: el único factor que debe
+# variar entre brazos es el conjunto de features (§1.2 y §5.2 del plan
+# maestro — "manteniendo constante la arquitectura base"). Tunearlos por
+# configuración introduciría el presupuesto de HPO como un segundo factor y
+# debilitaría la interpretación causal del [GATE] de S3. Optuna queda para
+# S4, como prevé el plan.
+# Ventas SKU-día: conteos dispersos con muchos ceros — tweedie es el objetivo
+# principal de las tres configuraciones.
+LGBM_OBJECTIVE_PRIMARY: str = "tweedie"
+# Cercano a Poisson (1.0); valor estándar para demanda intermitente tipo M5.
+LGBM_TWEEDIE_VARIANCE_POWER: float = 1.1
+# L2 — chequeo de robustez frente al objetivo tweedie, mismos hiperparámetros.
+LGBM_OBJECTIVE_ROBUSTNESS: str = "regression"
+
+# La máquina de desarrollo tiene 16 cores físicos. Se fija explícito en vez de
+# -1 (todos los cores disponibles de LightGBM) para que el valor quede
+# registrado en MLflow y el entrenamiento sea reproducible en otra máquina
+# con un conteo de cores distinto.
+N_JOBS: int = 16
+
+# objective NO vive en LGBM_PARAMS: se inyecta aparte para poder entrenar
+# tweedie y L2 con exactamente los mismos hiperparámetros restantes.
+LGBM_PARAMS: dict = {
+    # Conservador; se compensa con LGBM_NUM_BOOST_ROUND + early stopping.
+    "learning_rate": 0.05,
+    # 2**8 - 1; interacciones entre ~130 features sin sobreajustar.
+    "num_leaves": 255,
+    # Regulariza contra el ruido de la demanda intermitente a nivel SKU-día.
+    "min_data_in_leaf": 200,
+    # Submuestreo de columnas por árbol — regularización + velocidad.
+    "feature_fraction": 0.8,
+    # Submuestreo de filas por iteración — regularización + velocidad.
+    "bagging_fraction": 0.8,
+    "bagging_freq": 1,  # bagging_fraction solo actúa si bagging_freq > 0
+    "lambda_l2": 0.1,  # regularización L2 leve sobre los pesos de las hojas
+    # Default de LightGBM; resolución suficiente para lags y rolling continuos.
+    "max_bin": 255,
+    "verbosity": -1,  # silencia el log (el [GATE] se audita vía MLflow)
+    "seed": RANDOM_SEED,  # reproducibilidad del bagging/feature_fraction
+    "num_threads": N_JOBS,  # ver rationale de N_JOBS más arriba
+}
+# Cota superior de árboles; el early stopping decide el número real usado.
+LGBM_NUM_BOOST_ROUND: int = 2_000
+# ~5% de LGBM_NUM_BOOST_ROUND; evita parar en un mínimo local ruidoso.
+LGBM_EARLY_STOPPING_ROUNDS: int = 100
+
+# ─── Artefactos de S3 ────────────────────────────────────────────────────────
+MLFLOW_EXPERIMENT_BASELINE: str = "baseline_comparison"
+FORECASTS_DIR: Path = PROCESSED_DATA_DIR / "forecasts"
+WRMSSE_WEIGHTS_PATH: Path = RESULTS_DIR / "wrmsse_weights.parquet"
+BASELINE_RESULTS_PATH: Path = RESULTS_DIR / "baseline_results.csv"
+BASELINE_METRICS_PATH: Path = RESULTS_DIR / "baseline_metrics.json"
+SHAP_BASELINE_PATH: Path = RESULTS_DIR / "shap_baseline_lgbm.csv"

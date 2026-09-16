@@ -45,6 +45,14 @@ help:
 	@echo "  make features-check Verifica features_final (V1/V2/V3 + contrato)"
 	@echo "  make feature-catalog Genera docs/feature_catalog.md desde el registro"
 	@echo "  make features-all   Pipeline de feature engineering completo (S2)"
+	@echo "  make wrmsse-weights Calcula escalas y pesos del WRMSSE (S3)"
+	@echo "  make baselines-stats Entrena los 7 modelos baseline estadísticos"
+	@echo "  make baselines-lgbm Entrena el baseline LightGBM (config A, tweedie)"
+	@echo "  make baselines      Orquesta la comparativa baseline completa (12 runs)"
+	@echo "  make baselines-dev  Igual, en modo desarrollo (FOODS_3)"
+	@echo "  make baselines-check Verifica los resultados baseline (12 runs, [GATE])"
+	@echo "  make shap-analysis  Calcula la importancia SHAP del baseline LightGBM"
+	@echo "  make baselines-all  Pipeline de modelos baseline completo (S3)"
 	@echo ""
 
 # ─── Entorno ──────────────────────────────────────────────────────────────────
@@ -176,6 +184,14 @@ etl-check:
 	@python -m src.data.etl_census --check-only
 	@python -m src.data.build_feature_store --check-only
 	@python -m src.features.build_features --check-only
+# NO se añade aquí `src.models.run_baselines --check-only`: `etl-check`
+# verifica las capas de DATOS, que `make etl-all` + `make features-all`
+# reconstruyen en ~40 s sobre cualquier clon del repo. Los resultados baseline
+# son producto de un run de horas en otra máquina y no se commitean, así que
+# encadenarlos aquí dejaría `etl-check` en rojo permanente sobre un clon
+# limpio — y un check que siempre falla deja de discriminar (misma lección que
+# D-08). La verificación de los baselines vive en su propio target,
+# `make baselines-check`.
 
 # ─── Feature Engineering (Sprint S2) ──────────────────────────────────────────
 .PHONY: macro-selection macro-scaler features features-dev features-check \
@@ -207,3 +223,38 @@ feature-catalog:
 
 features-all: macro-selection macro-scaler features feature-catalog
 	@echo "  ✓ Pipeline de feature engineering completo (S2)."
+
+# ─── Modelos Baseline (Sprint S3) ──────────────────────────────────────────────
+.PHONY: wrmsse-weights baselines-stats baselines-lgbm baselines baselines-dev \
+        baselines-check shap-analysis baselines-all
+
+wrmsse-weights:
+	@echo "  → Calculando escalas y pesos del WRMSSE (validation + test)..."
+	@python -m src.evaluation.metrics
+
+baselines-stats:
+	@echo "  → Entrenando los modelos baseline estadísticos (statsforecast)..."
+	@python -m src.models.baseline_stats
+
+baselines-lgbm:
+	@echo "  → Entrenando el baseline LightGBM (config A, tweedie)..."
+	@python -m src.models.baseline_lgbm
+
+baselines:
+	@echo "  → Orquestando la comparativa baseline completa (12 runs, [GATE] S3)..."
+	@python -m src.models.run_baselines
+
+baselines-dev:
+	@echo "  → Orquestando la comparativa baseline en modo desarrollo (FOODS_3)..."
+	@python -m src.models.run_baselines --dev
+
+baselines-check:
+	@echo "  → Verificando la integridad de los resultados baseline..."
+	@python -m src.models.run_baselines --check-only
+
+shap-analysis:
+	@echo "  → Calculando la importancia SHAP del baseline LightGBM (RQ3)..."
+	@python -m src.models.baseline_lgbm --shap
+
+baselines-all: wrmsse-weights baselines-stats baselines-lgbm baselines shap-analysis
+	@echo "  ✓ Pipeline de modelos baseline completo (S3)."

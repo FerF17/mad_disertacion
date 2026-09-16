@@ -63,6 +63,13 @@ results/*
 !results/macro_scaler.json
 !results/macro_feature_selection.json
 !results/macro_selection_matrix.csv
+# Artefactos auditables de S3 — se commitean a propósito (mismo argumento que
+# la nota de S2): S4/S5 deben evaluar el WRMSSE con LOS MISMOS pesos y
+# escalas ya calculados aquí, no re-derivarlos.
+!results/baseline_results.csv
+!results/wrmsse_weights.parquet
+!results/baseline_metrics.json
+!results/shap_baseline_lgbm.csv
 figures/*
 !figures/.gitkeep
 
