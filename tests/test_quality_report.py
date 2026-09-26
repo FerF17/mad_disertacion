@@ -166,17 +166,6 @@ class TestRenderHtml:
         text = _text(qr.render_html(qr.collect_metrics(built_store["out_dir"])))
         assert "No cumple" not in text
 
-    def test_escapes_content_from_external_sources(self, built_store, monkeypatch):
-        """La procedencia viene de un JSON en disco: no debe inyectar markup."""
-        metrics = qr.collect_metrics(built_store["out_dir"])
-        metrics["provenance"] = {
-            "source": "<script>alert(1)</script>",
-            "fallback_reason": None,
-        }
-        document = qr.render_html(metrics)
-        assert "<script>alert(1)</script>" not in document
-        assert "&lt;script&gt;" in document
-
 
 class TestWriteReport:
     def test_writes_a_readable_file(self, built_store, tmp_path):

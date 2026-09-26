@@ -1,24 +1,58 @@
 # Referencia Técnica del Proyecto
 
-**Última actualización:** 2026-09-15
-**Sprint actual:** S3 — Modelos Baseline (**parte de código completada; run sobre el M5 completo pendiente**)
-**Próximo sprint:** S4 — TFT, DeepAR, N-HiTS (prueba de H₁)
+**Última actualización:** 2026-09-26
+**Sprint actual:** S3 — Modelos Baseline (**parte de código completada; run sobre el M5 completo pendiente** — ahora mucho más barato, ver el ajuste de alcance abajo)
+**Próximo sprint:** S4 — TFT, Config. A vs B (prueba de H₁)
 
 > Nota de estado: S2 quedó cerrado en dos commits separados el 13-sep-2026:
 > `b9863fb` (`fix(S1)`, bug de Census + categorías MARTS) y `fc98e70`
 > (`feat(S2)`, capa gold `features_final/` completa). S3 cierra su parte de
 > código el 15-sep-2026 (sin commitear todavía a la fecha de esta
 > actualización): métrica WRMSSE/RMSSE desde cero, dataset de modelado
-> A/B/C con la corrección de H-09, 7 modelos estadísticos + 5 runs de
-> LightGBM orquestados, [GATE] evaluado sobre el subset dev `FOODS_3`. El
-> run sobre el M5 completo (30.490 series) lo ejecuta el tesista en los
-> servidores de la universidad — ver §2 y el presupuesto de cómputo en la
-> nueva sección de módulos de S3. `make test` en verde (554 tests, 81,89%
-> de cobertura) sobre el estado de trabajo actual.
+> A/B/C con la corrección de H-09, SeasonalNaive + 5 runs de LightGBM
+> orquestados, [GATE] evaluado sobre el subset dev `FOODS_3`. El run sobre
+> el M5 completo (30.490 series) lo ejecuta el tesista en los servidores de
+> la universidad — ver §2, `docs/SERVIDOR.md` y el presupuesto de cómputo en
+> la sección de módulos de S3. `make test` en verde (531 tests, 81,58% de
+> cobertura) sobre el estado de trabajo actual, tras el ajuste de alcance
+> del 26-sep-2026 (todavía sin commitear a la fecha de esta actualización).
 
 Documento de estado y handoff: qué existe, cómo funciona y qué falta. El
 *porqué* de cada decisión y los hallazgos que afectan al diseño experimental
 están en [DECISIONS.md](DECISIONS.md).
+
+---
+
+## Ajuste de alcance (2026-09-26)
+
+Tres cambios de alcance, todavía sin commitear a la fecha de esta
+actualización, se aplicaron al proyecto el 26-sep-2026: (1) el **US Census
+Bureau (MARTS)** se removió por completo del proyecto — `src/data/etl_census.py`,
+sus tests, el target `make etl-census`, las constantes `CENSUS_*` y los
+artefactos `data/raw/census/`/`census_retail_daily.parquet` fueron
+eliminados. Esto es un **resultado negativo documentado**, no un borrado
+silencioso: Census se integró en S1, se corrigió en S2 (bug de `time` +
+categorías MARTS alineadas al M5 — 4451 Grocery / 452 General Merchandise /
+722 Food Services; la categoría 44000 resultó idéntica a `fred_RSXFS`,
+corr=1,0), y en la selección MI/CCF de S2 las 3 series Census terminaron
+`excluded_not_significant` (n=48 meses) — no aportaron señal que FRED no
+tuviera ya. Ver D-22 en `DECISIONS.md`. (2) Los **modelos baseline de S3** se
+redujeron de 7 a 2: solo `SeasonalNaive` + LightGBM. Se removieron `Naive`,
+`AutoETS` y `AutoARIMA` (ese trío por sí solo consumía 12,61 h de las ~18,8 h
+del presupuesto estadístico) y los modelos de demanda intermitente
+(`CrostonClassic`, `TSB`, `ADIDA`), que no aportaban valor distinto sobre un
+dataset ya evaluado con WRMSSE. `RUN_MATRIX` pasa de 12 a **6 runs**. Ver
+D-23 en `DECISIONS.md`. (3) **S4** se acota a comparar únicamente **TFT
+Config. A vs B** — `DeepAR` y `N-HiTS` salen del alcance. H₁ no cambia en su
+formulación, solo en qué modelo la prueba: WRMSSE(TFT_B) < WRMSSE(TFT_A),
+bootstrap pareado, B=1.000, p<0.05. La librería de TFT (`pytorch-forecasting`
+o la implementación de `neuralforecast`) queda por decidir; ambas ya están en
+`environment.yml`.
+
+El efecto combinado es que el feature store y `features_final/` pierden las
+3 columnas `census_*` (39 y 123 columnas respectivamente, antes 42 y 132) y
+que el presupuesto de cómputo estadístico del run completo baja de ~18,8 h a
+~0,65 h (solo `SeasonalNaive`) + minutos de LightGBM — ver §11.
 
 ---
 
@@ -33,8 +67,13 @@ Walmart Dataset (30.490 SKUs × 1.941 días).
 reduce significativamente el WRMSSE frente a un baseline sin covariables
 exógenas (p < 0.05, bootstrap pareado, B = 1.000).
 
-El entregable final cubre ETL, feature engineering, entrenamiento de seis
-modelos, reconciliación jerárquica y una API REST de inferencia.
+El entregable final cubre ETL, feature engineering, la comparativa baseline
+(S3: `SeasonalNaive` + LightGBM) y la prueba de H₁ con un Temporal Fusion
+Transformer en Config. A vs B (S4), reconciliación jerárquica y una API REST
+de inferencia. Tras el ajuste de alcance del 26-sep-2026 (ver la sección
+anterior), Census Bureau (MARTS) queda fuera del proyecto, S3 se prueba solo
+con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
+(sin DeepAR ni N-HiTS).
 
 ---
 
@@ -45,9 +84,9 @@ modelos, reconciliación jerárquica y una API REST de inferencia.
 | Sprint | Entregables |
 |--------|-------------|
 | **S0** | Entorno reproducible, estructura del repo, descarga y verificación del M5, catálogo FRED, EDA inicial |
-| **S1** | Contratos de datos, ETL M5, capa macro alineada, Census Bureau, Feature Store base, reporte de calidad |
-| **S2** | Census corregido (bug + categorías alineadas al M5), capa gold `features_final/` (132 columnas), selección macro MI/CCF sin fuga, escalador z-score train-only, catálogo de features generado, notebooks 02/03, 336 tests / 83,33% cobertura |
-| **S3** (parte de código) | WRMSSE/RMSSE desde cero (`src/evaluation/`, 12 niveles, jerarquía verificada — 42.840 series), dataset de modelado A/B/C con la corrección H-09 (rezago macro de 2 meses) y `MODEL_TRAIN_START_EFFECTIVE`, 7 modelos estadísticos (`statsforecast`) + 5 runs de LightGBM orquestados (`src/models/`), [GATE] de S3 evaluado sobre el subset dev `FOODS_3` (**CUMPLE**: B < A), 554 tests / 81,89% cobertura. **Pendiente**: ejecutar el run completo (30.490 series) en los servidores de la universidad — ver el presupuesto de cómputo medido en la sección de módulos de S3 |
+| **S1** | Contratos de datos, ETL M5, capa macro alineada, Census Bureau (**retirado del alcance el 26-sep-2026, ver D-22**), Feature Store base, reporte de calidad |
+| **S2** | Census corregido (bug + categorías alineadas al M5) — luego retirado del alcance (D-22), capa gold `features_final/` (123 columnas tras el retiro de Census, antes 132), selección macro MI/CCF sin fuga, escalador z-score train-only, catálogo de features generado, notebooks 02/03, 336 tests / 83,33% cobertura |
+| **S3** (parte de código) | WRMSSE/RMSSE desde cero (`src/evaluation/`, 12 niveles, jerarquía verificada — 42.840 series), dataset de modelado A/B/C con la corrección H-09 (rezago macro de 2 meses) y `MODEL_TRAIN_START_EFFECTIVE`, catálogo de baselines reducido a `SeasonalNaive` + LightGBM (D-23) con 6 runs orquestados (`src/models/`), [GATE] de S3 evaluado sobre el subset dev `FOODS_3` (**CUMPLE**: B < A), 531 tests / 81,58% cobertura. **Pendiente**: ejecutar el run completo (30.490 series) en los servidores de la universidad — ahora mucho más barato (~1-1,5 h el bloque baseline completo, D-23/H-14) — ver el presupuesto de cómputo medido en la sección de módulos de S3 y `docs/SERVIDOR.md` |
 
 ### Artefactos de datos disponibles
 
@@ -55,39 +94,39 @@ modelos, reconciliación jerárquica y una API REST de inferencia.
 |------|----------------|-------------|
 | `data/raw/m5/` | 476 MB, 5 CSV | M5 crudo con checksums MD5 |
 | `data/raw/fred/` | 20 series | Series macro 2010-01 → 2016-12 |
-| `data/raw/census/` | 3 series (`4451`, `452`, `722`) | MARTS, fuente `census_api` (ver `provenance.json` — H-05/H-02 cerrados) |
+| ~~`data/raw/census/`~~ | — | **Removido del alcance el 26-sep-2026** (ver D-22) — Census (MARTS) resultó `excluded_not_significant` en la selección MI/CCF de S2, sin señal única sobre FRED |
 | `data/processed/m5_long/` | 59.181.090 · 89 MB | Ventas long + calendario + precio |
 | `data/processed/m5_long_dev/` | 15.974.430 | Subset `FOODS_3` — confirmado en disco (ver H-06) |
 | `data/processed/fred_daily.parquet` | 1.969 × 20 | Macro alineada con rezago de 1 mes |
-| `data/processed/census_retail_daily.parquet` | 1.969 × 3 | Census alineado igual, 3 categorías |
-| `data/processed/feature_store/` | 59.181.090 × 42 · ~313 MB | Capa base *silver* (42 tras el fix de Census: 20 `fred_*` + 3 `census_*`) |
+| ~~`data/processed/census_retail_daily.parquet`~~ | — | **Removido** junto con Census (D-22) |
+| `data/processed/feature_store/` | 59.181.090 × 39 · ~313 MB | Capa base *silver* (39 columnas tras el retiro de Census: 19 id/calendario + 20 `fred_*`, antes 42 con 3 `census_*`) |
 | `data/processed/feature_store_dev/` | — | Subset dev de la capa base — confirmado en disco (ver H-06) |
-| `data/processed/features_final/` | **59.181.090 × 132 · ~2,0 GB, 60 Parquet** | Capa gold de S2 — lags, rolling, calendario, banderas, macro z-score/YoY |
+| `data/processed/features_final/` | **59.181.090 × 123 · ~2,0 GB, 60 Parquet** | Capa gold de S2 — lags, rolling, calendario, banderas, macro z-score/YoY (antes 132 columnas con Census, D-22) |
 | `data/processed/features_final_dev/` | — | Subset dev de la capa gold |
 | `results/data_quality_report.html` | 15 KB | Auditoría del feature store |
-| `results/macro_scaler.json` | 23 columnas | Escalador z-score (train-only, `train_end=2014-12-31`, `ddof=0`, `n_days=1433`) |
-| `results/macro_feature_selection.json` | 23 indicadores | Selección MI/CCF (`n_months=48`), `config_c_columns`, `config_c_deficit` (ver H-07/H-08) |
-| `results/macro_selection_matrix.csv` | 23 × 16 × 3 | Matriz completa de MI/CCF por serie agregada y transformación |
-| `docs/feature_catalog.md` | 242 líneas, 90 columnas | Catálogo generado (no editar a mano) — afirma que `is_active` coincide con el denominador oficial del WRMSSE; **es incorrecto**, ver H-11, pendiente de regenerar/corregir |
+| `results/macro_scaler.json` | 20 columnas | Escalador z-score (train-only, `train_end=2014-12-31`, `ddof=0`, `n_days=1433`) — antes 23 columnas (3 `census_*` retiradas, D-22) |
+| `results/macro_feature_selection.json` | 20 indicadores | Selección MI/CCF (`n_months=48`), `config_c_columns`, `config_c_deficit` (ver H-07/H-08) — antes 23 indicadores (D-22) |
+| `results/macro_selection_matrix.csv` | 20 × 16 × 3 | Matriz completa de MI/CCF por serie agregada y transformación |
+| `docs/feature_catalog.md` | 242 líneas, 90 columnas | Catálogo generado (no editar a mano) — afirma que `is_active` coincide con el denominador oficial del WRMSSE; **es incorrecto**, ver H-11, pendiente de regenerar/corregir. También pendiente de regenerar tras D-22 (aún referencia columnas `census_*`) |
 | `results/wrmsse_weights.parquet` | 2 scopes (`validation`/`test`) × 12 niveles | Escalas + pesos del WRMSSE, commiteado (S3) — ver H-11/H-12/D-20 |
-| `results/baseline_results_dev.csv` / `baseline_metrics_dev.json` | 12 filas (dev, `FOODS_3`) | Resultado del ensayo en dev (no commiteado, no comparable con la literatura del M5) — ver la sección de módulos de S3 |
-| `results/baseline_results.csv` / `baseline_metrics.json` / `shap_baseline_lgbm.csv` | — | **Pendientes**: se generan al correr `make baselines-all` sobre el M5 completo en los servidores de la universidad; `.gitignore` ya tiene la excepción lista para commitearlos |
+| `results/baseline_results_dev.csv` / `baseline_metrics_dev.json` | 6 filas (dev, `FOODS_3`) | Resultado del ensayo en dev (no commiteado, no comparable con la literatura del M5) — ver la sección de módulos de S3. Reentrenado el 26-sep-2026 sin Census (antes 12 filas / 7 modelos, D-23) |
+| `results/baseline_results.csv` / `baseline_metrics.json` / `shap_baseline_lgbm.csv` | — | **Pendientes**: se generan al correr `make baselines-all` sobre el M5 completo en los servidores de la universidad; `.gitignore` ya tiene la excepción lista para commitearlos. `shap_baseline_lgbm.csv` ahora se calcula sobre LightGBM Config. B forzado (H-14) — un artefacto previo calculado sobre Config. A no serviría para RQ3 |
 
 ### Métricas verificadas
 
 - Reconstrucción completa desde cero: **40,4 s** (criterio de aceptación: < 30 min)
 - Look-ahead bias: **0 fugas en 59.181.090 filas** (capa base) + verificación V1/V2/V3 sobre `features_final/` (endógena y macro) + `assert_macro_available_at_origin` sobre el dataset de modelado (H-09, S3)
-- Suite de tests: **554 tests**, **81,89% de cobertura** sin exclusiones (S3; ver §12)
-- Conteo exacto del M5: 30.490 × 1.941 = 59.181.090 ✓ (verificado también en `features_final/`, 132 columnas)
+- Suite de tests: **531 tests**, **81,58% de cobertura** sin exclusiones (S3; ver §12) — bajó de 554/81,89% al retirar `test_etl_census.py` junto con Census (D-22)
+- Conteo exacto del M5: 30.490 × 1.941 = 59.181.090 ✓ (verificado también en `features_final/`, 123 columnas tras D-22)
 - `features_final/` verificado end-to-end con `--check-only`: V1 (nulos exactos), V2 (recomputación numpy), V3 (cota causal + R07 tras re-particionado), contrato pandera y composición idéntica a la capa base — todo OK
 - Jerarquía del M5 verificada (S3): **42.840 series en 12 niveles** (1, 3, 10, 3, 7, 9, 21, 30, 70, 3.049, 9.147, 30.490) — ver `src/evaluation/hierarchy.py`
-- [GATE] de S3 sobre el subset dev `FOODS_3`: **CUMPLE** (WRMSSE(B)=0,266499 < WRMSSE(A)=0,284674, −6,4%); **no es el resultado definitivo** — ver la sección de módulos de S3
+- [GATE] de S3 sobre el subset dev `FOODS_3`, reentrenado el 26-sep-2026 sin Census: **CUMPLE** (WRMSSE(B)=0,267350 < WRMSSE(A)=0,284674, −6,1%); **no es el resultado definitivo** — ver la sección de módulos de S3. El valor de B previo, con Census, era 0,266499 — una diferencia de ~0,0009, prácticamente nula (D-22)
 
 ### Pendientes que bloquean sprints futuros
 
 | Pendiente | Bloquea | Referencia |
 |-----------|---------|------------|
-| Ejecutar el run baseline completo (30.490 series, 12 runs) en los servidores de la universidad | S4 (cierre formal del [GATE] de S3) | Presupuesto de cómputo medido en la sección de módulos de S3; `make baselines-all` |
+| Ejecutar el run baseline completo (30.490 series, 6 runs) en los servidores de la universidad — ahora ~1-1,5 h en vez de decenas de horas | S4 (cierre formal del [GATE] de S3) | Presupuesto de cómputo medido en la sección de módulos de S3; `make baselines-all`; `docs/SERVIDOR.md`; D-23/H-14 |
 | Revisión cruzada de R07 con el director, ahora incluyendo explícitamente H-09 (disponibilidad macro a horizonte) | S4 | D-02, D-12, H-09, D-15 — ver `INFORME_AVANCE_DIRECTOR.md` §5 |
 | Validar con el director: ventana canónica `d ≥ 366`/`MODEL_TRAIN_START_EFFECTIVE`, bandera `is_active`, categorías Census, déficit de Config. C (2 de 10 columnas), sustitución statsmodels→statsforecast | S4 | D-13, D-14, D-16, D-18, H-05, H-08 — ver `INFORME_AVANCE_DIRECTOR.md` |
 | Regenerar/corregir `docs/feature_catalog.md` y el docstring de `FLAG_SPECS` (`registry.py`): afirman que `is_active` es el denominador oficial del WRMSSE, es incorrecto | S4 (no bloquea el run, sí la redacción del Cap. 3) | H-11 |
@@ -114,12 +153,15 @@ Tres capas, con un contrato formal en cada frontera:
    ─────────────               ──────────────────              ─────────────────────
    m5/*.csv          ─┐
    fred/*.csv         ├──►  m5_long/          ─┐
-   census/*.csv      ─┘     fred_daily.parquet ├──►  feature_store/  ──►  lags, rolling,
-                            census_daily...   ─┘      (42 cols, S1)       calendario,
+                            fred_daily.parquet ┘──►  feature_store/  ──►  lags, rolling,
+                                                       (39 cols, S1)       calendario,
                                                                           banderas,
                                                                           macro z-score/YoY
-                                                                          (132 cols, S2)
+                                                                          (123 cols, S2)
 ```
+
+(Census Bureau/MARTS fue removido del alcance el 26-sep-2026 — ver D-22 — y
+ya no aparece en el diagrama ni en el pipeline.)
 
 La selección macro (MI/CCF, Config. C) y el escalador z-score se ajustan
 **exclusivamente sobre train** y se persisten como artefactos auditables
@@ -136,18 +178,20 @@ en `src/data/schemas.py`.
 make data          # descarga M5 (Kaggle) + FRED    → data/raw/
 make etl-m5        # wide → long particionado       → m5_long/
 make etl-fred-daily# alineación anti look-ahead     → fred_daily.parquet
-make etl-census    # MARTS (source: census_api)     → census_retail_daily.parquet
-make feature-store # join de las tres capas         → feature_store/ (42 cols)
+make feature-store # join de las dos capas          → feature_store/ (39 cols)
 make quality-report# auditoría                      → results/*.html
-# make etl-all encadena las cinco últimas (S1)
+# make etl-all encadena las cuatro últimas (S1)
 
 make macro-selection # MI + CCF sin fuga, solo train → results/macro_feature_selection.json
 make macro-scaler    # z-score, solo train            → results/macro_scaler.json
-make features         # capa gold                     → features_final/ (132 cols)
+make features         # capa gold                     → features_final/ (123 cols)
 make features-check   # V1/V2/V3 + contrato            sobre features_final/
 make feature-catalog  # catálogo generado              → docs/feature_catalog.md
 # make features-all encadena las cinco últimas (S2)
 ```
+
+(`make etl-census` ya no existe — Census fue removido del alcance el
+26-sep-2026, ver D-22.)
 
 ---
 
@@ -160,9 +204,9 @@ make feature-catalog  # catálogo generado              → docs/feature_catalog
 
 | Constante | Valor |
 |-----------|-------|
-| `RAW_M5_DIR` / `RAW_FRED_DIR` / `RAW_CENSUS_DIR` | `data/raw/<fuente>/` |
+| `RAW_M5_DIR` / `RAW_FRED_DIR` | `data/raw/<fuente>/` — `RAW_CENSUS_DIR` fue removida (D-22) |
 | `M5_LONG_DIR` / `M5_LONG_DEV_DIR` | `data/processed/m5_long[_dev]/` |
-| `FRED_DAILY_PATH` / `CENSUS_DAILY_PATH` | `data/processed/*.parquet` |
+| `FRED_DAILY_PATH` | `data/processed/fred_daily.parquet` — `CENSUS_DAILY_PATH` fue removida (D-22) |
 | `FEATURE_STORE_DIR` / `FEATURE_STORE_DEV_DIR` | `data/processed/feature_store[_dev]/` |
 | `FEATURES_FINAL_DIR` / `FEATURES_FINAL_DEV_DIR` | `data/processed/features_final[_dev]/` — **S2** |
 | `MACRO_SCALER_PATH` / `MACRO_SELECTION_PATH` | `results/macro_scaler.json` / `results/macro_feature_selection.json` — **S2, se commitean** |
@@ -202,15 +246,17 @@ insumo fijo en vez de re-derivar la selección o el escalador. El resto de
 últimos 28 días son el conjunto de evaluación oculto del M5. **Usar
 `M5_SALES_END`, no `M5_TEST_END`, para acotar datos observados.**
 
-### Alineación macro y Census
+### Alineación macro
 
 | Constante | Valor |
 |-----------|-------|
 | `FRED_ALIGN_LAG_MONTHS` | `1` |
-| `FRED_COLUMN_PREFIX` / `CENSUS_COLUMN_PREFIX` | `fred_` / `census_` |
-| `CENSUS_API_BASE` | `https://api.census.gov/data/timeseries/eits/marts` |
-| `CENSUS_MARTS_CATEGORIES` | `4451` (Grocery), `452` (General Merchandise), `722` (Food Services) — corregido en S2, ver H-05 |
+| `FRED_COLUMN_PREFIX` | `fred_` |
 | `DEV_SUBSET_DEPT` | `FOODS_3` |
+
+`CENSUS_API_KEY`, `CENSUS_API_BASE`, `CENSUS_COLUMN_PREFIX` y
+`CENSUS_MARTS_CATEGORIES` fueron **removidas de `src/config.py` y de
+`.env.example`** el 26-sep-2026 junto con el resto de Census Bureau (D-22).
 
 ### Catálogo FRED — 20 series
 
@@ -260,7 +306,6 @@ debe producir exactamente lo especificado, no validarse a posteriori.
 | `FRED_MONTHLY_SCHEMA` | pandas | `fred_all_series.csv` |
 | `M5_LONG_SCHEMA` | polars | `m5_long/` |
 | `FRED_DAILY_SCHEMA` | pandas | `fred_daily.parquet` |
-| `CENSUS_DAILY_SCHEMA` | pandas | `census_retail_daily.parquet` |
 | `feature_store_schema()` | polars | `feature_store/` (dinámico) |
 | `features_final_schema()` | polars | `features_final/` (dinámico, **S2**) — extiende `feature_store_schema()` y genera las columnas derivadas desde `src/features/registry.py`, `strict=True, coerce=True` |
 
@@ -345,29 +390,22 @@ filas y el histórico de ventas cero previo a su introducción.
 python -m src.data.etl_fred [--extended] [--daily] [--check-only] [--force]
 ```
 
-### `etl_census.py` — US Census Bureau (MARTS)
+### Census Bureau (MARTS) — removido del alcance
 
-Descarga desde el origen (tres categorías: `4451` Grocery, `452` General
-Merchandise, `722` Food Services — alineadas al M5, ver H-05) con
-**degradación al espejo de FRED** (`RSXFS`) si la API falla. La fuente
-efectivamente usada se registra en `data/raw/census/provenance.json`, para que
-el origen del dato nunca sea ambiguo al redactar los resultados.
-
-```bash
-python -m src.data.etl_census [--check-only] [--force]
-```
-
-Desde 2026 la API exige `CENSUS_API_KEY` (H-02, cerrado en S2: la clave está
-configurada en `.env`). Un segundo bug, independiente de la clave, hacía que
-`fetch_marts` enviara `time` dentro del parámetro `get` — la API respondía
-`HTTP 400 unknown variable 'time'`; corregido en S2 (H-05). Con clave y sin el
-bug, `provenance.json` registra `"source": "census_api"` en el camino normal.
+`src/data/etl_census.py` (y su suite `tests/test_etl_census.py`) existió
+entre S1 y S3, con degradación al espejo de FRED (`RSXFS`) y procedencia
+auditable en `data/raw/census/provenance.json`. Se **removió por completo
+del proyecto el 26-sep-2026**: es un resultado negativo documentado, no un
+borrado silencioso — las 3 series Census terminaron `excluded_not_significant`
+en la selección MI/CCF de S2 (n=48 meses), sin aportar señal única sobre las
+20 series `fred_*`. Ver D-22 en `DECISIONS.md` para el contexto completo y las
+consecuencias sobre los conteos de columnas.
 
 ### `build_feature_store.py` — el join
 
 | Función | Qué hace |
 |---------|----------|
-| `load_macro_layer()` | Combina FRED + Census; **verifica que compartan rezago** |
+| `load_macro_layer()` | Carga la capa FRED alineada (Census fue removido del alcance, D-22); **verifica el rezago** |
 | `resolve_snap()` | Colapsa `snap_CA/TX/WI` según `state_id` |
 | `build_feature_store(out_dir, source_dir, force, expect_full)` | Pipeline completo |
 | `verify_integrity(out_dir, expect_full)` | Conteo, nulos macro, look-ahead **tras el join** |
@@ -388,8 +426,8 @@ y estadísticos de las covariables macro.
 python -m src.data.quality_report [--dev] [--open]
 ```
 
-**Nota (S2):** los 9 módulos CLI de datos y features (`etl_m5.py`,
-`etl_fred.py`, `etl_census.py`, `download_m5.py`, `build_feature_store.py`,
+**Nota (S2):** los 8 módulos CLI de datos y features (`etl_m5.py`,
+`etl_fred.py`, `download_m5.py`, `build_feature_store.py`,
 `quality_report.py`, `build_features.py`, `scaling.py`, `macro_selection.py`)
 reconfiguran `sys.stdout`/`sys.stderr` a UTF-8 en su bloque
 `if __name__ == "__main__":` antes de imprimir los símbolos `✓✗→─` que ya
@@ -400,14 +438,15 @@ codepage cp1252.
 
 ## 8. `src/features/` — módulos de feature engineering (Sprint S2)
 
-Construyen, sobre `feature_store/`, la capa gold `features_final/` (132
-columnas). Único lugar del proyecto donde puede aparecer un `shift` o un
-`rolling_*` sobre `sales` es `temporal.py::causal_expr`.
+Construyen, sobre `feature_store/`, la capa gold `features_final/` (123
+columnas tras el retiro de Census, D-22 — antes 132). Único lugar del
+proyecto donde puede aparecer un `shift` o un `rolling_*` sobre `sales` es
+`temporal.py::causal_expr`.
 
 | Módulo | Qué hace |
 |--------|----------|
 | `temporal.py` | Núcleo metodológico: `FeatureSpec`, `causal_expr` (única función que escribe un `shift`/`rolling`), `assert_series_ordered`, `assert_horizon_safe`, `CausalityError` |
-| `registry.py` | Única fuente de verdad de las columnas derivadas: genera `SALES_SPECS` (29), `CALENDAR_SPECS` (12), `FLAG_SPECS` (3) y `macro_derived_specs()` (46) desde las constantes de `config.py`. `features_final_schema()` y `docs/feature_catalog.md` se derivan de aquí |
+| `registry.py` | Única fuente de verdad de las columnas derivadas: genera `SALES_SPECS` (29), `CALENDAR_SPECS` (12), `FLAG_SPECS` (3) y `macro_derived_specs()` (40, antes 46 con Census — D-22) desde las constantes de `config.py`. `features_final_schema()` y `docs/feature_catalog.md` se derivan de aquí |
 | `calendar.py` | Expresiones de las 12 columnas de calendario (`day_of_month`, codificación cíclica `sin`/`cos`, `days_to_next_event`, etc.) |
 | `flags.py` | Expresiones de las 3 banderas de régimen: `has_full_history`, `is_active`, `sell_price_available` (ver D-13) |
 | `scaling.py` | `fit_macro_scaler` / `apply_macro_scaler` — z-score ajustado solo sobre train (1.433 filas diarias, no 43,7 M), persistido en `macro_scaler.json` |
@@ -424,7 +463,7 @@ python -m src.features.catalog
 
 ---
 
-## 9. Esquema del Feature Store base (42 columnas, tras el fix de Census)
+## 9. Esquema del Feature Store base (39 columnas, tras el retiro de Census — D-22)
 
 ### Identificadores y calendario (19)
 
@@ -432,11 +471,13 @@ python -m src.features.catalog
 `wm_yr_wk`, `sell_price`, `wday`, `month`, `year`, `event_name_1`,
 `event_type_1`, `event_name_2`, `event_type_2`, `snap`, `macro_source_month`
 
-### Covariables macro (23)
+### Covariables macro (20)
 
-20 columnas `fred_*` + 3 columnas `census_*` (`census_marts_4451`,
-`census_marts_452`, `census_marts_722` — tras el fix de S2, tabla original
-tenía solo 1 columna Census, ver H-05).
+20 columnas `fred_*`. Hasta el 25-sep-2026 esta familia incluía además 3
+columnas `census_*` (`census_marts_4451`, `census_marts_452`,
+`census_marts_722` — alineadas al M5 en S2, ver H-05); Census fue removido
+por completo del alcance el 26-sep-2026 tras resultar sin señal única en la
+selección MI/CCF (D-22).
 
 ### Nulos esperados
 
@@ -459,25 +500,25 @@ es un `0` explícito, porque el denominador del RMSSE depende de ello.
 
 ---
 
-## 10. Esquema de `features_final` (132 columnas, Sprint S2)
+## 10. Esquema de `features_final` (123 columnas, Sprint S2 — 132 antes del retiro de Census, D-22)
 
-Extiende la capa base (42 columnas) con cuatro familias de features derivadas
-(90 columnas), generadas desde `src/features/registry.py` y documentadas
+Extiende la capa base (39 columnas) con cuatro familias de features derivadas
+(84 columnas), generadas desde `src/features/registry.py` y documentadas
 columna por columna en `docs/feature_catalog.md`.
 
 | Familia | Nº | Nombres | Tipo | Familia h |
 |---|---:|---|---|---|
-| Base (capa `feature_store/`) | 42 | sin cambios (20 `fred_*` + 3 `census_*` tras H-05) | — | — |
+| Base (capa `feature_store/`) | 39 | sin cambios (20 `fred_*`; ya no hay `census_*`, D-22) | — | — |
 | Lags sales | 5 | `sales_lag_{1,7,14,28,365}` | Int16 | H1 (1, 7, 14) / H28 (28, 365) |
 | Rolling H1 | 12 | `sales_roll_{mean,std,q25,q75}_{7,14,28}` | Float32 | H1 (offset=1) |
 | Rolling H28 | 12 | idem + sufijo `_h28` | Float32 | H28 (offset=28) |
 | Calendario | 12 | `day_of_month`, `week_of_year`, `day_of_year`, `is_weekend`, `is_event`, `n_events`, `days_to_next_event`, `days_since_last_event`, `{wday,woy}_{sin,cos}` | Int8/Int16/Float32 | known future |
 | Banderas de régimen | 3 | `has_full_history`, `is_active`, `sell_price_available` | Int8 | mask (ver D-13) |
-| Macro z-score | 23 | `{fred_*,census_*}_z` | Float32 | known |
-| Macro YoY | 23 | `{fred_*,census_*}_yoy` | Float32 | known |
+| Macro z-score | 20 | `fred_*_z` | Float32 | known |
+| Macro YoY | 20 | `fred_*_yoy` | Float32 | known |
 
-**Total: 42 + 29 (sales) + 12 (calendario) + 3 (banderas) + 46 (macro
-derivada) = 132 columnas.**
+**Total: 39 + 29 (sales) + 12 (calendario) + 3 (banderas) + 40 (macro
+derivada) = 123 columnas.**
 
 Las dos familias H1/H28 de `sales_lag_*`/`sales_roll_*` separan **causalidad**
 (`f(t)` no contiene `y(t)`, propiedad de la tabla) de **disponibilidad a
@@ -485,7 +526,7 @@ horizonte h** (propiedad del esquema de pronóstico) — ver D-12.
 `assert_horizon_safe(specs, horizon=M5_FORECAST_HORIZON)` lanza si se usa una
 feature H1 donde se exige seguridad a h=28.
 
-**Verificado sobre el artefacto real:** 59.181.090 filas × 132 columnas, 60
+**Verificado sobre el artefacto real:** 59.181.090 filas × 123 columnas, 60
 archivos Parquet, ~2,0 GB en disco, particionado `year=YYYY/store_id=XX/`
 (mismo esquema que `feature_store/` — ver D-11). `sell_price` sigue en
 20,78% de nulos (no imputado); `is_active` (bandera) resuelve su uso en
@@ -512,10 +553,11 @@ python -m src.features.build_features --check-only
 ## 11. `src/evaluation/` y `src/models/` — módulos de Sprint S3
 
 Construyen, sobre `features_final/` (ya cerrada en S2), la métrica oficial
-del M5 y los 12 runs de la comparativa baseline del §4.4 del plan maestro
-(ARIMA/ETS/LightGBM, con y sin covariables macro). Es el instrumento con el
-que se leerán TODAS las comparaciones de modelos de S3-S6, incluido el
-[GATE] de significancia de S4.
+del M5 y los 6 runs de la comparativa baseline del §4.4 del plan maestro
+(`SeasonalNaive` + LightGBM, con y sin covariables macro — catálogo reducido
+el 26-sep-2026, ver D-23; el plan original contemplaba 7 modelos
+estadísticos y 12 runs). Es el instrumento con el que se leerán TODAS las
+comparaciones de modelos de S3-S6, incluido el [GATE] de significancia de S4.
 
 ### `src/evaluation/`
 
@@ -531,34 +573,47 @@ que se leerán TODAS las comparaciones de modelos de S3-S6, incluido el
 |--------|----------|
 | `splits.py` | Protocolo de backtesting: `ForecastWindow` (origen `T`, horizonte `T+1..T+28`), `rolling_origins` (ventanas contiguas sin solapamiento, retrocediendo desde `end`), `validation_windows` (13 orígenes, 2015), `test_windows` (5 orígenes, sobre `M5_TEST_END_EFFECTIVE`, no `M5_TEST_END` — H-01), `d_from_date`/`date_from_d`, `assert_windows_within` |
 | `dataset.py` | Ensamblado del dataset de modelado A/B/C: `resolve_feature_specs`/`resolve_feature_columns` (llaman `assert_horizon_safe`), `apply_macro_model_lag` (rezago de modelado de 2 meses — H-09/D-15), `assert_macro_available_at_origin` (verifica H-09 sobre el frame ya ensamblado), `load_modeling_frame` (filtra `is_active==1` solo en `"train"` — D-17; usa `MODEL_TRAIN_START_EFFECTIVE`, no `MODEL_TRAIN_START` — D-16; lanza `DatasetError` si una columna declarada falta en el artefacto — H-10), `encode_categoricals` (mapeo entero determinista, compartido por A/B/C) |
-| `baseline_stats.py` | 7 modelos estadísticos vía `statsforecast` (D-18, sustituye a statsmodels del plan): `MODEL_CATALOG` (`Naive`, `SeasonalNaive`, `AutoETS`, `AutoARIMA`, `CrostonClassic`, `TSB`, `ADIDA`), `build_panel` (formato Nixtla `unique_id`/`ds`/`y`), `fit_predict`, `write_forecasts`/`load_forecasts` (particionado `model=/origin_d=`), `verify_forecasts`, `resolve_windows` (guard ruidoso sobre `--split test`) |
-| `baseline_lgbm.py` | LightGBM directo a h=28: `_params_for`/`assert_hyperparameters_are_config_invariant` (hiperparámetros idénticos en A/B/C — D-19), `train`/`predict_windows`/`evaluate`, `verify_forecasts` (por ventana, no global — `is_active` hace que las 13 ventanas no compartan universo de series), `feature_importance`/`shap_importance` (RQ3), `save_booster`/`load_booster`, `run_experiment` (entrena + predice + evalúa + loguea en MLflow un `(config, objective)`) |
-| `run_baselines.py` | Orquestador único de los 12 runs del sprint (`RUN_MATRIX`: 7 estadísticos + 5 LightGBM = `{A,B,C}×tweedie` + `{A,B}×regression`): `run_all` (idempotente), `evaluate_gate` (el [GATE] de S3 — `WRMSSE_val(B,tweedie) < WRMSSE_val(A,tweedie)`; un resultado negativo es un null finding publicable contemplado por el riesgo R04, nunca un error), `verify_results`, `write_results`/`write_metrics_json` |
+| `baseline_stats.py` | Modelo estadístico vía `statsforecast` (D-18, sustituye a statsmodels del plan): `MODEL_CATALOG` reducido a **`SeasonalNaive`** el 26-sep-2026 (D-23; antes `Naive`, `SeasonalNaive`, `AutoETS`, `AutoARIMA`, `CrostonClassic`, `TSB`, `ADIDA` — 7 modelos), `build_panel` (formato Nixtla `unique_id`/`ds`/`y`), `fit_predict`, `write_forecasts`/`load_forecasts` (particionado `model=/origin_d=`), `verify_forecasts`, `resolve_windows` (guard ruidoso sobre `--split test`) |
+| `baseline_lgbm.py` | LightGBM directo a h=28: `_params_for`/`assert_hyperparameters_are_config_invariant` (hiperparámetros idénticos en A/B/C — D-19), `train`/`predict_windows`/`evaluate`, `verify_forecasts` (por ventana, no global — `is_active` hace que las 13 ventanas no compartan universo de series), `feature_importance`/`shap_importance` (RQ3, sobre Config. B — la única con vector macro completo), `save_booster`/`load_booster`, `run_experiment` (entrena + predice + evalúa + loguea en MLflow un `(config, objective)`) |
+| `run_baselines.py` | Orquestador único de los **6 runs** del sprint (`RUN_MATRIX`: `SeasonalNaive` + LightGBM `{A,B,C}×tweedie` + `{A,B}×regression` — antes 12 runs / 7 modelos estadísticos, reducido en D-23): `run_all` (idempotente), `evaluate_gate` (el [GATE] de S3 — `WRMSSE_val(B,tweedie) < WRMSSE_val(A,tweedie)`; un resultado negativo es un null finding publicable contemplado por el riesgo R04, nunca un error), `verify_results`, `write_results`/`write_metrics_json` |
 
 ```bash
 python -m src.evaluation.metrics                       # wrmsse_weights.parquet (scopes validation + test)
-python -m src.models.baseline_stats --dev --models Naive,SeasonalNaive
+python -m src.models.baseline_stats --dev --models SeasonalNaive
 python -m src.models.baseline_lgbm --dev --config A
-python -m src.models.run_baselines --dev                # los 12 runs + [GATE], modo dev
+python -m src.models.run_baselines --dev                # los 6 runs + [GATE], modo dev
 python -m src.models.run_baselines --check-only
 ```
 
 ### Resultado del ensayo en dev (subset `FOODS_3`, NO definitivo)
 
-| Config | Features | WRMSSE (val, dev) | vs. A | Tiempo | Pico RAM |
-|--------|---:|---:|---:|---:|---:|
-| A (sin macro) | 36 | 0,284674 | — | 89 s | 7,0 GB |
-| B (macro completa) | 82 | 0,266499 | −6,4% | 80 s | 13,9 GB |
-| C (top-2 por MI) | 40 | 0,261044 | −8,3% | 56 s | 7,1 GB |
+Reentrenado el 26-sep-2026 tras el retiro de Census y la reducción del
+catálogo de modelos (`results/baseline_results_dev.csv`, validación, 13
+orígenes):
 
-**[GATE] de S3 en dev: CUMPLE** (B < A). Resultado adicional que merece
-comentario propio: **C < B** — las 2 covariables curadas de la Config. C
-(H-08) baten al vector completo de 46 columnas, coherente con que la
-mayoría de los 23 indicadores candidatos no tiene señal distinguible del
-ruido con n=48 meses (H-07): un "déficit" de Config. C que se convierte en
-un resultado con contenido para RQ3, no en una limitación del pipeline.
-Formulado con cautela: es dev, un solo subset `FOODS_3`, sin test de
-significancia todavía — **estas cifras no son comparables con la
+| Modelo | Config | Objetivo | Features | WRMSSE (val, dev) | Tiempo (s) |
+|--------|--------|----------|---:|---:|---:|
+| LightGBM | C | tweedie | 40 | 0,261044 | 50 |
+| LightGBM | B | tweedie | 76 | 0,267350 | 82 |
+| LightGBM | A | tweedie | 36 | 0,284674 | 66 |
+| LightGBM | B | regression | 76 | 0,291706 | 65 |
+| LightGBM | A | regression | 36 | 0,319412 | 54 |
+| SeasonalNaive | — | — | 1 | 0,434898 | 160 |
+
+**[GATE] de S3 en dev: CUMPLE** (WRMSSE(B, tweedie)=0,267350 <
+WRMSSE(A, tweedie)=0,284674, −6,1%). Resultado adicional que merece
+comentario propio: **C < B** también con objetivo `tweedie` (−8,3% vs. A) —
+las 2 covariables curadas de la Config. C (H-08) baten al vector completo de
+40 columnas, coherente con que la mayoría de los 20 indicadores candidatos
+no tiene señal distinguible del ruido con n=48 meses (H-07): un "déficit" de
+Config. C que se convierte en un resultado con contenido para RQ3, no en una
+limitación del pipeline. El WRMSSE de B previo (con Census, 82 columnas) era
+0,266499 — la diferencia de ~0,0009 tras retirar 6 columnas `census_*`/`_z`/`_yoy`
+es prácticamente nula, confirmando que Census no aportaba señal (D-22).
+`SeasonalNaive` queda muy por encima de LightGBM en todas las
+configuraciones, como se espera de un baseline sin covariables ni
+aprendizaje. Formulado con cautela: es dev, un solo subset `FOODS_3`, sin
+test de significancia todavía — **estas cifras no son comparables con la
 literatura del M5**; los valores definitivos saldrán del run sobre el M5
 completo en los servidores de la universidad.
 
@@ -568,22 +623,45 @@ Benchmark real sobre 1.000 series, `n_jobs=16`, 1.065 observaciones por serie:
 
 | Modelo | ms/serie | M5 completo × 13 ventanas |
 |--------|---:|---:|
-| Naive, SeasonalNaive, CrostonClassic, TSB, ADIDA | ~6 | ~0,65 h cada uno |
-| AutoETS | 26,6 | 2,92 h |
-| AutoARIMA (`approximation=True, stepwise=True`) | 114,5 | **12,61 h** |
+| SeasonalNaive | ~6 | ~0,65 h |
 
-Total de los 7 modelos estadísticos: **≈18,8 h**. LightGBM es barato en
-comparación (~5-10 min por run sobre el M5 completo).
+Tras la reducción de alcance del 26-sep-2026 (D-23), `SeasonalNaive` es el
+**único** modelo estadístico — `Naive`, `AutoETS`, `AutoARIMA`,
+`CrostonClassic`, `TSB` y `ADIDA` fueron removidos (ese trío
+`Naive`+`AutoETS`+`AutoARIMA` consumía 12,61 h de las ~18,8 h del
+presupuesto anterior de 7 modelos). Presupuesto estadístico:
+**≈0,65 h**, en vez de ≈18,8 h. LightGBM sigue siendo barato en comparación
+(~5-10 min por run sobre el M5 completo, 5 runs).
 
-**Requisito de memoria:** el pico medido de la Config. B en dev es 13,9 GB
-con 6,9 M filas; extrapolado a los 25,9 M del M5 completo son **~52 GB**,
-por encima de los 31 GB de la máquina local. El servidor de la universidad
-necesita **≥64 GB de RAM**, o habrá que trocear la carga.
+**Bloque `make baselines-all` completo:** ~1-1,5 h — `SeasonalNaive` (≈0,65 h)
++ los 5 runs de LightGBM + 1 reentrenamiento de Config. B para SHAP. El
+Makefile tenía un bug corregido el 26-sep-2026 (H-14): `baselines-all`
+encadenaba también `baselines-stats`/`baselines-lgbm` además de `baselines`,
+entrenando `SeasonalNaive` y LightGBM Config. A **dos veces**, y
+`shap-analysis` calculaba el SHAP sobre LightGBM Config. A (sin covariables
+macro, inútil para RQ3) sin `--force`, por lo que si el booster ya existía
+en disco el comando salía sin calcular nada. Corregido: `baselines-all`
+ahora encadena solo `wrmsse-weights baselines shap-analysis`, y
+`shap-analysis` corre `baseline_lgbm --config B --shap --force`. Cualquier
+`shap_baseline_lgbm.csv` generado antes de este fix corresponde a Config. A
+y no debe usarse para RQ3 — ver H-14.
+
+**Requisito de memoria:** medición del 26-sep-2026 (post-retiro de Census,
+Config. B con 76 columnas): pico de **14,3 GB** en dev (6,9 M filas),
+extrapolado a **~50 GB** sobre los 25,9 M filas del M5 completo. **Nota de
+reconciliación:** `docs/SERVIDOR.md` cita 13,9 GB / ~52 GB — esa es la
+medición anterior al retiro de Census (Config. B con 82 columnas) y no fue
+re-medida tras el cambio de alcance; ambas cifras son del mismo orden de
+magnitud (diferencia de ~3%) y no cambian la recomendación de fondo. En
+cualquier caso, el servidor de la universidad necesita **≥64 GB de RAM**,
+por encima de los 31 GB de la máquina local, o habrá que trocear la carga.
 
 Palanca de recorte disponible si hiciera falta: reducir los orígenes de
 validación de 13 a 4 (trimestrales) divide todo el coste por 3,25 sin
 invalidar H₁, porque el bootstrap pareado remuestrea SERIES (30.490), no
-ventanas.
+ventanas. Ver `docs/SERVIDOR.md` para la guía operativa completa de
+ejecución en el servidor (setup, `tmux`/`nohup`/SLURM, empaquetado e
+importación de resultados).
 
 ---
 
@@ -604,10 +682,13 @@ Del EDA inicial (S0) y del reporte de calidad (S1):
 
 ## 13. Suite de tests
 
-**554 tests · 81,89% de cobertura** (sin módulos excluidos del cómputo — ver D-08).
+**531 tests · 81,58% de cobertura** (sin módulos excluidos del cómputo — ver D-08).
 La cobertura baja ligeramente respecto de S2 (83,33%) porque S3 añade
 código nuevo (`src/evaluation/`, `src/models/`) más rápido de lo que los
 tests alcanzan a cubrir cada rama de manejo de errores; sigue sin exclusiones.
+Las cifras bajaron de 554/81,89% tras el retiro de Census el 26-sep-2026
+(D-22): se eliminó `tests/test_etl_census.py` junto con el módulo que
+cubría.
 
 | Archivo | Qué cubre |
 |---------|-----------|
@@ -616,7 +697,7 @@ tests alcanzan a cubrir cada rama de manejo de errores; sigue sin exclusiones.
 | `test_align.py` | **R07** macro: día 1 de mes, frontera entre meses, 29 de febrero, rezago 0 |
 | `test_download_m5.py` | Integridad en dos niveles, checksums, credenciales, descarga simulada |
 | `test_etl_fred.py` | Caché incompleto, reporte, capa diaria, look-ahead |
-| `test_etl_census.py` | API mockeada, categorías `4451`/`452`/`722`, procedencia `census_api`, test de colinealidad `44000 ≡ RSXFS` (S2, ver H-05) |
+| ~~`test_etl_census.py`~~ | **Eliminado el 26-sep-2026** junto con `src/data/etl_census.py` (D-22) — cubría la API mockeada, categorías `4451`/`452`/`722`, procedencia `census_api`, test de colinealidad `44000 ≡ RSXFS` (S2, ver H-05) |
 | `test_etl_m5.py` | Unpivot, joins, particionado, idempotencia |
 | `test_build_feature_store.py` | Join macro, resolución de `snap`, conteo de filas |
 | `test_quality_report.py` | Corrección de lo que el reporte afirma |
@@ -631,7 +712,7 @@ tests alcanzan a cubrir cada rama de manejo de errores; sigue sin exclusiones.
 | `test_dataset.py` (S3) | `TestMacroModelLagDiscriminant` (par de tests de H-09: uno pasa con el fix, el otro falla sobre el frame sin corregir), `TestDeclaredColumnsExistInTheArtifact` (H-10, contra el artefacto real + columna fantasma inyectada), ventana de entrenamiento compartida por A/B/C (D-16), `is_active` filtra solo en train (D-17) |
 | `test_baseline_stats.py` (S3) | `TestUniqueIdRoundTrip` (`make_unique_id`/`split_unique_id` inversas exactas), guard anti-fuga `assert_no_future_in_panel`, guard de acceso a test set |
 | `test_baseline_lgbm.py` (S3) | `assert_hyperparameters_are_config_invariant` (D-19), predicciones no negativas con ambos objetivos, `verify_forecasts` por ventana (no global), mapeo categórico ajustado una vez y reaplicado, MLflow con backend de archivos (H-13) |
-| `test_run_baselines.py` (S3) | `RUN_MATRIX` tiene exactamente 12 runs, `evaluate_gate` (nunca lanza por un resultado negativo del gate, sí por falta de datos), idempotencia de `run_all`, un run que falla no tumba el resto |
+| `test_run_baselines.py` (S3) | `RUN_MATRIX` tiene exactamente 6 runs (reducido de 12 el 26-sep-2026, D-23), `evaluate_gate` (nunca lanza por un resultado negativo del gate, sí por falta de datos), idempotencia de `run_all`, un run que falla no tumba el resto |
 
 **Filosofía:** los tests construyen M5 sintéticos en miniatura — con los 1.941
 días reales pero pocas series — y corrompen artefactos a propósito para
@@ -656,7 +737,7 @@ pytest tests/ --no-cov -q          # rápido, sin umbral
 
 ### Entorno y calidad
 
-`setup` · `update-env` · `install-hooks` · `check-env` · `test` · `test-cov` ·
+`setup` · `update-env` · `check-env` · `test` · `test-cov` ·
 `lint` · `format` · `clean` · `mlflow-ui`
 
 ### Datos crudos
@@ -665,9 +746,12 @@ pytest tests/ --no-cov -q          # rápido, sin umbral
 
 ### ETL (S1)
 
-`etl-m5` · `etl-m5-dev` · `etl-fred-daily` · `etl-census` · `feature-store` ·
+`etl-m5` · `etl-m5-dev` · `etl-fred-daily` · `feature-store` ·
 `feature-store-dev` · `quality-report` · `etl-all` · `etl-check` (ahora
 también verifica `features_final` — ver más abajo)
+
+`etl-census` **ya no existe** — se eliminó junto con `src/data/etl_census.py`
+el 26-sep-2026 al retirar Census Bureau del alcance (D-22).
 
 ### Feature engineering (S2)
 
@@ -677,14 +761,35 @@ anteriores)
 
 ### Modelos baseline (S3)
 
-`wrmsse-weights` (escalas + pesos, ambos scopes) · `baselines-stats` (7
-modelos estadísticos) · `baselines-lgbm` (LightGBM, config A/tweedie por
-defecto) · `baselines` (orquesta los 12 runs + [GATE]) · `baselines-dev`
-(igual, sobre `FOODS_3`) · `baselines-check` (verifica los 12 runs) ·
-`shap-analysis` (importancia SHAP, RQ3) · `baselines-all` (encadena las
-cinco anteriores: `wrmsse-weights`, `baselines-stats`, `baselines-lgbm`,
-`baselines`, `shap-analysis`). `etl-check` ahora también corre
+`wrmsse-weights` (escalas + pesos, ambos scopes) · `baselines-stats`
+(`SeasonalNaive`, único modelo estadístico tras D-23 — antes 7 modelos) ·
+`baselines-lgbm` (LightGBM, config A/tweedie por defecto) · `baselines`
+(orquesta los **6 runs** + [GATE] — antes 12) · `baselines-dev` (igual,
+sobre `FOODS_3`) · `baselines-check` (verifica los 6 runs) ·
+`shap-analysis` (importancia SHAP de LightGBM Config. B forzado, RQ3) ·
+`baselines-all` (encadena **solo** `wrmsse-weights`, `baselines` y
+`shap-analysis`). `etl-check` ahora también corre
 `run_baselines.py --check-only` como último paso.
+
+**Bug fix del Makefile (26-sep-2026, H-14):** `baselines-all` encadenaba
+antes también `baselines-stats` y `baselines-lgbm` además de `baselines`,
+entrenando `SeasonalNaive` y LightGBM Config. A dos veces (redundante, ya
+que `baselines` corre las 6 combinaciones de `RUN_MATRIX`). Además,
+`shap-analysis` corría sobre Config. A por defecto —sin ninguna covariable
+macro, sin valor para RQ3— y sin `--force`, por lo que si el booster ya
+existía en disco el comando salía sin calcular nada, en silencio. Corregido:
+`baselines-all` ahora encadena solo `wrmsse-weights baselines
+shap-analysis`, y `shap-analysis` ejecuta
+`baseline_lgbm --config B --shap --force`. Ver H-14 en `DECISIONS.md`.
+
+### Servidor universitario
+
+`server-setup` (prepara conda/GPU/`.env`/RAM en el servidor) · `server-run
+STAGE=all|data|features|baselines|check` (ejecuta el pipeline) ·
+`server-pack` (empaqueta `results/`/`logs/`/`models/`/`mlruns/` en un
+`.tar.gz`) · `import-results TARBALL=ruta` (importa el `.tar.gz` en el repo
+local y verifica integridad). Ver `docs/SERVIDOR.md` para la guía operativa
+completa (nueva, 26-sep-2026).
 
 ---
 
@@ -695,7 +800,7 @@ cinco anteriores: `wrmsse-weights`, `baselines-stats`, `baselines-lgbm`,
 ```bash
 conda activate hierarchical-forecasting
 git log --oneline -5
-make test          # 554 tests, 81,89% cobertura
+make test          # 531 tests, 81,58% cobertura
 make etl-check     # verifica las capas de S1 + features_final (S2) + baselines (S3)
 ```
 
@@ -740,19 +845,42 @@ make features-all
 
 ```bash
 make wrmsse-weights                # results/wrmsse_weights.parquet (ambos scopes)
-make baselines-dev                 # los 12 runs sobre FOODS_3 + [GATE] en dev
+make baselines-dev                 # los 6 runs sobre FOODS_3 + [GATE] en dev
 make baselines-check               # verifica el CSV de resultados completo
+```
+
+### Ejecutar el pipeline completo en el servidor de la universidad
+
+Ver **`docs/SERVIDOR.md`** para la guía paso a paso completa (prerrequisitos,
+`server-setup`, `server-run STAGE=...`, monitoreo, `server-pack`, traer el
+tarball de vuelta e `import-results TARBALL=...`). Resumen rápido:
+
+```bash
+make server-setup
+make server-run STAGE=all
+# ... en local, tras traer el tarball:
+make import-results TARBALL=server_results_<host>_<timestamp>.tar.gz
 ```
 
 ---
 
-## 16. Qué viene en S4 — TFT, DeepAR, N-HiTS (prueba de H₁)
+## 16. Qué viene en S4 — TFT, Config. A vs. B (prueba de H₁)
+
+**Alcance reducido el 26-sep-2026 (D-23):** S4 entrena únicamente un
+**Temporal Fusion Transformer**, comparando **Config. A vs. Config. B**
+(sin Config. C, que en S3 se mantiene solo como evidencia de RQ3 para
+LightGBM). `DeepAR` y `N-HiTS` salen del alcance — no se compararán
+arquitecturas de deep learning entre sí en esta disertación; debe
+declararse como alcance acotado, no como omisión no discutida. Falta
+decidir la librería de TFT: `pytorch-forecasting` o la implementación de
+TFT de `neuralforecast`, ambas ya en `environment.yml`.
 
 Sobre la comparativa baseline de S3 (`results/baseline_results.csv`,
-`results/wrmsse_weights.parquet`), S4 entrena los modelos de Deep Learning
-(TFT, DeepAR, N-HiTS) en las configuraciones A/B/C, para responder RQ1: si
-el TFT enriquecido con covariables FRED reduce significativamente el
-WRMSSE frente al baseline sin ellas (bootstrap pareado, B=1.000, p<0.05).
+`results/wrmsse_weights.parquet`), S4 entrena TFT_A y TFT_B para responder
+RQ1: si el TFT enriquecido con covariables FRED (Config. B) reduce
+significativamente el WRMSSE frente al mismo TFT sin ellas (Config. A;
+bootstrap pareado, B=1.000, p<0.05). H₁ no cambia en su formulación, solo en
+qué modelo la evalúa: WRMSSE(TFT_B) < WRMSSE(TFT_A).
 
 **Decisiones que S4 hereda de S3 y debe respetar:**
 
@@ -771,8 +899,9 @@ WRMSSE frente al baseline sin ellas (bootstrap pareado, B=1.000, p<0.05).
 
 **Antes de empezar (pendientes que bloquean el cierre formal de S3, no
 necesariamente el arranque de S4):** ejecutar el run baseline completo
-(30.490 series, 12 runs) en los servidores de la universidad — ver el
-presupuesto de cómputo medido en §11 — y cerrar la revisión cruzada de R07
+(30.490 series, 6 runs) en los servidores de la universidad — ver
+`docs/SERVIDOR.md` y el presupuesto de cómputo medido en §11 — y cerrar la
+revisión cruzada de R07
 con el director, que ahora incluye explícitamente H-09 (D-02, D-12, D-15).
 Ver `docs/INFORME_AVANCE_DIRECTOR.md` §5 para las decisiones que requieren
 su validación antes de que el diseño experimental quede congelado, y §7
@@ -787,8 +916,8 @@ para el re-baseline pendiente del cronograma S3–S8.
 | **WRMSSE** | Métrica oficial del M5, ponderada por volumen de ventas. Objetivo de H₁. Implementada desde cero en S3 (`src/evaluation/metrics.py`); la escala se calcula desde la primera venta no nula, no desde `is_active` — ver H-11 |
 | **RMSSE** | Versión sin ponderar; el denominador escala por el MAE del training set |
 | **Look-ahead bias** | Información del futuro filtrada al modelo. Mitigado en `align.py` (macro, D-02), en `temporal.py` (endógeno, D-12) y, a nivel de disponibilidad a horizonte de pronóstico, en `dataset.py::apply_macro_model_lag` (H-09/D-15) |
-| **Capa base / silver** | `feature_store/` — datos unidos y validados, sin features derivados (42 columnas tras H-05) |
-| **Capa gold** | `features_final/` — S2: lags, rolling, calendario, banderas, macro derivada (132 columnas) — ver D-11 |
+| **Capa base / silver** | `feature_store/` — datos unidos y validados, sin features derivados (39 columnas tras el retiro de Census, D-22; 42 con Census hasta el 25-sep-2026) |
+| **Capa gold** | `features_final/` — S2: lags, rolling, calendario, banderas, macro derivada (123 columnas tras D-22, antes 132) — ver D-11 |
 | **Procedencia (`source_month`)** | Mes del que proviene cada dato macro. Hace auditable la ausencia de fuga. `apply_macro_model_lag` (S3) la actualiza al rezago de modelado sin tocar `features_final/` |
 | **Contrato de datos** | Esquema pandera que un artefacto debe cumplir para escribirse |
 | **`expect_full`** | Si se exige el conteo exacto del M5 (30.490 × 1.941). Ver D-10 |
@@ -800,7 +929,7 @@ para el re-baseline pendiente del cronograma S3–S8.
 | **Familia H1 / H28** | Etiqueta de un `FeatureSpec` de `sales`: H1 (offset=1, un paso) o H28 (offset=28, seguro para pronóstico directo a h=28) — ver D-12 |
 | **Familia `known`** | Etiqueta de un `FeatureSpec` macro derivado (`_z`/`_yoy`): exime de `assert_horizon_safe` porque es causal respecto de `t` (D-02), pero **no** garantiza disponibilidad en el origen `T` de un pronóstico directo a h=28 — esa garantía adicional la añade `apply_macro_model_lag` (H-09), fuera del registro de S2 |
 | **`is_active`** | Bandera de régimen: filas posteriores a que el ítem tuviera `sell_price` publicado en esa tienda. Solo para excluir filas de entrenamiento, nunca en validación/test — ver D-13/D-17. **No** coincide con el denominador oficial del WRMSSE (activa antes de la primera venta en el 64% de las series) — ver H-11 |
-| **Config. A/B/C** | Tratamientos macro del §4.4 del plan: A sin macro (36 columnas), B con el vector completo (82 columnas), C con el top-K por MI (`MACRO_TOP_K=10`, obtiene 2 covariables → 40 columnas — ver H-08). Tamaños verificados en `resolve_feature_columns` (S3) |
+| **Config. A/B/C** | Tratamientos macro del §4.4 del plan: A sin macro (36 columnas), B con el vector completo (76 columnas, antes 82 con Census — D-22), C con el top-K por MI (`MACRO_TOP_K=10`, obtiene 2 covariables → 40 columnas — ver H-08). Tamaños verificados en `resolve_feature_columns` (S3). Tras D-23, Config. C se mantiene solo para LightGBM (evidencia de RQ3); S4 (TFT) compara únicamente A vs. B |
 | **n efectivo (MI/CCF)** | 48 meses, no las 59,2 M filas del feature store — las macro son nacionales y mensuales. Ver H-07 |
 | **Rezago macro de modelado** | `MACRO_MODEL_LAG_MONTHS = 2` (S3), aplicado en `dataset.py::apply_macro_model_lag` al ensamblar el dataset de un modelo — corrige que el rezago de alineación de 1 mes (`FRED_ALIGN_LAG_MONTHS`, D-02) sea causal respecto de `t` pero no esté disponible en el origen `T` de un pronóstico directo a h=28. Ver H-09/D-15 |
 | **`MODEL_TRAIN_START_EFFECTIVE`** | `"2012-02-01"` (S3): máximo de los dos warm-ups de entrenamiento (`sales_lag_365`, D-14, y la macro `_yoy` bajo el rezago de modelado, H-09). Es el origen real de entrenamiento de A/B/C, no `MODEL_TRAIN_START` (2012-01-29) — ver D-16 |
@@ -837,3 +966,15 @@ dataset, baseline_stats, baseline_lgbm, run_baselines),
 `results/wrmsse_weights.parquet`, 554 tests. Sin hash de commit todavía
 porque el run sobre el M5 completo (servidores de la universidad) se
 ejecuta antes de cerrar el sprint con un commit — ver §2 y §11.
+
+**Ajuste de alcance (26-sep-2026), también pendiente de commit a la fecha de
+esta actualización:** retiro completo de Census Bureau/MARTS (D-22),
+reducción del catálogo de baselines de S3 a `SeasonalNaive` + LightGBM y de
+S4 a TFT Config. A vs. B únicamente (D-23), y un bug fix del Makefile en
+`baselines-all`/`shap-analysis` (H-14). Efectos: `feature_store/` 42→39
+columnas, `features_final/` 132→123, Config. B 82→76, `RUN_MATRIX` 12→6
+runs, tests 554→531 (81,89%→81,58% cobertura). Se añadió además
+`docs/SERVIDOR.md` y los scripts `scripts/server/` para correr el pipeline
+completo en un servidor de la universidad. Ver la sección "Ajuste de
+alcance (2026-09-26)" al inicio de este documento y D-22/D-23/H-14 en
+`DECISIONS.md`.

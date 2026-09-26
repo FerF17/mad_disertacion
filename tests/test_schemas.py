@@ -12,8 +12,6 @@ import polars as pl
 import pytest
 
 from src.config import (
-    CENSUS_COLUMN_PREFIX,
-    CENSUS_MARTS_CATEGORIES,
     FRED_COLUMN_PREFIX,
     FRED_CORE_INDICATORS,
     FRED_EXTENDED_INDICATORS,
@@ -40,10 +38,7 @@ from src.features.registry import (
 # ─── Fixtures del contrato de la capa gold `features_final` ──────────────────
 
 _FRED_COLUMNS = [f"{FRED_COLUMN_PREFIX}{ind}" for ind in FRED_EXTENDED_INDICATORS]
-_CENSUS_COLUMNS = [
-    f"{CENSUS_COLUMN_PREFIX}marts_{code}" for code in CENSUS_MARTS_CATEGORIES
-]
-_MACRO_COLUMNS = _FRED_COLUMNS + _CENSUS_COLUMNS
+_MACRO_COLUMNS = _FRED_COLUMNS
 _DERIVED_SPECS = (
     SALES_SPECS + CALENDAR_SPECS + FLAG_SPECS + macro_derived_specs(_MACRO_COLUMNS)
 )
@@ -65,7 +60,7 @@ def _literal_for_dtype(dtype: pl.DataType | type[pl.DataType]):
 def _valid_features_final_frame(n_rows: int = 3) -> pl.DataFrame:
     """Un frame mínimo, bien tipado, que satisface `features_final_schema()`.
 
-    Construye las 42 columnas base (idénticas a `feature_store_schema`) más
+    Construye las 39 columnas base (idénticas a `feature_store_schema`) más
     las `len(_DERIVED_SPECS)` columnas derivadas del registro completo
     (sales + calendario + banderas + macro). Para cada columna derivada
     NULLABLE se deja NULL la primera fila, para ejercitar de verdad la
@@ -282,11 +277,8 @@ class TestFeatureStoreSchema:
         assert "macro_source_month" in feature_store_schema().columns
 
     def test_custom_column_lists_are_respected(self):
-        schema = feature_store_schema(
-            fred_columns=["fred_UNRATE"], census_columns=["census_marts_total"]
-        )
+        schema = feature_store_schema(fred_columns=["fred_UNRATE"])
         assert "fred_UNRATE" in schema.columns
-        assert "census_marts_total" in schema.columns
         assert "fred_PCE" not in schema.columns
 
 
@@ -326,17 +318,15 @@ class TestValidateHelper:
 
 class TestFeaturesFinalSchemaAcceptsValidData:
     def test_accepts_a_well_formed_frame_with_the_whole_registry(self):
-        """El contrato acepta un frame con las 42 columnas base + el registro completo.
+        """El contrato acepta un frame con las 39 columnas base + el registro completo.
 
         Cubre sales (29), calendario (12), banderas (3) y macro derivada
-        (2 x 23 = 46): 42 + 90 = 132 columnas, la cifra que ya anticipaba el
+        (2 x 20 = 40): 39 + 84 = 123 columnas, la cifra que ya anticipaba el
         comentario de `FEATURES_FINAL_DIR` en `src/config.py`.
         """
         frame = _valid_features_final_frame()
-        schema = features_final_schema(
-            fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
-        )
-        assert len(schema.columns) == 132
+        schema = features_final_schema(fred_columns=_FRED_COLUMNS)
+        assert len(schema.columns) == 123
         validate(frame, schema, "features_final")
 
 
@@ -344,9 +334,7 @@ class TestFeaturesFinalSchemaRejectsCorruptData:
     def test_rejects_frame_missing_a_registered_sales_lag(self):
         """Sin `sales_lag_365` el contrato debe fallar: strict=True lo exige."""
         frame = _valid_features_final_frame().drop("sales_lag_365")
-        schema = features_final_schema(
-            fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
-        )
+        schema = features_final_schema(fred_columns=_FRED_COLUMNS)
         with pytest.raises(SchemaValidationError):
             validate(frame, schema, "features_final")
 
@@ -362,9 +350,7 @@ class TestFeaturesFinalSchemaRejectsCorruptData:
         frame = _valid_features_final_frame().with_columns(
             pl.Series("sales_lag_999", [1, 1, 1], dtype=pl.Int16)
         )
-        schema = features_final_schema(
-            fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
-        )
+        schema = features_final_schema(fred_columns=_FRED_COLUMNS)
         with pytest.raises(SchemaValidationError):
             validate(frame, schema, "features_final")
 
@@ -382,9 +368,7 @@ class TestFeaturesFinalSchemaRejectsCorruptData:
         frame = _valid_features_final_frame().with_columns(
             pl.Series("day_of_month", [999, 1, 1], dtype=pl.Int64)
         )
-        schema = features_final_schema(
-            fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
-        )
+        schema = features_final_schema(fred_columns=_FRED_COLUMNS)
         with pytest.raises(SchemaValidationError):
             validate(frame, schema, "features_final")
 
@@ -393,13 +377,7 @@ class TestFeaturesFinalSchemaColumnCount:
     def test_column_count_is_base_plus_derived_specs(self):
         """El nº de columnas del contrato es exactamente 42 + len(specs)."""
         custom_specs = SALES_SPECS + CALENDAR_SPECS  # subconjunto arbitrario
-        schema = features_final_schema(
-            fred_columns=_FRED_COLUMNS,
-            census_columns=_CENSUS_COLUMNS,
-            specs=custom_specs,
-        )
-        base_schema = feature_store_schema(
-            fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
-        )
-        assert len(base_schema.columns) == 42
-        assert len(schema.columns) == 42 + len(custom_specs)
+        schema = features_final_schema(fred_columns=_FRED_COLUMNS, specs=custom_specs)
+        base_schema = feature_store_schema(fred_columns=_FRED_COLUMNS)
+        assert len(base_schema.columns) == 39
+        assert len(schema.columns) == 39 + len(custom_specs)

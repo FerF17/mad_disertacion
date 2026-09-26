@@ -1,15 +1,12 @@
 """
-Modelos baseline estadísticos sobre las series bottom-level del M5 (Sprint S3, Fase 3).
+Modelo baseline estadístico sobre las series bottom-level del M5 (Sprint S3, Fase 3).
 
-Este módulo entrena, mediante `statsforecast` 2.1.1, el catálogo de modelos
-univariados clásicos que ancla la comparativa del Cap. 4 por abajo (`Naive`,
-piso absoluto) y por el lado de la demanda intermitente (`CrostonClassic`,
-`TSB`, `ADIDA` — el 78,2% de las 30.490 series del M5 tiene más de la mitad
-de sus días en cero). `SeasonalNaive(7)` es, además, el sanity check EXTERNO
-de `src/evaluation/metrics.py`: si el WRMSSE de un `SeasonalNaive` perfecto
-sobre una serie estacional exacta no da un valor razonable, el bug está en la
-métrica, no en el modelo. `AutoETS` y `AutoARIMA` son el "ETS" y el
-"ARIMA/SARIMA" del plan maestro.
+Este módulo entrena, mediante `statsforecast` 2.1.1, el único modelo
+univariado clásico que ancla la comparativa del Cap. 4 por abajo:
+`SeasonalNaive(7)`, el piso estadístico / benchmark clásico del M5. Es,
+además, el sanity check EXTERNO de `src/evaluation/metrics.py`: si el WRMSSE
+de un `SeasonalNaive` perfecto sobre una serie estacional exacta no da un
+valor razonable, el bug está en la métrica, no en el modelo.
 
 Todos los modelos se entrenan sobre las MISMAS 30.490 series hoja (nivel 12
 de `src/evaluation/hierarchy.py`) — nunca sobre niveles agregados — porque el
@@ -67,29 +64,17 @@ primera (y única) ocurrencia de `"__"` sin ambigüedad. `make_unique_id`/
 
 Memoria: escritura incremental por modelo
 -----------------------------------------------
-13 ventanas × 30.490 series × 28 días = 11,1 M filas de pronóstico POR
-MODELO; 7 modelos = 77,8 M filas. La máquina de desarrollo tiene 31 GB de
-RAM. `fit_predict` acepta un subconjunto arbitrario de `MODEL_CATALOG` (uno
-o varios); la CLI (`main`) itera los modelos seleccionados UNO A LA VEZ,
-llamando a `write_forecasts` y liberando el frame (`del frame`) antes de
-pasar al siguiente modelo, en vez de acumular los 7 catálogos en memoria
-simultáneamente y escribir al final.
-
-`AutoARIMA`: la pieza cara del sprint
-------------------------------------------
-`AutoARIMA` se instancia con `approximation=True, stepwise=True` (ver
-`MODEL_CATALOG`) precisamente porque, sin acotar la búsqueda, el costo sobre
-30.490 series × 13 ventanas es prohibitivo (ver la estimación medida en
-`--dev` reportada al usuario del sprint, nunca lanzada por este módulo sin
-supervisión). No se reduce `max_p`/`max_q`/`max_P`/`max_Q` por defecto: la
-instrucción del sprint es preferir acotar el modo de búsqueda
-(`approximation`/`stepwise`) antes que reducir el conjunto de series o el
-orden máximo, y solo tocar los órdenes máximos si la extrapolación medida en
-`--dev` con `approximation=True` sigue excediendo el presupuesto.
+13 ventanas × 30.490 series × 28 días = 11,1 M filas de pronóstico del único
+modelo del catálogo. La máquina de desarrollo tiene 31 GB de RAM.
+`fit_predict` acepta un subconjunto arbitrario de `MODEL_CATALOG` (aunque
+hoy solo contiene `SeasonalNaive`); la CLI (`main`) itera los modelos
+seleccionados UNO A LA VEZ, llamando a `write_forecasts` y liberando el
+frame (`del frame`) antes de pasar al siguiente modelo, en vez de acumular
+en memoria simultáneamente y escribir al final — el patrón se conserva por
+si el catálogo vuelve a crecer.
 
 Uso desde CLI:
-    python -m src.models.baseline_stats --dev --models Naive,SeasonalNaive
-    python -m src.models.baseline_stats --dev --models AutoARIMA
+    python -m src.models.baseline_stats --dev --models SeasonalNaive
     python -m src.models.baseline_stats --check-only
     python -m src.models.baseline_stats --force
     python -m src.models.baseline_stats --split test   # SOLO S4/S5 — WARNING
@@ -108,15 +93,7 @@ from typing import Any, Callable, Sequence
 import pandas as pd
 import polars as pl
 from statsforecast import StatsForecast
-from statsforecast.models import (
-    ADIDA,
-    TSB,
-    AutoARIMA,
-    AutoETS,
-    CrostonClassic,
-    Naive,
-    SeasonalNaive,
-)
+from statsforecast.models import SeasonalNaive
 
 from src.config import (
     FEATURES_FINAL_DEV_DIR,
@@ -154,12 +131,6 @@ _VALID_SPLITS: tuple[str, ...] = ("validation", "test")
 # módulo necesite importar.
 _DEV_FORECASTS_DIR: Path = FORECASTS_DIR.parent / "forecasts_dev"
 
-# Parámetros de TSB (Teunter, Syntetos & Babai, 2011): 0.1/0.1 es el valor
-# convencional de la literatura de demanda intermitente cuando no hay
-# búsqueda de hiperparámetros dedicada (fuera de alcance de S3).
-_TSB_ALPHA_D = 0.1
-_TSB_ALPHA_P = 0.1
-
 
 class BaselineStatsError(RuntimeError):
     """Errores del entrenamiento/pronóstico de los modelos baseline estadísticos.
@@ -174,19 +145,10 @@ class BaselineStatsError(RuntimeError):
 # Única fuente de verdad: nombre -> constructor sin argumentos. Se construye
 # una instancia NUEVA por cada (modelo, ventana) en `fit_predict` — nunca se
 # reutiliza un objeto ya ajustado entre ventanas, para no arrastrar estado
-# interno de una ventana a la siguiente.
+# interno de una ventana a la siguiente. Único modelo del catálogo: el piso
+# estadístico / benchmark clásico del M5 (ver docstring del módulo).
 MODEL_CATALOG: dict[str, Callable[[], Any]] = {
-    "Naive": lambda: Naive(),
     "SeasonalNaive": lambda: SeasonalNaive(season_length=MODEL_SEASONAL_PERIOD),
-    "AutoETS": lambda: AutoETS(season_length=MODEL_SEASONAL_PERIOD),
-    # approximation=True + stepwise=True: ver docstring del módulo, sección
-    # "AutoARIMA: la pieza cara del sprint".
-    "AutoARIMA": lambda: AutoARIMA(
-        season_length=MODEL_SEASONAL_PERIOD, approximation=True, stepwise=True
-    ),
-    "CrostonClassic": lambda: CrostonClassic(),
-    "TSB": lambda: TSB(alpha_d=_TSB_ALPHA_D, alpha_p=_TSB_ALPHA_P),
-    "ADIDA": lambda: ADIDA(),
 }
 
 

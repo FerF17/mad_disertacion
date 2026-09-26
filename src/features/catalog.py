@@ -44,12 +44,7 @@ from pathlib import Path
 
 import polars as pl
 
-from src.config import (
-    CENSUS_COLUMN_PREFIX,
-    FEATURE_CATALOG_PATH,
-    FEATURES_FINAL_DIR,
-    FRED_COLUMN_PREFIX,
-)
+from src.config import FEATURE_CATALOG_PATH, FEATURES_FINAL_DIR, FRED_COLUMN_PREFIX
 from src.features.registry import (
     CALENDAR_SPECS,
     FLAG_SPECS,
@@ -63,7 +58,7 @@ from src.features.temporal import FeatureSpec
 
 
 def _raw_macro_columns(names: list[str]) -> list[str]:
-    """Columnas macro CRUDAS (`fred_*`/`census_*`) presentes en `names`.
+    """Columnas macro CRUDAS (`fred_*`) presentes en `names`.
 
     Excluye las derivadas (`MACRO_DERIVED_SUFFIXES`): sobre `features_final`
     tanto `fred_PCE` como `fred_PCE_z`/`fred_PCE_yoy` empiezan por `fred_`, y
@@ -77,9 +72,7 @@ def _raw_macro_columns(names: list[str]) -> list[str]:
     return [
         name
         for name in names
-        if (
-            name.startswith(FRED_COLUMN_PREFIX) or name.startswith(CENSUS_COLUMN_PREFIX)
-        )
+        if name.startswith(FRED_COLUMN_PREFIX)
         and not name.endswith(MACRO_DERIVED_SUFFIXES)
     ]
 
@@ -203,7 +196,7 @@ def render_catalog(
     """Renderiza el catálogo completo a Markdown.
 
     Args:
-        macro_columns: columnas macro crudas (`fred_*`/`census_*`)
+        macro_columns: columnas macro crudas (`fred_*`)
             efectivamente presentes en el artefacto (ver `_raw_macro_columns`).
         null_pct: `{nombre_columna: % de nulos}` para TODAS las columnas
             derivadas del catálogo (salida de `measure_null_percentages`).

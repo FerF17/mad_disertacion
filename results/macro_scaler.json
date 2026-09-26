@@ -79,18 +79,6 @@
     "fred_DTWEXBGS": {
       "mean": 92.00493621826172,
       "std": 2.6765995025634766
-    },
-    "census_marts_4451": {
-      "mean": 47280.5390625,
-      "std": 1685.501708984375
-    },
-    "census_marts_452": {
-      "mean": 53819.91796875,
-      "std": 1469.20068359375
-    },
-    "census_marts_722": {
-      "mean": 43441.7578125,
-      "std": 2500.982177734375
     }
   },
   "train_end": "2014-12-31",
@@ -102,7 +90,7 @@
     "max": "2014-12-31"
   },
   "random_seed": 42,
-  "git_commit": "63fef92",
+  "git_commit": "1ea18d3",
   "library_versions": {
     "polars": "1.43.2",
     "numpy": "2.4.6",
@@ -111,7 +99,7 @@
     "statsmodels": "0.14.6",
     "scipy": "1.15.3"
   },
-  "generated_at": "2026-09-13T13:52:37",
+  "generated_at": "2026-09-26T12:42:17",
   "yoy_transform": {
     "fred_PCE": "log",
     "fred_CPIAUCSL": "log",
@@ -132,9 +120,6 @@
     "fred_ISRATIO": "log",
     "fred_RETAILIMSA": "log",
     "fred_PPIFIS": "log",
-    "fred_DTWEXBGS": "log",
-    "census_marts_4451": "log",
-    "census_marts_452": "log",
-    "census_marts_722": "log"
+    "fred_DTWEXBGS": "log"
   }
 }

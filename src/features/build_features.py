@@ -4,11 +4,11 @@ Construcción de la capa gold del Feature Store (Sprint S2, Fase 6).
 Extiende el feature store base de S1 (M5 + macro alineada) con el catálogo
 completo de features derivadas de `src/features/registry.py`:
 
-    feature_store/year=YYYY/store_id=XX/part-0.parquet   (S1, 42 columnas)
+    feature_store/year=YYYY/store_id=XX/part-0.parquet   (S1, 39 columnas)
         ↓ + sales causales (29) + calendario (12) + banderas (3)
           + macro derivada (2 × N columnas macro)
-    features_final/year=YYYY/store_id=XX/part-0.parquet  (S2, 132 columnas
-    con las 23 macro FRED+Census del entorno real)
+    features_final/year=YYYY/store_id=XX/part-0.parquet  (S2, 123 columnas
+    con las 20 macro FRED del entorno real)
 
 Este módulo NO calcula ninguna fórmula de feature: `causal_expr`
 (`src/features/temporal.py`), `calendar_exprs` (`calendar.py`), `flag_exprs`
@@ -41,7 +41,7 @@ Por eso la estrategia aquí es: leer TODOS los años de UNA tienda con
 `(*SERIES_KEYS, "d")`, calcular todas las derivadas sobre ese frame completo
 y re-particionar por año SOLO al escribir (`write_store_partitions`,
 idéntico en forma a `build_feature_store.write_store_partitions`). El pico
-de memoria por tienda (~2,8 GB con las 132 columnas finales) es aceptable en
+de memoria por tienda (~2,8 GB con las 123 columnas finales) es aceptable en
 esta máquina (31 GB RAM); si no lo fuera, el escape hatch correcto es partir
 la tienda por `item_id` en LOTES (exacto, porque las series son
 independientes), nunca por año ni por rango de fechas.
@@ -82,7 +82,6 @@ import numpy as np
 import polars as pl
 
 from src.config import (
-    CENSUS_COLUMN_PREFIX,
     FEATURE_STORE_DEV_DIR,
     FEATURE_STORE_DIR,
     FEATURES_FINAL_DEV_DIR,
@@ -136,8 +135,8 @@ _NUMPY_ATOL = 1e-4
 # ─── Utilidades de columnas macro ─────────────────────────────────────────────
 
 
-def _split_macro_columns(names: list[str]) -> tuple[list[str], list[str]]:
-    """Separa las columnas macro presentes en `names` por procedencia.
+def _split_macro_columns(names: list[str]) -> list[str]:
+    """Columnas macro FRED presentes en `names`.
 
     Se detectan por prefijo directamente sobre el artefacto ya construido —
     igual que `build_feature_store.print_summary` — en vez de asumir el
@@ -147,20 +146,16 @@ def _split_macro_columns(names: list[str]) -> tuple[list[str], list[str]]:
 
     Se excluyen las columnas macro DERIVADAS (`MACRO_DERIVED_SUFFIXES`).
     Sobre la capa base da igual, porque allí no existen; pero esta misma
-    función se llama sobre la capa final de 132 columnas para reconstruir su
+    función se llama sobre la capa final de 123 columnas para reconstruir su
     contrato, y allí `fred_PCE_z` y `fred_PCE_yoy` también empiezan por
     `fred_`. Sin la exclusión se derivaría sobre las derivadas y el contrato
     exigiría columnas inexistentes como `fred_PCE_z_z`.
     """
-
-    def _raw(prefix: str) -> list[str]:
-        return [
-            c
-            for c in names
-            if c.startswith(prefix) and not c.endswith(MACRO_DERIVED_SUFFIXES)
-        ]
-
-    return _raw(FRED_COLUMN_PREFIX), _raw(CENSUS_COLUMN_PREFIX)
+    return [
+        c
+        for c in names
+        if c.startswith(FRED_COLUMN_PREFIX) and not c.endswith(MACRO_DERIVED_SUFFIXES)
+    ]
 
 
 # ─── Capa macro derivada (z-score + YoY) ──────────────────────────────────────
@@ -186,9 +181,9 @@ def build_macro_derived(source_dir: Path = FEATURE_STORE_DIR) -> pl.DataFrame:
 
     Returns:
         DataFrame con `date` + `{col}_z` + `{col}_yoy` por cada columna
-        macro (`fred_*`/`census_*`) presente en `source_dir`. NO incluye las
-        columnas macro crudas ni la de procedencia: esas ya viven en el
-        feature store base y se conservan al unir por `date`.
+        macro (`fred_*`) presente en `source_dir`. NO incluye las columnas
+        macro crudas ni la de procedencia: esas ya viven en el feature store
+        base y se conservan al unir por `date`.
 
     Raises:
         RuntimeError: si no hay columnas macro en `source_dir`.
@@ -197,7 +192,7 @@ def build_macro_derived(source_dir: Path = FEATURE_STORE_DIR) -> pl.DataFrame:
     columns = macro_columns(lazy.collect_schema().names())
     if not columns:
         raise RuntimeError(
-            f"No se encontraron columnas macro (fred_*/census_*) en {source_dir}."
+            f"No se encontraron columnas macro (fred_*) en {source_dir}."
         )
 
     macro_daily = build_daily_macro_frame(lazy, columns)
@@ -383,8 +378,8 @@ def build_features(
         return False
 
     base_names = load_feature_store(base_dir=source_dir).collect_schema().names()
-    fred_cols, census_cols = _split_macro_columns(base_names)
-    schema = features_final_schema(fred_columns=fred_cols, census_columns=census_cols)
+    fred_cols = _split_macro_columns(base_names)
+    schema = features_final_schema(fred_columns=fred_cols)
     output_columns = list(schema.columns)
 
     if out_dir.exists():
@@ -770,7 +765,7 @@ def verify_integrity(
     lazy = pl.scan_parquet(files, hive_partitioning=False)
     base_lazy = pl.scan_parquet(source_files, hive_partitioning=False)
     names = lazy.collect_schema().names()
-    fred_cols, census_cols = _split_macro_columns(names)
+    fred_cols = _split_macro_columns(names)
 
     ok = True
 
@@ -828,7 +823,7 @@ def verify_integrity(
         logger.info("  ✓ composición (item_id, store_id, d) idéntica a la capa base")
 
     # ── Contrato pandera (strict=True, muestreado) ──
-    schema = features_final_schema(fred_columns=fred_cols, census_columns=census_cols)
+    schema = features_final_schema(fred_columns=fred_cols)
     try:
         validate(lazy, schema, "features_final", sample=_VALIDATION_SAMPLE)
     except SchemaValidationError as exc:
@@ -910,11 +905,11 @@ def print_summary(out_dir: Path = FEATURES_FINAL_DIR) -> None:
         return
 
     names = pl.scan_parquet(files[0], hive_partitioning=False).collect_schema().names()
-    # Solo las macro CRUDAS: contar por prefijo sobre las 132 columnas incluiría
-    # también las derivadas `_z` y `_yoy`, y el resumen reportaría 60 columnas
-    # FRED dentro de un bloque base de 42.
-    fred_raw, census_raw = _split_macro_columns(names)
-    n_fred, n_census = len(fred_raw), len(census_raw)
+    # Solo las macro CRUDAS: contar por prefijo sobre las 123 columnas incluiría
+    # también las derivadas `_z` y `_yoy`, y el resumen reportaría el doble de
+    # columnas FRED dentro de un bloque base de 39.
+    fred_raw = _split_macro_columns(names)
+    n_fred = len(fred_raw)
     n_sales = sum(1 for spec in SALES_SPECS if spec.name in names)
     n_calendar = sum(1 for spec in CALENDAR_SPECS if spec.name in names)
     n_flags = sum(1 for spec in FLAG_SPECS if spec.name in names)
@@ -927,9 +922,7 @@ def print_summary(out_dir: Path = FEATURES_FINAL_DIR) -> None:
     print(f"  Archivos Parquet     : {len(files)}")
     print(f"  Tamaño en disco      : {total_mb:,.1f} MB")
     print(f"  Columnas             : {len(names)}")
-    print(
-        f"    base (S1)          : {n_base} (incl. {n_fred} FRED + {n_census} Census)"
-    )
+    print(f"    base (S1)          : {n_base} (incl. {n_fred} FRED)")
     print(f"    sales causales     : {n_sales}")
     print(f"    calendario         : {n_calendar}")
     print(f"    banderas de régimen: {n_flags}")

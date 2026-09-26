@@ -2,9 +2,9 @@
 Alineación temporal de series de baja frecuencia a frecuencia diaria.
 
 Este módulo contiene la única implementación de la regla anti look-ahead del
-proyecto (riesgo R07). Tanto las series FRED como las del US Census Bureau
-pasan por aquí, de modo que existe un solo punto que auditar y un solo lugar
-donde puede introducirse una fuga de información.
+proyecto (riesgo R07). Las series FRED pasan por aquí, de modo que existe un
+solo punto que auditar y un solo lugar donde puede introducirse una fuga de
+información.
 
 La regla
 --------

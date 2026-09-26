@@ -242,12 +242,12 @@ class TestMacroColumnsAndDailyFrame:
     def test_macro_columns_excludes_provenance_columns(self):
         names = [
             "fred_A",
+            "fred_B",
             "fred_source_month",
-            "census_X",
             "macro_source_month",
             "sales",
         ]
-        assert macro_columns(names) == ["fred_A", "census_X"]
+        assert macro_columns(names) == ["fred_A", "fred_B"]
 
     def test_build_daily_macro_frame_dedupes_to_one_row_per_date(self):
         store = _synthetic_feature_store(n_days=60)

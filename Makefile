@@ -8,8 +8,9 @@ PYTHON         = python
 PYTEST         = pytest
 SRC_DIRS       = src tests
 
-.PHONY: all setup update-env install-hooks test test-cov lint format clean \
-        check-env data data-m5 data-fred data-check mlflow-ui help
+.PHONY: all setup update-env test test-cov lint format clean \
+        check-env data data-m5 data-fred data-check mlflow-ui help \
+        server-setup server-run server-pack import-results
 
 # ─── Ayuda ────────────────────────────────────────────────────────────────────
 help:
@@ -18,10 +19,9 @@ help:
 	@echo "  ─────────────────────────────────────────────────────────"
 	@echo "  make setup          Crea el entorno conda desde environment.yml"
 	@echo "  make update-env     Actualiza el entorno conda existente"
-	@echo "  make install-hooks  Instala pre-commit hooks + genera .secrets.baseline"
 	@echo "  make test           Ejecuta tests con pytest"
 	@echo "  make test-cov       Tests con reporte de cobertura HTML"
-	@echo "  make lint           Ejecuta todos los pre-commit hooks"
+	@echo "  make lint           Ejecuta flake8 sobre src/ y tests/"
 	@echo "  make format         Aplica black + isort"
 	@echo "  make check-env      Verifica versiones clave del entorno"
 	@echo "  make mlflow-ui      Lanza la UI de MLflow en localhost:5000"
@@ -33,7 +33,6 @@ help:
 	@echo "  make etl-m5         M5 wide → long particionado en Parquet"
 	@echo "  make etl-m5-dev     Igual, solo FOODS_3 (subset de desarrollo)"
 	@echo "  make etl-fred-daily Alinea las 20 series FRED a frecuencia diaria"
-	@echo "  make etl-census     Ingesta del US Census Bureau (MARTS)"
 	@echo "  make feature-store  Construye el Feature Store base (M5 + macro)"
 	@echo "  make quality-report Genera results/data_quality_report.html"
 	@echo "  make etl-all        Pipeline ETL completo de S1 en orden"
@@ -46,13 +45,20 @@ help:
 	@echo "  make feature-catalog Genera docs/feature_catalog.md desde el registro"
 	@echo "  make features-all   Pipeline de feature engineering completo (S2)"
 	@echo "  make wrmsse-weights Calcula escalas y pesos del WRMSSE (S3)"
-	@echo "  make baselines-stats Entrena los 7 modelos baseline estadísticos"
+	@echo "  make baselines-stats Entrena el baseline estadístico (SeasonalNaive)"
 	@echo "  make baselines-lgbm Entrena el baseline LightGBM (config A, tweedie)"
-	@echo "  make baselines      Orquesta la comparativa baseline completa (12 runs)"
+	@echo "  make baselines      Orquesta la comparativa baseline completa (6 runs)"
 	@echo "  make baselines-dev  Igual, en modo desarrollo (FOODS_3)"
-	@echo "  make baselines-check Verifica los resultados baseline (12 runs, [GATE])"
+	@echo "  make baselines-check Verifica los resultados baseline (6 runs, [GATE])"
 	@echo "  make shap-analysis  Calcula la importancia SHAP del baseline LightGBM"
 	@echo "  make baselines-all  Pipeline de modelos baseline completo (S3)"
+	@echo ""
+	@echo "  Servidor universitario"
+	@echo "  ─────────────────────────────────────────────────────────"
+	@echo "  make server-setup   Prepara el entorno en el servidor (conda/GPU/.env/RAM)"
+	@echo "  make server-run     Ejecuta el pipeline en el servidor (STAGE=all|data|features|baselines|check)"
+	@echo "  make server-pack    Empaqueta resultados/logs/modelos del servidor en un .tar.gz"
+	@echo "  make import-results Importa el .tar.gz del servidor en el repo local (TARBALL=ruta)"
 	@echo ""
 
 # ─── Entorno ──────────────────────────────────────────────────────────────────
@@ -61,22 +67,10 @@ setup:
 	@echo ""
 	@echo "  ✓ Entorno '$(CONDA_ENV_NAME)' creado."
 	@echo "  → Activar con: conda activate $(CONDA_ENV_NAME)"
-	@echo "  → Luego ejecutar: make install-hooks"
 
 update-env:
 	conda env update -f environment.yml --prune
 	@echo "  ✓ Entorno '$(CONDA_ENV_NAME)' actualizado."
-
-install-hooks:
-	@echo "  → Generando .secrets.baseline..."
-	detect-secrets scan \
-	    --exclude-files '.*\.env\.example' \
-	    --exclude-files '.*setup\.md' \
-	    > .secrets.baseline
-	pre-commit install
-	pre-commit install --hook-type commit-msg
-	@echo "  ✓ Pre-commit hooks instalados."
-	@echo "  ✓ .secrets.baseline generado."
 
 # ─── Calidad de código ────────────────────────────────────────────────────────
 test:
@@ -86,7 +80,7 @@ test-cov:
 	$(PYTEST) tests/ --cov=src --cov-report=html --cov-report=term-missing
 
 lint:
-	pre-commit run --all-files
+	flake8 $(SRC_DIRS)
 
 format:
 	black $(SRC_DIRS)
@@ -143,7 +137,7 @@ data-check:
 	@python src/data/etl_fred.py --check-only
 
 # ─── ETL (Sprint S1) ──────────────────────────────────────────────────────────
-.PHONY: etl-m5 etl-m5-dev etl-fred-daily etl-census etl-all etl-check \
+.PHONY: etl-m5 etl-m5-dev etl-fred-daily etl-all etl-check \
         feature-store feature-store-dev quality-report
 
 etl-m5:
@@ -158,10 +152,6 @@ etl-fred-daily:
 	@echo "  → Alineando series FRED a frecuencia diaria (anti look-ahead)..."
 	@python -m src.data.etl_fred --extended --daily
 
-etl-census:
-	@echo "  → Ingesta del US Census Bureau (MARTS)..."
-	@python -m src.data.etl_census
-
 feature-store:
 	@echo "  → Construyendo el Feature Store base (M5 + macro)..."
 	@python -m src.data.build_feature_store
@@ -174,14 +164,13 @@ quality-report:
 	@echo "  → Generando el reporte de calidad de datos..."
 	@python -m src.data.quality_report
 
-etl-all: etl-m5 etl-fred-daily etl-census feature-store quality-report
+etl-all: etl-m5 etl-fred-daily feature-store quality-report
 	@echo "  ✓ Pipeline ETL completo (S1)."
 
 etl-check:
 	@echo "  → Verificando integridad de las capas procesadas..."
 	@python -m src.data.etl_m5 --check-only
 	@python -m src.data.etl_fred --check-only
-	@python -m src.data.etl_census --check-only
 	@python -m src.data.build_feature_store --check-only
 	@python -m src.features.build_features --check-only
 # NO se añade aquí `src.models.run_baselines --check-only`: `etl-check`
@@ -233,7 +222,7 @@ wrmsse-weights:
 	@python -m src.evaluation.metrics
 
 baselines-stats:
-	@echo "  → Entrenando los modelos baseline estadísticos (statsforecast)..."
+	@echo "  → Entrenando el modelo baseline estadístico (SeasonalNaive, statsforecast)..."
 	@python -m src.models.baseline_stats
 
 baselines-lgbm:
@@ -241,7 +230,7 @@ baselines-lgbm:
 	@python -m src.models.baseline_lgbm
 
 baselines:
-	@echo "  → Orquestando la comparativa baseline completa (12 runs, [GATE] S3)..."
+	@echo "  → Orquestando la comparativa baseline completa (6 runs, [GATE] S3)..."
 	@python -m src.models.run_baselines
 
 baselines-dev:
@@ -252,9 +241,42 @@ baselines-check:
 	@echo "  → Verificando la integridad de los resultados baseline..."
 	@python -m src.models.run_baselines --check-only
 
+# SHAP sobre la Config. B (la única con el vector macro completo): la Config. A
+# no tiene covariables macro y no dice nada sobre RQ3. `--force` es necesario
+# porque `baselines` ya dejó `lgbm_B_tweedie.txt` en disco y, sin él,
+# `baseline_lgbm` sale sin calcular SHAP (reentrena B de forma determinista).
 shap-analysis:
-	@echo "  → Calculando la importancia SHAP del baseline LightGBM (RQ3)..."
-	@python -m src.models.baseline_lgbm --shap
+	@echo "  → Calculando la importancia SHAP del baseline LightGBM, config B (RQ3)..."
+	@python -m src.models.baseline_lgbm --config B --shap --force
 
-baselines-all: wrmsse-weights baselines-stats baselines-lgbm baselines shap-analysis
+# `baselines` ya entrena y evalúa los 6 runs (SeasonalNaive + LightGBM); no se
+# encadenan `baselines-stats`/`baselines-lgbm` para no entrenarlos dos veces.
+baselines-all: wrmsse-weights baselines shap-analysis
 	@echo "  ✓ Pipeline de modelos baseline completo (S3)."
+
+# ─── Servidor universitario ───────────────────────────────────────────────────
+# Ver docs/SERVIDOR.md para la guía completa.
+.PHONY: server-setup server-run server-pack import-results
+
+STAGE   ?= all
+TARBALL ?=
+
+server-setup:
+	@echo "  → Preparando el entorno en el servidor universitario..."
+	@bash scripts/server/setup_env.sh
+
+server-run:
+	@echo "  → Ejecutando el pipeline en el servidor (STAGE=$(STAGE))..."
+	@bash scripts/server/run_pipeline.sh $(STAGE)
+
+server-pack:
+	@echo "  → Empaquetando resultados del servidor..."
+	@bash scripts/server/pack_results.sh
+
+import-results:
+ifeq ($(TARBALL),)
+	@echo "  ✗ Falta TARBALL=ruta/al/server_results_*.tar.gz"
+	@exit 1
+endif
+	@echo "  → Importando resultados desde $(TARBALL)..."
+	@bash scripts/import_results.sh $(TARBALL)

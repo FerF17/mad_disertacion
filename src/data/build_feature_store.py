@@ -1,11 +1,10 @@
 """
 Construcción de la capa base del Feature Store (Sprint S1).
 
-Une las tres fuentes procesadas en un único artefacto particionado:
+Une las dos fuentes procesadas en un único artefacto particionado:
 
     m5_long/            ventas SKU × día + calendario + precio
     fred_daily.parquet  20 indicadores macro alineados con rezago
-    census_retail_daily ventas minoristas del Census (o su espejo FRED)
         ↓
     feature_store/year=YYYY/store_id=XX/part-0.parquet
 
@@ -25,7 +24,7 @@ columna correcta de una tabla de dimensiones — y no una decisión de modelado.
 Estrategia de memoria
 ---------------------
 Igual que en `etl_m5`, el join se hace tienda por tienda. Materializar las
-59,2 M de filas con 21 columnas macro adicionales superaría la RAM de una
+59,2 M de filas con 20 columnas macro adicionales superaría la RAM de una
 máquina de desarrollo; procesando por tienda el pico queda acotado a ~5,9 M
 filas. Las columnas macro son constantes dentro de cada día, por lo que el
 codificado RLE de Parquet las comprime casi por completo pese a la redundancia
@@ -51,8 +50,6 @@ import pandas as pd
 import polars as pl
 
 from src.config import (
-    CENSUS_COLUMN_PREFIX,
-    CENSUS_DAILY_PATH,
     FEATURE_STORE_DEV_DIR,
     FEATURE_STORE_DIR,
     FRED_COLUMN_PREFIX,
@@ -76,14 +73,9 @@ logger = logging.getLogger(__name__)
 
 # ─── Constantes ──────────────────────────────────────────────────────────────
 FRED_PROVENANCE_COL = f"{FRED_COLUMN_PREFIX}source_month"
-CENSUS_PROVENANCE_COL = f"{CENSUS_COLUMN_PREFIX}source_month"
 MACRO_PROVENANCE_COL = "macro_source_month"
 
 _VALIDATION_SAMPLE = 50_000
-
-
-class MacroAlignmentMismatch(RuntimeError):
-    """Las fuentes macro no comparten el mismo rezago temporal."""
 
 
 # ─── Carga de la capa macro ───────────────────────────────────────────────────
@@ -111,67 +103,33 @@ def _read_daily_macro(path: Path, provenance_col: str) -> pl.DataFrame:
     )
 
 
-def load_macro_layer() -> tuple[pl.DataFrame, list[str], list[str]]:
-    """Combina FRED y Census en una única tabla diaria de covariables macro.
-
-    Ambas fuentes se alinean con la misma función y el mismo rezago, por lo
-    que sus columnas de procedencia deben coincidir día a día. Se verifica en
-    lugar de suponerlo: una divergencia significaría que una de las dos capas
-    se generó con otro `lag_months` y que el feature store mezclaría dos
-    criterios anti look-ahead distintos.
+def load_macro_layer() -> tuple[pl.DataFrame, list[str]]:
+    """Carga FRED como única tabla diaria de covariables macro.
 
     Returns:
-        Tupla (tabla macro diaria, columnas FRED, columnas Census).
+        Tupla (tabla macro diaria, columnas FRED).
 
     Raises:
-        FileNotFoundError: si falta alguna de las dos capas procesadas.
-        MacroAlignmentMismatch: si los rezagos no coinciden.
+        FileNotFoundError: si falta la capa procesada.
     """
-    for path, target in (
-        (FRED_DAILY_PATH, "make etl-fred-daily"),
-        (CENSUS_DAILY_PATH, "make etl-census"),
-    ):
-        if not path.exists():
-            raise FileNotFoundError(f"Falta {path}. Ejecutar antes: {target}")
+    if not FRED_DAILY_PATH.exists():
+        raise FileNotFoundError(
+            f"Falta {FRED_DAILY_PATH}. Ejecutar antes: make etl-fred-daily"
+        )
 
     fred = _read_daily_macro(FRED_DAILY_PATH, FRED_PROVENANCE_COL)
-    census = _read_daily_macro(CENSUS_DAILY_PATH, CENSUS_PROVENANCE_COL)
 
     fred_cols = [
         c
         for c in fred.columns
         if c.startswith(FRED_COLUMN_PREFIX) and c != FRED_PROVENANCE_COL
     ]
-    census_cols = [
-        c
-        for c in census.columns
-        if c.startswith(CENSUS_COLUMN_PREFIX) and c != CENSUS_PROVENANCE_COL
-    ]
 
-    macro = fred.join(census, on="date", how="inner")
-
-    mismatches = macro.filter(
-        pl.col(FRED_PROVENANCE_COL) != pl.col(CENSUS_PROVENANCE_COL)
-    )
-    if mismatches.height > 0:
-        first = mismatches.row(0, named=True)
-        raise MacroAlignmentMismatch(
-            f"{mismatches.height} día(s) con rezagos distintos entre FRED y "
-            f"Census. Primer caso: {first['date']} → FRED "
-            f"{first[FRED_PROVENANCE_COL]} vs Census {first[CENSUS_PROVENANCE_COL]}. "
-            "Reconstruir ambas capas con el mismo lag_months."
-        )
-
-    macro = macro.rename({FRED_PROVENANCE_COL: MACRO_PROVENANCE_COL}).drop(
-        CENSUS_PROVENANCE_COL
-    )
+    macro = fred.rename({FRED_PROVENANCE_COL: MACRO_PROVENANCE_COL})
     logger.info(
-        "Capa macro: %d días | %d indicadores FRED | %d del Census",
-        macro.height,
-        len(fred_cols),
-        len(census_cols),
+        "Capa macro: %d días | %d indicadores FRED", macro.height, len(fred_cols)
     )
-    return macro, fred_cols, census_cols
+    return macro, fred_cols
 
 
 # ─── Transformación ───────────────────────────────────────────────────────────
@@ -269,8 +227,8 @@ def build_feature_store(
             "feature_store existe pero no pasa la verificación — rehaciendo."
         )
 
-    macro, fred_cols, census_cols = load_macro_layer()
-    schema = feature_store_schema(fred_columns=fred_cols, census_columns=census_cols)
+    macro, fred_cols = load_macro_layer()
+    schema = feature_store_schema(fred_columns=fred_cols)
     output_columns = list(schema.columns)
 
     stores = sorted(
@@ -349,9 +307,7 @@ def verify_integrity(
 
     lazy = pl.scan_parquet(files, hive_partitioning=False)
     macro_cols = [
-        c
-        for c in lazy.collect_schema().names()
-        if c.startswith((FRED_COLUMN_PREFIX, CENSUS_COLUMN_PREFIX))
+        c for c in lazy.collect_schema().names() if c.startswith(FRED_COLUMN_PREFIX)
     ]
 
     stats = lazy.select(
@@ -460,7 +416,6 @@ def print_summary(out_dir: Path = FEATURE_STORE_DIR) -> None:
         pl.scan_parquet(files[0], hive_partitioning=False).collect_schema().names()
     )
     n_fred = sum(1 for c in schema_names if c.startswith(FRED_COLUMN_PREFIX))
-    n_census = sum(1 for c in schema_names if c.startswith(CENSUS_COLUMN_PREFIX))
     total_mb = sum(f.stat().st_size for f in files) / 1024**2
 
     print(f"\n  {out_dir}")
@@ -468,9 +423,8 @@ def print_summary(out_dir: Path = FEATURE_STORE_DIR) -> None:
     print(f"  Archivos Parquet : {len(files)}")
     print(f"  Tamaño en disco  : {total_mb:,.1f} MB")
     print(f"  Columnas         : {len(schema_names)}")
-    print(f"    endógenas      : {len(schema_names) - n_fred - n_census}")
+    print(f"    endógenas      : {len(schema_names) - n_fred}")
     print(f"    macro FRED     : {n_fred}")
-    print(f"    macro Census   : {n_census}")
     print()
 
 

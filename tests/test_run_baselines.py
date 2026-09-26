@@ -8,7 +8,7 @@ Estos tests NO entrenan nada real: mockean por completo `run_experiment`
 ya lo cubren `tests/test_baseline_lgbm.py` y `tests/test_baseline_stats.py`.
 Se cubre, en este orden:
 
-1. `RUN_MATRIX`: exactamente 12 runs, sin duplicados, las combinaciones
+1. `RUN_MATRIX`: exactamente 6 runs, sin duplicados, las combinaciones
    modelo×config×objetivo esperadas (`TestRunMatrix`).
 2. `evaluate_gate`: `True` cuando B mejora sobre A, `False` en caso
    contrario (incluida la igualdad), y que NUNCA devuelva un booleano por
@@ -106,7 +106,7 @@ def _write_fake_forecasts(path: Path) -> None:
 
 
 def _valid_results_df() -> pd.DataFrame:
-    """Tabla de resultados sintética, íntegra: 12 filas (una por `RUN_MATRIX`),
+    """Tabla de resultados sintética, íntegra: 6 filas (una por `RUN_MATRIX`),
     todas con WRMSSE finito y positivo."""
     rows = []
     for i, spec in enumerate(run_baselines.RUN_MATRIX, start=1):
@@ -161,21 +161,21 @@ def _reset_fake_evaluator_calls() -> None:
     _FakeEvaluator.calls = []
 
 
-# ─── 1. RUN_MATRIX: única fuente de verdad de los 12 runs ─────────────────────
+# ─── 1. RUN_MATRIX: única fuente de verdad de los 6 runs ──────────────────────
 
 
 class TestRunMatrix:
-    def test_has_exactly_twelve_runs(self):
-        assert len(run_baselines.RUN_MATRIX) == 12
+    def test_has_exactly_six_runs(self):
+        assert len(run_baselines.RUN_MATRIX) == 6
 
     def test_no_duplicate_model_config_objective_combinations(self):
         combos = [(r.model, r.config, r.objective) for r in run_baselines.RUN_MATRIX]
         assert len(combos) == len(set(combos)), "RUN_MATRIX tiene runs duplicados"
 
-    def test_the_seven_statistical_models_match_the_catalog_and_have_no_config(self):
+    def test_the_statistical_model_matches_the_catalog_and_has_no_config(self):
         stats_runs = [r for r in run_baselines.RUN_MATRIX if r.config is None]
         assert {r.model for r in stats_runs} == set(MODEL_CATALOG)
-        assert len(stats_runs) == 7
+        assert len(stats_runs) == 1
         assert all(r.objective is None for r in stats_runs)
 
     def test_the_five_lgbm_runs_are_exactly_the_designed_matrix(self):
@@ -245,7 +245,7 @@ class TestVerifyResultsDetectsCorruption:
 
     def test_detects_wrong_row_count(self, tmp_path):
         path = tmp_path / "baseline_results.csv"
-        _valid_results_df().iloc[:-1].to_csv(path, index=False)  # 11 filas, no 12
+        _valid_results_df().iloc[:-1].to_csv(path, index=False)  # 5 filas, no 6
         assert run_baselines.verify_results(path) is False
 
     def test_detects_a_null_wrmsse(self, tmp_path):
@@ -465,4 +465,4 @@ class TestFilterRunMatrix:
     def test_configs_filter_never_excludes_statistical_models(self):
         selected = run_baselines._filter_run_matrix(models=None, configs=["A"])
         stats_selected = [spec for spec in selected if spec.config is None]
-        assert len(stats_selected) == 7
+        assert len(stats_selected) == 1

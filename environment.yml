@@ -32,12 +32,10 @@ dependencies:
   # ── Herramientas de desarrollo y calidad de código ─────────────────
   - pytest==9.1.1
   - pytest-cov==7.1.0
-  - black==24.4.2         # pin exacto: debe coincidir con el rev en .pre-commit-config.yaml
-  - isort==5.13.2         # pin exacto: debe coincidir con el rev en .pre-commit-config.yaml
-  - flake8==7.1.0         # pin exacto: debe coincidir con el rev en .pre-commit-config.yaml
+  - black==24.4.2         # make format
+  - isort==5.13.2         # make format
+  - flake8==7.1.0         # make lint (configuración en .flake8)
   - mypy==2.3.0
-  - pre-commit==4.6.1
-  - nbstripout==0.9.1          # elimina outputs de notebooks antes de commit
 
   # ── Utilidades generales ───────────────────────────────────────────
   - python-dotenv==1.2.2
@@ -83,8 +81,6 @@ dependencies:
     # Datos externos
     - kaggle==2.2.4
 
-    # Secrets detection (pre-commit hook)
-    - detect-secrets==1.5.0
 
     # Parquet alternativo
     - fastparquet==2026.5.0

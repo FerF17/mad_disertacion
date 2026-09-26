@@ -18,12 +18,7 @@ from __future__ import annotations
 import polars as pl
 import pytest
 
-from src.config import (
-    CENSUS_COLUMN_PREFIX,
-    CENSUS_MARTS_CATEGORIES,
-    FRED_COLUMN_PREFIX,
-    FRED_EXTENDED_INDICATORS,
-)
+from src.config import FRED_COLUMN_PREFIX, FRED_EXTENDED_INDICATORS
 from src.data.schemas import feature_store_schema
 from src.features.registry import (
     CALENDAR_SPECS,
@@ -36,10 +31,7 @@ from src.features.registry import (
 )
 
 _FRED_COLUMNS = [f"{FRED_COLUMN_PREFIX}{ind}" for ind in FRED_EXTENDED_INDICATORS]
-_CENSUS_COLUMNS = [
-    f"{CENSUS_COLUMN_PREFIX}marts_{code}" for code in CENSUS_MARTS_CATEGORIES
-]
-_MACRO_COLUMNS = _FRED_COLUMNS + _CENSUS_COLUMNS
+_MACRO_COLUMNS = _FRED_COLUMNS
 
 
 # ─── Unicidad de nombres en todo el registro ──────────────────────────────────
@@ -54,7 +46,7 @@ class TestRegistryNamesAreUnique:
         assert len(names) == len(set(names))
 
     def test_full_catalog_has_the_expected_total(self):
-        """29 sales + 12 calendario + 3 banderas + 2*23 macro = 90 derivadas."""
+        """29 sales + 12 calendario + 3 banderas + 2*20 macro = 84 derivadas."""
         catalog = full_catalog(_MACRO_COLUMNS)
         assert len(SALES_SPECS) == 29
         assert len(CALENDAR_SPECS) == 12
@@ -67,18 +59,14 @@ class TestRegistryNamesAreUnique:
 
 class TestNoCollisionWithBaseLayer:
     def test_no_derived_name_collides_with_a_feature_store_base_column(self):
-        """Las 42 columnas base y las derivadas del registro son disjuntas.
+        """Las 39 columnas base y las derivadas del registro son disjuntas.
 
         Una colisión sería catastrófica en silencio: `features_final_schema`
         sobrescribiría la columna base con la declaración de la derivada (o
         viceversa, según el orden del dict-comprehension), y el contrato
         dejaría de proteger la columna que de verdad se está escribiendo.
         """
-        base_columns = set(
-            feature_store_schema(
-                fred_columns=_FRED_COLUMNS, census_columns=_CENSUS_COLUMNS
-            ).columns
-        )
+        base_columns = set(feature_store_schema(fred_columns=_FRED_COLUMNS).columns)
         derived_names = {spec.name for spec in full_catalog(_MACRO_COLUMNS)}
         collisions = base_columns & derived_names
         assert not collisions, f"colisión entre capa base y derivadas: {collisions}"
@@ -89,7 +77,7 @@ class TestNoCollisionWithBaseLayer:
 
 class TestMacroDerivedSpecs:
     def test_generates_exactly_two_specs_per_macro_column(self):
-        columns = ["fred_UNRATE", "fred_PCE", "census_marts_4451"]
+        columns = ["fred_UNRATE", "fred_PCE", "fred_CPIAUCSL"]
         specs = macro_derived_specs(columns)
         assert len(specs) == 2 * len(columns)
 

@@ -1,1 +1,5 @@
 *.ipynb diff=jupyternotebook
+
+# ─── Scripts de shell — forzar LF (se ejecutan en servidores Linux) ──────────
+*.sh text eol=lf
+*.sbatch text eol=lf

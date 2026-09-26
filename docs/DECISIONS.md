@@ -95,6 +95,13 @@ seguía respondiendo HTTP 400 y el pipeline caía igual al fallback. El objetivo
 declarado en el plan — fuente Census independiente y auditable, no un espejo de
 FRED — se cumple ahora en el camino principal.
 
+**Actualización 2026-09-26:** el US Census Bureau (MARTS) fue retirado por
+completo del alcance del proyecto — resultado negativo documentado: en la
+selección MI/CCF de S2 las tres series Census quedaron `excluded_not_significant`
+(H-08), sin aportar señal única sobre FRED. `etl_census.py`, sus tests,
+`CENSUS_API_KEY`/`CENSUS_*`, `make etl-census` y `data/raw/census/` fueron
+eliminados. Ver D-22.
+
 ---
 
 ## H-03 · Caché ciego: el catálogo extendido se truncaba en silencio
@@ -179,6 +186,14 @@ covariable. `data/raw/census/provenance.json` confirma en disco, tras
 Cierra **H-02** (la clave por sí sola no bastaba: sin este arreglo, la API con
 clave válida seguía cayendo al fallback FRED).
 
+**Actualización 2026-09-26:** este arreglo (`4451`/`452`/`722` alineadas al
+M5) fue el último trabajo útil sobre Census: en la selección MI/CCF de S2 las
+tres series terminaron `excluded_not_significant` (H-08) y en S3 (H-10) el bug
+de nombrado que las afectaba resultó, además, latente para ellas. Census se
+retiró del alcance del proyecto — `etl_census.py`, sus tests y
+`data/raw/census/` fueron eliminados. Resultado negativo documentado para el
+Cap. 3/4 y RQ3. Ver D-22.
+
 ---
 
 ## H-06 · Subset dev documentado en D-05 pero ausente en disco (cerrado)
@@ -259,6 +274,14 @@ S3**, porque determina cuántas covariables macro entran efectivamente al
 tratamiento "top-K por MI" del TFT — 2, no 10 — y puede requerir replantear la
 Config. C (p. ej. relajar el umbral de significancia, documentar explícitamente
 un top-2, o sustituir el criterio de selección).
+
+**Actualización 2026-09-26:** de los 23 candidatos originales, los 3
+`census_marts_*` fueron parte de los 14 que no superaban el test de
+significancia — ninguno llegó a entrar en Config. C. Census se retiró por
+completo del alcance (ver D-22), así que el universo de candidatos pasa de 23
+a 20 (solo `fred_*`); el deficit de Config. C **no cambia**: siguen siendo
+`fred_TOTALSL` y `fred_UNRATE`, 2 de 10. `config_c_deficit` queda inalterado
+en `results/macro_feature_selection.json`.
 
 ---
 
@@ -342,6 +365,14 @@ En `macro_selection.py` el defecto estaba **latente**: hoy ninguna columna
 Census entra en la Config. C (ver H-08), así que la verificación nunca llegó
 a marcar un falso error.
 
+**Actualización 2026-09-26:** Census fue retirado del alcance del proyecto
+(negative result — no aportó señal única sobre FRED en la selección MI/CCF de
+S2). Las columnas `census_marts_*` que este hallazgo protegía dejaron de
+existir: Config. B pasa de 82 a **76** columnas declaradas (ver D-22); el
+`DatasetError` estricto que este hallazgo introdujo en `load_modeling_frame`
+sigue siendo la salvaguarda correcta para cualquier futura columna declarada
+y ausente del artefacto.
+
 ---
 
 ## H-11 · `is_active` no es el denominador oficial del WRMSSE (la documentación afirmaba que sí)
@@ -408,6 +439,40 @@ Sin el arreglo, **toda** llamada a `start_baseline_run` fallaba, incluido el
 CLI real. Corregido con
 `os.environ.setdefault("MLFLOW_ALLOW_FILE_STORE", "true")` en
 `src/evaluation/tracking.py`.
+
+---
+
+## H-14 · `make baselines-all` entrenaba dos veces y el SHAP se calculaba sobre la Config. A
+
+**Sprint S3 (corregido 2026-09-26) · Estado: corregido · Impacto: ALTO para RQ3**
+
+Dos defectos en el `Makefile`, detectados al preparar la ejecución en el
+servidor:
+
+1. **Doble entrenamiento.** `baselines-all` encadenaba `baselines-stats` y
+   `baselines-lgbm` además de `baselines`. Como `baselines`
+   (`src.models.run_baselines`) ya ejecuta las 6 combinaciones de
+   `RUN_MATRIX` (D-23), `SeasonalNaive` y LightGBM Config. A se entrenaban
+   dos veces.
+2. **SHAP sobre la configuración equivocada.** `shap-analysis` corría
+   `baseline_lgbm --shap` con la configuración por defecto, **Config. A**,
+   que **no tiene ninguna columna macro**: su SHAP no puede decir nada sobre
+   la importancia de las covariables macro, que es justo la evidencia que
+   RQ3 necesita. Además, sin `--force`, si el booster de Config. A ya
+   existía en disco el comando **salía sin calcular nada**, en silencio.
+
+**Qué se hizo:** `baselines-all` encadena ahora solo
+`wrmsse-weights baselines shap-analysis`, y `shap-analysis` ejecuta
+`python -m src.models.baseline_lgbm --config B --shap --force`.
+
+**Consecuencia:** el `results/shap_baseline_lgbm.csv` existente se calculó
+sobre la Config. A. **No debe extraerse de él ninguna conclusión sobre la
+importancia de las variables macro**; hay que regenerarlo (Config. B,
+forzado) antes de usarlo para RQ3.
+
+**Estimación de tiempo en servidor para el bloque baseline completo:**
+~1-1,5 h (`SeasonalNaive` ≈0,65 h + 5 runs de LightGBM + 1 re-entrenamiento
+de Config. B para SHAP).
 
 ---
 
@@ -590,6 +655,15 @@ los `rev` de pre-commit, y fijó el resto del stack con `==`.
 que actualizar los tres pines de `environment.yml` a la vez. No hay
 sincronización automática.
 
+**Actualización 2026-09-26:** se retiraron los pre-commit hooks del repo
+(`.pre-commit-config.yaml`, `.secrets.baseline`, `make install-hooks` y las
+dependencias `pre-commit`, `nbstripout` y `detect-secrets`) para simplificar
+el flujo de commit. `.flake8` sigue siendo la única fuente de configuración
+de linting; la verificación es ahora manual: `make lint` (flake8) y
+`make format` (black + isort). Los notebooks ya no se limpian de outputs al
+commitear: si se quieren commitear sin outputs, limpiarlos desde Jupyter
+("Clear All Outputs") antes del `git add`.
+
 ---
 
 ## D-10 · `expect_full` separa qué construir de qué exigir
@@ -767,6 +841,15 @@ cores y lo hace viable.
 M5 para demanda intermitente, pertinentes porque el 78,2% de las series
 tiene >50% de días en cero. Se declara la sustitución de motor en el Cap. 3.
 
+**Actualización 2026-09-26:** el catálogo de 7 modelos se redujo a 2
+(`SeasonalNaive` + LightGBM) por presupuesto de cómputo — ver D-23. La
+elección de `statsforecast` como motor sigue vigente y esta decisión no se
+revierte: hoy respalda un único modelo estadístico (`SeasonalNaive`) en vez
+de los cuatro originales (`Naive`, `SeasonalNaive`, `AutoETS`, `AutoARIMA`).
+`CrostonClassic`, `TSB` y `ADIDA` — los benchmarks de demanda intermitente —
+quedan fuera de alcance; la limitación que eso implica para el 78,2% de
+series intermitentes se declara en D-23.
+
 ---
 
 ## D-19 · Hiperparámetros fijos e idénticos en A/B/C
@@ -814,6 +897,133 @@ los modelos DL. Usar `test_windows()` exige un flag explícito
 (`--split test` en `baseline_stats.py`, `allow_test=True` en
 `baseline_lgbm.py`) y emite `WARNING`; `run_baselines.py` (el orquestador
 del [GATE] de S3) ni siquiera expone ese flag.
+
+---
+
+## D-22 · Retiro del US Census Bureau (MARTS) del alcance del proyecto
+
+**Sprint S1-S3 (decisión tomada 2026-09-26) · Decisión de alcance — resultado
+negativo documentado**
+
+**Contexto:** Census se integró en S1 (H-02) como fuente independiente de
+FRED para el vector macro. En S2 se corrigió un bug real que le impedía
+responder (H-05: `time` en el parámetro `get`) y se alinearon 3 categorías a
+la jerarquía del M5 (`4451` Grocery, `452` General Merchandise, `722` Food
+Services), tras descartar `44000` por ser idéntica a `fred_RSXFS`
+(correlación 1,0). En S3 se corrigió además un bug de nombrado que había
+dejado a esas 3 columnas fuera de la Config. B en silencio (H-10). Pese a
+todo ese trabajo correctivo, en el proceso de selección macro MI/CCF de S2
+(n=48 meses) **las tres series Census terminaron `excluded_not_significant`**
+en `results/macro_feature_selection.json` — no superaron el test de
+significancia por permutación, y no aportaron señal única sobre las 20
+series `fred_*` (H-08).
+
+**Decisión:** retirar Census por completo del alcance del proyecto, no
+dejarlo como código muerto. Se eliminaron `src/data/etl_census.py`,
+`tests/test_etl_census.py`, el target `make etl-census`, las constantes
+`CENSUS_API_KEY`/`CENSUS_*` de `src/config.py` y `.env.example`,
+`data/raw/census/` y `census_retail_daily.parquet`.
+
+**Alternativas consideradas:**
+
+1. Dejarlo como código muerto, sin invocarlo en ningún pipeline —
+   descartada: mantiene una API externa, una clave y un módulo enteros sin
+   ningún beneficio, y confunde a quien lea el repo sobre qué está
+   efectivamente en producción.
+2. Mantenerlo en el feature store pero garantizar que nunca se seleccione —
+   descartada: añade 3 columnas, complejidad de nombrado (el mismo infijo
+   `marts_` que motivó H-10) y superficie de bugs futuros a cambio de cero
+   beneficio, dado que el resultado de la selección MI/CCF ya es concluyente.
+
+**Consecuencias:**
+
+- `feature_store/` pasa de 42 a **39 columnas** (19 id/calendario + 20
+  `fred_*`; ya no hay `census_*`), sobre las mismas **59.181.090 filas**.
+- `features_final/` pasa de 132 a **123 columnas** (39 base + 29 sales + 12
+  calendario + 3 flags + 40 macro-derivadas `_z`/`_yoy`), mismas filas.
+- Tamaños de configuración: A=36, B=76 (antes 82), C=40. Config. C **no se ve
+  afectada**: sigue con el mismo deficit de 2 de 10 covariables esperadas
+  (`fred_TOTALSL`, `fred_UNRATE` — ver H-08), porque ninguna columna Census
+  había entrado nunca a Config. C.
+- Tests: 531 passed, 81,58% de cobertura (se eliminó `test_etl_census.py`
+  junto con el módulo).
+- Re-run dev (subset `FOODS_3`, validación, 13 orígenes,
+  `results/baseline_results_dev.csv`, gate CUMPLE): WRMSSE de LightGBM
+  B/tweedie pasa de 0,266499 (con Census) a **0,267350** (sin Census) — una
+  diferencia de ~0,0009, prácticamente nula, consistente con que Census no
+  aportaba señal.
+- Resultado negativo documentado para el Cap. 3 (metodología: fuente
+  descartada tras validación empírica, no por conveniencia) y para la
+  discusión de RQ3 en el Cap. 4 (una fuente macro adicional integrada
+  correctamente puede, aun así, no aportar información incremental sobre un
+  panel FRED ya razonablemente amplio).
+
+---
+
+## D-23 · Reducción de alcance de modelos: baselines S3 (SeasonalNaive + LightGBM) y TFT A vs. B en S4
+
+**Sprint S3-S4 (decisión tomada 2026-09-26) · Decisión de alcance — presupuesto
+de cómputo**
+
+**Contexto:** D-18 fijó un catálogo de 7 modelos estadísticos
+(`Naive`, `SeasonalNaive`, `AutoETS`, `AutoARIMA`, `CrostonClassic`, `TSB`,
+`ADIDA`) sobre `statsforecast`. El presupuesto medido sobre el M5 completo ×
+13 ventanas fue **≈18,8 h**, de las cuales `AutoARIMA` y `AutoETS` por sí
+solos (con `Naive`) consumían **12,61 h** — más de dos tercios del
+presupuesto por dos modelos que no son el foco de H₁. En paralelo, el diseño
+original de S4 contemplaba TFT, DeepAR y N-HiTS, lo que multiplica por tres
+el costo de entrenamiento/tuning de deep learning sin multiplicar por tres la
+evidencia relevante para H₁ (que compara solo dos configuraciones de
+covariables dentro de una misma arquitectura).
+
+**Decisión:**
+
+- **S3:** el catálogo de baselines se reduce a **2 modelos**:
+  `SeasonalNaive` (estadístico) y LightGBM. `RUN_MATRIX` pasa a **6 runs**
+  (`SeasonalNaive` + LightGBM {A,B,C}×tweedie + {A,B}×regression), en vez de
+  12 runs / 7 modelos. Config. C se mantiene **solo para LightGBM** (sigue
+  siendo la evidencia de RQ3).
+- **S4 (aún no implementado):** el modelo de deep learning se reduce a
+  **TFT únicamente**, comparando **Config. A vs. Config. B**. Se elimina
+  DeepAR y N-HiTS del alcance. H₁ no cambia en su formulación
+  (WRMSSE(TFT_B) < WRMSSE(TFT_A), bootstrap pareado B=1000, p<0,05), solo en
+  qué modelo la evalúa. Queda pendiente decidir la librería de TFT
+  (`pytorch-forecasting` vs. la implementación de TFT de `neuralforecast`,
+  ambas ya pinneadas en `environment.yml`).
+
+**Alternativas consideradas:**
+
+1. Mantener los 7 modelos estadísticos y recortar solo el número de
+   orígenes de validación (13→4, ya contemplado como palanca en la matriz de
+   riesgos, R06) — descartada como única medida: divide el costo ×3,25 pero
+   no resuelve que `CrostonClassic`/`TSB`/`ADIDA` y `AutoETS`/`AutoARIMA`
+   añaden alcance de evaluación (demanda intermitente, comparación de
+   motores estadísticos) que no es el objeto de ninguna pregunta de
+   investigación de esta disertación.
+2. Mantener DeepAR y N-HiTS en S4 y recortar el HPO en su lugar —
+   descartada: seguiría exigiendo tres pipelines de entrenamiento/tuning
+   completos por Config. A/B, cuando H₁ solo necesita uno (TFT) para
+   responder la pregunta formulada.
+
+**Consecuencias:**
+
+- Presupuesto de cómputo estadístico: **≈0,65 h** (`SeasonalNaive` solo)
+  sobre el M5 completo × 13 ventanas, en vez de ≈18,8 h. LightGBM añade
+  ~5-10 min por run (6 runs). D-18 (elección de `statsforecast`) **sigue
+  vigente**, ahora respaldando un solo modelo estadístico en vez de cuatro.
+- **Limitación a declarar explícitamente en el Cap. 3/4:** el 78,2% de las
+  series del M5 son de demanda intermitente (>50% de días en cero). Al
+  retirar `CrostonClassic`, `TSB` y `ADIDA` — los benchmarks oficiales del M5
+  para ese régimen — la cobertura de series intermitentes queda solo en
+  manos de `SeasonalNaive` y de LightGBM con objetivo `tweedie` (que
+  maneja razonablemente la inflación de ceros, pero no es un modelo
+  especializado en demanda intermitente).
+- S4 compara únicamente TFT_A vs. TFT_B; no hay comparación entre
+  arquitecturas de deep learning en esta disertación. Debe declararse como
+  alcance acotado, no como omisión no discutida.
+- Ver también la actualización 2026-09-26 en D-18 y la fila R06 de la matriz
+  de riesgos, cuyas cifras de presupuesto (18,8 h / 7 modelos) corresponden
+  al alcance anterior a esta decisión.
 
 ---
 

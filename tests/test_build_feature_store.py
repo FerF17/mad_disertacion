@@ -99,7 +99,7 @@ def _synthetic_macro(prefix: str, provenance: str, columns: dict[str, float]):
 
 @pytest.fixture()
 def store_env(tmp_path, monkeypatch):
-    """Monta m5_long, fred_daily y census_daily sintéticos en tmp_path."""
+    """Monta m5_long y fred_daily sintéticos en tmp_path."""
     source_dir = tmp_path / "m5_long"
     long_frame = _synthetic_m5_long().select(
         [
@@ -131,22 +131,16 @@ def store_env(tmp_path, monkeypatch):
         )
 
     fred_path = tmp_path / "fred_daily.parquet"
-    census_path = tmp_path / "census_daily.parquet"
     _synthetic_macro(
         "fred_", "fred_source_month", {"UNRATE": 5.0, "CPIAUCSL": 200.0}
     ).to_parquet(fred_path)
-    _synthetic_macro(
-        "census_", "census_source_month", {"marts_4400A": 300000.0}
-    ).to_parquet(census_path)
 
     monkeypatch.setattr(bfs, "FRED_DAILY_PATH", fred_path)
-    monkeypatch.setattr(bfs, "CENSUS_DAILY_PATH", census_path)
 
     return {
         "source_dir": source_dir,
         "out_dir": tmp_path / "feature_store",
         "fred_path": fred_path,
-        "census_path": census_path,
         "tmp_path": tmp_path,
     }
 
@@ -155,40 +149,15 @@ def store_env(tmp_path, monkeypatch):
 
 
 class TestLoadMacroLayer:
-    def test_combines_both_sources(self, store_env):
-        macro, fred_cols, census_cols = bfs.load_macro_layer()
+    def test_loads_fred_columns(self, store_env):
+        macro, fred_cols = bfs.load_macro_layer()
         assert fred_cols == ["fred_UNRATE", "fred_CPIAUCSL"]
-        assert census_cols == ["census_marts_4400A"]
         assert macro.height == M5_SALES_LAST_D
 
-    def test_unifies_provenance_into_one_column(self, store_env):
-        """Ambas fuentes comparten rezago, así que basta una sola procedencia."""
-        macro, _, _ = bfs.load_macro_layer()
+    def test_renames_provenance_to_the_macro_column(self, store_env):
+        macro, _ = bfs.load_macro_layer()
         assert bfs.MACRO_PROVENANCE_COL in macro.columns
-        assert "census_source_month" not in macro.columns
-
-    def test_divergent_lags_are_rejected(self, store_env):
-        """Si una capa se generó con otro rezago, el store mezclaría criterios.
-
-        Es el escenario en que alguien reconstruye solo FRED con lag=2 y deja
-        Census en lag=1: cada fuente sería individualmente correcta pero el
-        artefacto combinado tendría dos garantías distintas.
-        """
-        shifted = monthly_to_daily(
-            pd.DataFrame(
-                {"marts_4400A": [1.0] * 84},
-                index=pd.date_range("2010-01-01", periods=84, freq="MS"),
-            ),
-            start=str(_START),
-            end=str(_END),
-            lag_months=2,
-            prefix="census_",
-            provenance_col="census_source_month",
-        )
-        shifted.to_parquet(store_env["census_path"])
-
-        with pytest.raises(bfs.MacroAlignmentMismatch, match="rezagos distintos"):
-            bfs.load_macro_layer()
+        assert "fred_source_month" not in macro.columns
 
     def test_missing_layer_gives_actionable_error(self, store_env, monkeypatch):
         monkeypatch.setattr(
@@ -261,7 +230,7 @@ class TestMacroJoin:
             expect_full=False,
         )
         frame = bfs.load_feature_store(base_dir=store_env["out_dir"]).collect()
-        for col in ("fred_UNRATE", "fred_CPIAUCSL", "census_marts_4400A"):
+        for col in ("fred_UNRATE", "fred_CPIAUCSL"):
             assert frame[col].null_count() == 0
 
     def test_macro_value_corresponds_to_the_lagged_month(self, store_env):
@@ -303,18 +272,12 @@ class TestContract:
             expect_full=False,
         )
         frame = bfs.load_feature_store(base_dir=store_env["out_dir"]).collect()
-        schema = feature_store_schema(
-            fred_columns=["fred_UNRATE", "fred_CPIAUCSL"],
-            census_columns=["census_marts_4400A"],
-        )
+        schema = feature_store_schema(fred_columns=["fred_UNRATE", "fred_CPIAUCSL"])
         validate(frame, schema, "feature_store")
 
     def test_contract_rejects_derived_features(self, store_env):
         """S2 no debe poder escribir lags en la capa base (strict=True)."""
-        schema = feature_store_schema(
-            fred_columns=["fred_UNRATE", "fred_CPIAUCSL"],
-            census_columns=["census_marts_4400A"],
-        )
+        schema = feature_store_schema(fred_columns=["fred_UNRATE", "fred_CPIAUCSL"])
         bfs.build_feature_store(
             out_dir=store_env["out_dir"],
             source_dir=store_env["source_dir"],

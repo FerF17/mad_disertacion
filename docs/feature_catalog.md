@@ -2,7 +2,7 @@
 
 > Generado automáticamente por `python -m src.features.catalog` desde `src/features/registry.py`. **No editar a mano**: cualquier cambio debe hacerse en el registro y regenerarse con `make feature-catalog`.
 >
-> Generado: 2026-09-13T22:31:32 · 90 columnas derivadas (29 sales + 12 calendario + 3 banderas + 46 macro derivada).
+> Generado: 2026-09-26T12:51:31 · 84 columnas derivadas (29 sales + 12 calendario + 3 banderas + 40 macro derivada).
 
 ## Sales causales — familia H1 (autoregresivo, un paso)
 
@@ -224,19 +224,13 @@ Máscara explícita: permite a S4 imputar con un centinela sin perder la informa
 | `fred_PPIFIS_yoy` | Float32 | 17.3622% |
 | `fred_DTWEXBGS_z` | Float32 | 0.0000% |
 | `fred_DTWEXBGS_yoy` | Float32 | 17.3622% |
-| `census_marts_4451_z` | Float32 | 0.0000% |
-| `census_marts_4451_yoy` | Float32 | 17.3622% |
-| `census_marts_452_z` | Float32 | 0.0000% |
-| `census_marts_452_yoy` | Float32 | 17.3622% |
-| `census_marts_722_z` | Float32 | 0.0000% |
-| `census_marts_722_yoy` | Float32 | 17.3622% |
 
 ### Justificación
 
-**`fred_PCE_z`, `fred_CPIAUCSL_z`, `fred_UNRATE_z`, `fred_UMCSENT_z`, `fred_CSUSHPISA_z`, `fred_TOTALSL_z`, `fred_RSXFS_z`, `fred_INDPRO_z`, `fred_DSPIC96_z`, `fred_HOUST_z`, `fred_M2SL_z`, `fred_T10Y2Y_z`, `fred_VIXCLS_z`, `fred_DCOILWTICO_z`, `fred_USEPUINDXD_z`, `fred_JTSJOL_z`, `fred_ISRATIO_z`, `fred_RETAILIMSA_z`, `fred_PPIFIS_z`, `fred_DTWEXBGS_z`, `census_marts_4451_z`, `census_marts_452_z`, `census_marts_722_z`**
+**`fred_PCE_z`, `fred_CPIAUCSL_z`, `fred_UNRATE_z`, `fred_UMCSENT_z`, `fred_CSUSHPISA_z`, `fred_TOTALSL_z`, `fred_RSXFS_z`, `fred_INDPRO_z`, `fred_DSPIC96_z`, `fred_HOUST_z`, `fred_M2SL_z`, `fred_T10Y2Y_z`, `fred_VIXCLS_z`, `fred_DCOILWTICO_z`, `fred_USEPUINDXD_z`, `fred_JTSJOL_z`, `fred_ISRATIO_z`, `fred_RETAILIMSA_z`, `fred_PPIFIS_z`, `fred_DTWEXBGS_z`**
 
 Las escalas macro difieren en varios órdenes de magnitud (UNRATE ~8 vs M2SL ~11.000); sin normalizar, el gating de selección de variables del TFT y la inicialización de pesos quedan dominados por la escala. Z-score con μ y σ calculados EXCLUSIVAMENTE sobre train (lo implementa src/features/scaling.py). Requerido por el §4.3 del plan.
 
-**`fred_PCE_yoy`, `fred_CPIAUCSL_yoy`, `fred_UNRATE_yoy`, `fred_UMCSENT_yoy`, `fred_CSUSHPISA_yoy`, `fred_TOTALSL_yoy`, `fred_RSXFS_yoy`, `fred_INDPRO_yoy`, `fred_DSPIC96_yoy`, `fred_HOUST_yoy`, `fred_M2SL_yoy`, `fred_T10Y2Y_yoy`, `fred_VIXCLS_yoy`, `fred_DCOILWTICO_yoy`, `fred_USEPUINDXD_yoy`, `fred_JTSJOL_yoy`, `fred_ISRATIO_yoy`, `fred_RETAILIMSA_yoy`, `fred_PPIFIS_yoy`, `fred_DTWEXBGS_yoy`, `census_marts_4451_yoy`, `census_marts_452_yoy`, `census_marts_722_yoy`**
+**`fred_PCE_yoy`, `fred_CPIAUCSL_yoy`, `fred_UNRATE_yoy`, `fred_UMCSENT_yoy`, `fred_CSUSHPISA_yoy`, `fred_TOTALSL_yoy`, `fred_RSXFS_yoy`, `fred_INDPRO_yoy`, `fred_DSPIC96_yoy`, `fred_HOUST_yoy`, `fred_M2SL_yoy`, `fred_T10Y2Y_yoy`, `fred_VIXCLS_yoy`, `fred_DCOILWTICO_yoy`, `fred_USEPUINDXD_yoy`, `fred_JTSJOL_yoy`, `fred_ISRATIO_yoy`, `fred_RETAILIMSA_yoy`, `fred_PPIFIS_yoy`, `fred_DTWEXBGS_yoy`**
 
 Las macro en nivel son no estacionarias y el TFT aprende peor de niveles tendenciales que de tasas; cambio logarítmico interanual log(x_t) − log(x_{t−12 meses}). Es el código de transformación estándar de FRED-MD (McCracken & Ng, 2020).

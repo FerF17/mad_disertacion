@@ -30,8 +30,8 @@ docs/INFORME_AVANCE_DIRECTOR.pdf
 # ─── Jupyter Notebooks ────────────────────────────────────────────────────────
 .ipynb_checkpoints/
 */.ipynb_checkpoints/*
-# Los outputs de notebooks son eliminados por nbstripout en pre-commit.
-# El .ipynb limpio (sin outputs) sí se commitea.
+# Los .ipynb se commitean; limpiar outputs a mano ("Clear All Outputs") si
+# se quieren versionar sin ellos.
 
 # ─── Datos (datasets de investigación — demasiado grandes para Git) ───────────
 data/raw/*
@@ -99,3 +99,6 @@ htmlcov/
 # ─── Logs ────────────────────────────────────────────────────────────────────
 *.log
 logs/
+
+# ─── Empaquetado de resultados del servidor universitario ────────────────────
+server_results_*.tar.gz

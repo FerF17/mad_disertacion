@@ -11,26 +11,24 @@ Se cubren, en este orden:
    periódica de periodo 7 (`TestSeasonalNaiveClosedForm`) — el sanity check
    más fuerte posible: si el modelo no reproduce EXACTAMENTE el patrón, hay
    un bug en cómo `fit_predict` arma el panel o recorta el historial.
-2. `Naive` sobre una serie constante (`TestNaiveOnConstantSeries`).
-3. El round-trip `unique_id ↔ (item_id, store_id)` sobre ids con el formato
+2. El round-trip `unique_id ↔ (item_id, store_id)` sobre ids con el formato
    real del M5 (`TestUniqueIdRoundTrip`), y que `build_panel` conserve
    exactamente el nº de series de entrada (`TestBuildPanel`).
-4. El guard anti-fuga `assert_no_future_in_panel`, con corrupción inyectada
+3. El guard anti-fuga `assert_no_future_in_panel`, con corrupción inyectada
    (`TestAntiLeakGuard`).
-5. Que el camino por defecto (`resolve_windows()`/`fit_predict` sin
+4. Que el camino por defecto (`resolve_windows()`/`fit_predict` sin
    `--split`) nunca produzca fechas en el test set
    (`TestDefaultPathNeverTouchesTheTestSet`).
-6. `verify_forecasts` detectando, una corrupción por test: conteo
+5. `verify_forecasts` detectando, una corrupción por test: conteo
    incorrecto, un nulo inyectado, un negativo inyectado y una fecha fuera de
    ventana (`TestVerifyForecastsDetectsCorruption`).
-7. El conteo exacto `n_series x 28` por ventana y por modelo
+6. El conteo exacto `n_series x 28` por ventana y por modelo
    (`TestForecastRowCounts`).
-8. Determinismo de los modelos del catálogo (`TestDeterminism`) — ninguno de
-   los 7 modelos de `MODEL_CATALOG` tiene un componente estocástico (son
-   todos clásicos: promedios, suavizado exponencial determinista, ARIMA por
-   máxima verosimilitud), así que este test es una guarda de regresión
-   general: la MISMA entrada debe dar SIEMPRE la MISMA salida, byte a byte,
-   incluso bajo la ejecución paralela de `n_jobs`.
+7. Determinismo del único modelo del catálogo (`TestDeterminism`) —
+   `SeasonalNaive` no tiene ningún componente estocástico, así que este test
+   es una guarda de regresión general: la MISMA entrada debe dar SIEMPRE la
+   MISMA salida, byte a byte, incluso bajo la ejecución paralela de
+   `n_jobs`.
 """
 
 from __future__ import annotations
@@ -122,32 +120,7 @@ class TestSeasonalNaiveClosedForm:
         assert model.season_length == MODEL_SEASONAL_PERIOD
 
 
-# ─── 2. Naive sobre una serie constante ────────────────────────────────────────
-
-
-class TestNaiveOnConstantSeries:
-    def test_forecasts_the_constant_value_for_every_horizon_day(self):
-        constant = 5.0
-        origin_date = date(2015, 3, 10)
-        start = origin_date - timedelta(days=29)
-        values = [constant] * 30
-        panel = _series_panel(make_unique_id("ITEM_Y", "S2"), values, start)
-        window = _make_window(origin_date)
-
-        result = fit_predict(
-            {"Naive": MODEL_CATALOG["Naive"]}, panel, [window], n_jobs=1
-        )
-
-        forecasts = result["forecast"].to_list()
-        assert len(forecasts) == M5_FORECAST_HORIZON
-        assert all(f == pytest.approx(constant) for f in forecasts), (
-            f"Naive sobre una serie constante={constant} debería pronosticar "
-            f"esa misma constante en los {M5_FORECAST_HORIZON} días del "
-            f"horizonte; se obtuvo {forecasts}."
-        )
-
-
-# ─── 3. unique_id ↔ (item_id, store_id): round-trip y build_panel ─────────────
+# ─── 2. unique_id ↔ (item_id, store_id): round-trip y build_panel ─────────────
 
 
 class TestUniqueIdRoundTrip:
@@ -216,7 +189,7 @@ class TestBuildPanel:
             build_panel(lazy, split="validation")
 
 
-# ─── 4. Guard anti-fuga ─────────────────────────────────────────────────────────
+# ─── 3. Guard anti-fuga ─────────────────────────────────────────────────────────
 
 
 class TestAntiLeakGuard:
@@ -250,7 +223,7 @@ class TestAntiLeakGuard:
             assert_no_future_in_panel(corrupted, window)
 
 
-# ─── 5. El camino por defecto nunca toca el test set ──────────────────────────
+# ─── 4. El camino por defecto nunca toca el test set ──────────────────────────
 
 
 class TestDefaultPathNeverTouchesTheTestSet:
@@ -273,7 +246,7 @@ class TestDefaultPathNeverTouchesTheTestSet:
         panel = _series_panel(make_unique_id("ITEM_X", "S1"), [3.0] * 60, history_start)
 
         result = fit_predict(
-            {"Naive": MODEL_CATALOG["Naive"]}, panel, [window], n_jobs=1
+            {"SeasonalNaive": MODEL_CATALOG["SeasonalNaive"]}, panel, [window], n_jobs=1
         )
 
         max_date = result["date"].max()
@@ -292,7 +265,7 @@ class TestDefaultPathNeverTouchesTheTestSet:
 
 
 def _valid_forecast_frame(
-    window: ForecastWindow, model_name: str = "Naive"
+    window: ForecastWindow, model_name: str = "SeasonalNaive"
 ) -> pl.DataFrame:
     """2 series x 28 días, forecast>=0 y fechas exactamente dentro de `window`."""
     rows = []
@@ -306,7 +279,7 @@ def _valid_forecast_frame(
     )
 
 
-# ─── 6. verify_forecasts detecta corrupción inyectada ──────────────────────────
+# ─── 5. verify_forecasts detecta corrupción inyectada ──────────────────────────
 
 
 class TestVerifyForecastsDetectsCorruption:
@@ -365,7 +338,7 @@ class TestVerifyForecastsDetectsCorruption:
         assert verify_forecasts(missing, [window], expect_full=False) is False
 
 
-# ─── 7. Conteo exacto n_series x 28 por ventana y por modelo ──────────────────
+# ─── 6. Conteo exacto n_series x 28 por ventana y por modelo ──────────────────
 
 
 class TestForecastRowCounts:
@@ -381,23 +354,19 @@ class TestForecastRowCounts:
         panel = pd.concat(series, ignore_index=True)
 
         result = fit_predict(
-            {
-                "Naive": MODEL_CATALOG["Naive"],
-                "SeasonalNaive": MODEL_CATALOG["SeasonalNaive"],
-            },
+            {"SeasonalNaive": MODEL_CATALOG["SeasonalNaive"]},
             panel,
             [window],
             n_jobs=1,
         )
 
         n_series = 3
-        for model_name in ("Naive", "SeasonalNaive"):
-            n_rows = result.filter(pl.col("model") == model_name).height
-            assert n_rows == n_series * M5_FORECAST_HORIZON, (
-                f"modelo={model_name}: {n_rows} filas, se esperaban "
-                f"{n_series} series x {M5_FORECAST_HORIZON} días = "
-                f"{n_series * M5_FORECAST_HORIZON}"
-            )
+        n_rows = result.filter(pl.col("model") == "SeasonalNaive").height
+        assert n_rows == n_series * M5_FORECAST_HORIZON, (
+            f"modelo=SeasonalNaive: {n_rows} filas, se esperaban "
+            f"{n_series} series x {M5_FORECAST_HORIZON} días = "
+            f"{n_series * M5_FORECAST_HORIZON}"
+        )
 
     def test_two_windows_each_produce_the_full_row_count_independently(self):
         origin_1 = date(2015, 1, 28)
@@ -409,7 +378,10 @@ class TestForecastRowCounts:
         panel = _series_panel(make_unique_id("ITEM_A", "S1"), [2.0] * n_days, start)
 
         result = fit_predict(
-            {"Naive": MODEL_CATALOG["Naive"]}, panel, [window_1, window_2], n_jobs=1
+            {"SeasonalNaive": MODEL_CATALOG["SeasonalNaive"]},
+            panel,
+            [window_1, window_2],
+            n_jobs=1,
         )
 
         for window in (window_1, window_2):
@@ -420,17 +392,18 @@ class TestForecastRowCounts:
             )
 
 
-# ─── 8. Determinismo ────────────────────────────────────────────────────────────
+# ─── 7. Determinismo ────────────────────────────────────────────────────────────
 
 
 class TestDeterminism:
-    """Ninguno de los 7 modelos de `MODEL_CATALOG` tiene un componente
-    estocástico (ver docstring del módulo de tests): este test verifica que
-    la ejecución sea reproducible byte a byte, incluida la vía paralela de
-    `n_jobs`, como guarda general de regresión — no porque el catálogo
-    consuma `RANDOM_SEED` (no lo hace, no hay nada aleatorio que sembrar),
-    sino porque una futura fuente de no-determinismo (p. ej. una carrera en
-    el paralelismo de `statsforecast`) debe quedar atrapada aquí."""
+    """El único modelo de `MODEL_CATALOG` (`SeasonalNaive`) no tiene ningún
+    componente estocástico (ver docstring del módulo de tests): este test
+    verifica que la ejecución sea reproducible byte a byte, incluida la vía
+    paralela de `n_jobs`, como guarda general de regresión — no porque el
+    catálogo consuma `RANDOM_SEED` (no lo hace, no hay nada aleatorio que
+    sembrar), sino porque una futura fuente de no-determinismo (p. ej. una
+    carrera en el paralelismo de `statsforecast`) debe quedar atrapada
+    aquí."""
 
     def test_running_the_same_model_twice_gives_identical_forecasts(self):
         origin_date = date(2015, 8, 15)
@@ -440,15 +413,15 @@ class TestDeterminism:
         panel = _series_panel(make_unique_id("ITEM_X", "S1"), values, start)
 
         first = fit_predict(
-            {"AutoETS": MODEL_CATALOG["AutoETS"]}, panel, [window], n_jobs=1
+            {"SeasonalNaive": MODEL_CATALOG["SeasonalNaive"]}, panel, [window], n_jobs=1
         ).sort(["item_id", "store_id", "date"])
         second = fit_predict(
-            {"AutoETS": MODEL_CATALOG["AutoETS"]}, panel, [window], n_jobs=1
+            {"SeasonalNaive": MODEL_CATALOG["SeasonalNaive"]}, panel, [window], n_jobs=1
         ).sort(["item_id", "store_id", "date"])
 
         assert first["forecast"].to_list() == second["forecast"].to_list(), (
-            "AutoETS debería producir el mismo pronóstico sobre el mismo "
-            "panel en dos corridas independientes."
+            "SeasonalNaive debería producir el mismo pronóstico sobre el "
+            "mismo panel en dos corridas independientes."
         )
 
 
@@ -456,16 +429,8 @@ class TestDeterminism:
 
 
 class TestModelCatalog:
-    def test_contains_exactly_the_seven_models_of_the_sprint(self):
-        expected = {
-            "Naive",
-            "SeasonalNaive",
-            "AutoETS",
-            "AutoARIMA",
-            "CrostonClassic",
-            "TSB",
-            "ADIDA",
-        }
+    def test_contains_exactly_the_one_model_of_the_sprint(self):
+        expected = {"SeasonalNaive"}
         assert set(MODEL_CATALOG) == expected
 
     def test_every_constructor_builds_a_fresh_instance_on_each_call(self):

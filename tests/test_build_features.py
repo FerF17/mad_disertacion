@@ -85,7 +85,7 @@ def _build(env: dict, **kwargs) -> bool:
 class TestBuildMacroDerived:
     def test_adds_z_and_yoy_for_every_macro_column(self, features_env):
         derived = bf.build_macro_derived(features_env["feature_store_dir"])
-        for col in ("fred_UNRATE", "fred_CPIAUCSL", "census_marts_4400A"):
+        for col in ("fred_UNRATE", "fred_CPIAUCSL"):
             assert f"{col}_z" in derived.columns
             assert f"{col}_yoy" in derived.columns
 
@@ -206,10 +206,7 @@ class TestBuildFeaturesPipeline:
         frame = bf.load_features_final(
             base_dir=features_env["features_out_dir"]
         ).collect()
-        schema = features_final_schema(
-            fred_columns=["fred_UNRATE", "fred_CPIAUCSL"],
-            census_columns=["census_marts_4400A"],
-        )
+        schema = features_final_schema(fred_columns=["fred_UNRATE", "fred_CPIAUCSL"])
         validate(frame, schema, "features_final")
 
     def test_missing_source_reports_failure(self, features_env, tmp_path):

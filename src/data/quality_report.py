@@ -16,7 +16,7 @@ resultados aguas abajo:
                      desplazaría la métrica objetivo de toda la disertación.
     Nulos            ¿los únicos nulos son los legítimos (sell_price antes de
                      la introducción del ítem)?
-    Macro            ¿las 21 covariables tienen rangos plausibles y proceden
+    Macro            ¿las 20 covariables tienen rangos plausibles y proceden
                      del mes correcto?
 
 El reporte no decide nada: mide y muestra. Las condiciones bloqueantes las
@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import argparse
 import html
-import json
 import logging
 import sys
 import webbrowser
@@ -43,7 +42,6 @@ from typing import Any
 import polars as pl
 
 from src.config import (
-    CENSUS_COLUMN_PREFIX,
     DATA_QUALITY_REPORT_PATH,
     FEATURE_STORE_DEV_DIR,
     FEATURE_STORE_DIR,
@@ -54,7 +52,6 @@ from src.config import (
     M5_TRAIN_END,
     M5_VAL_END,
     M5_VAL_START,
-    RAW_CENSUS_DIR,
 )
 from src.data.build_feature_store import (
     MACRO_PROVENANCE_COL,
@@ -95,8 +92,7 @@ def _macro_columns(names: list[str]) -> list[str]:
     return [
         c
         for c in names
-        if c.startswith((FRED_COLUMN_PREFIX, CENSUS_COLUMN_PREFIX))
-        and c != MACRO_PROVENANCE_COL
+        if c.startswith(FRED_COLUMN_PREFIX) and c != MACRO_PROVENANCE_COL
     ]
 
 
@@ -240,13 +236,6 @@ def collect_metrics(base_dir: Path = FEATURE_STORE_DIR) -> dict[str, Any]:
     nulls, total_rows = _null_profile(store, names)
     macro = _macro_profile(store, macro_cols)
 
-    provenance_file = RAW_CENSUS_DIR / "provenance.json"
-    provenance = (
-        json.loads(provenance_file.read_text(encoding="utf-8"))
-        if provenance_file.exists()
-        else {"source": "desconocida"}
-    )
-
     return {
         "base_dir": base_dir,
         "overview": overview,
@@ -257,7 +246,6 @@ def collect_metrics(base_dir: Path = FEATURE_STORE_DIR) -> dict[str, Any]:
         "nulls": nulls,
         "total_rows": total_rows,
         "macro": macro,
-        "provenance": provenance,
         "integrity_ok": verify_integrity(
             base_dir, expect_full=base_dir == FEATURE_STORE_DIR
         ),
@@ -393,9 +381,7 @@ def render_html(metrics: dict[str, Any]) -> str:
             ),
             _tile("Series", f"{ov['series']:,}", "nivel hoja (tienda × ítem)"),
             _tile("Días", f"{ov['days']:,}", f"{ov['date_min']} → {ov['date_max']}"),
-            _tile(
-                "Covariables macro", f"{len(metrics['macro_cols'])}", "FRED + Census"
-            ),
+            _tile("Covariables macro", f"{len(metrics['macro_cols'])}", "FRED"),
             _tile(
                 "Series intermitentes",
                 f"{metrics['intermittent']:.1%}",
@@ -423,8 +409,7 @@ def render_html(metrics: dict[str, Any]) -> str:
         (
             "Sin covariables macro nulas",
             not any(
-                r["column"].startswith((FRED_COLUMN_PREFIX, CENSUS_COLUMN_PREFIX))
-                for r in metrics["nulls"]
+                r["column"].startswith(FRED_COLUMN_PREFIX) for r in metrics["nulls"]
             ),
             "el join macro cubre todas las fechas",
         ),
@@ -476,7 +461,6 @@ def render_html(metrics: dict[str, Any]) -> str:
         for m in metrics["macro"]
     )
 
-    prov = metrics["provenance"]
     return f"""<!doctype html>
 <html lang="es">
 <head>
@@ -552,8 +536,6 @@ modo cada indicador quedaría ponderado por el número de SKUs de ese día.</p>
 </section>
 
 <footer>
-Procedencia de la serie del Census: <strong>{html.escape(str(prov.get("source")))}</strong>
-{"— " + html.escape(str(prov.get("fallback_reason")))[:160] if prov.get("fallback_reason") else ""}<br>
 Generado por <span class="mono">src/data/quality_report.py</span> —
 Marco de Predicción Jerárquica de Demanda con Variables Macroeconómicas Exógenas.
 </footer>

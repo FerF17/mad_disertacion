@@ -37,17 +37,14 @@ FIGURES_DIR: Path = Path(os.getenv("FIGURES_DIR", str(_PROJECT_ROOT / "figures")
 # Todo módulo debe derivar sus rutas de aquí. Ver docs/PROJECT_REFERENCE.md §4.
 RAW_M5_DIR: Path = RAW_DATA_DIR / "m5"
 RAW_FRED_DIR: Path = RAW_DATA_DIR / "fred"
-RAW_CENSUS_DIR: Path = RAW_DATA_DIR / "census"
 
 # ─── Paths de la capa processed (silver) — Sprint S1 ─────────────────────────
 # m5_long/       : ventas en formato long, particionado year=YYYY/store_id=XX
 # fred_daily     : series FRED alineadas a frecuencia diaria (lag 1 mes)
-# census_retail  : ventas minoristas del Census Bureau (mensual → diario)
-# feature_store/ : join de las tres fuentes — insumo de Sprint S2
+# feature_store/ : join de las dos fuentes — insumo de Sprint S2
 M5_LONG_DIR: Path = PROCESSED_DATA_DIR / "m5_long"
 M5_LONG_DEV_DIR: Path = PROCESSED_DATA_DIR / "m5_long_dev"
 FRED_DAILY_PATH: Path = PROCESSED_DATA_DIR / "fred_daily.parquet"
-CENSUS_DAILY_PATH: Path = PROCESSED_DATA_DIR / "census_retail_daily.parquet"
 FEATURE_STORE_DIR: Path = PROCESSED_DATA_DIR / "feature_store"
 FEATURE_STORE_DEV_DIR: Path = PROCESSED_DATA_DIR / "feature_store_dev"
 DATA_QUALITY_REPORT_PATH: Path = RESULTS_DIR / "data_quality_report.html"
@@ -109,29 +106,6 @@ DEV_SUBSET_DEPT: str = "FOODS_3"
 FRED_ALIGN_LAG_MONTHS: int = 1
 FRED_COLUMN_PREFIX: str = "fred_"  # prefijo de las columnas macro en el store
 
-# ─── US Census Bureau — Monthly Retail Trade Survey (MARTS) ──────────────────
-# Fuente independiente de RSXFS. FRED es un espejo de este dato; descargarlo
-# del origen permite auditar la cadena de procedencia en el manuscrito.
-CENSUS_API_KEY: str | None = os.getenv("CENSUS_API_KEY")
-CENSUS_API_BASE: str = "https://api.census.gov/data/timeseries/eits/marts"
-CENSUS_COLUMN_PREFIX: str = "census_"
-
-# Categorías de la MARTS a descargar. Se descartó "4400A" porque el código no
-# existe en el endpoint de series de tiempo (la API responde sin esa
-# categoría). También se descartó "44000" (Retail Trade total): es
-# numéricamente idéntica a la serie `fred_RSXFS` ya presente en el catálogo
-# FRED (correlación 1.0000, diferencia exacta 0) — incluirla junto a RSXFS
-# sería colinealidad perfecta sin aportar información nueva. En su lugar se
-# eligen tres categorías que sí mapean a la jerarquía de categorías del M5
-# (FOODS, HOUSEHOLD, HOBBIES) y aportan señal independiente de RSXFS:
-CENSUS_MARTS_CATEGORIES: dict[str, str] = {
-    "4451": "Grocery Stores",  # ↔ M5 FOODS
-    "452": "General Merchandise Stores",  # ↔ M5 HOUSEHOLD / formato tipo Walmart
-    "722": "Food Services and Drinking Places",  # sustituto de FOODS (comer fuera)
-}
-CENSUS_MARTS_DATA_TYPE: str = "SM"  # Sales, monthly
-CENSUS_MARTS_SEASONALLY_ADJ: str = "yes"
-
 # ─── Indicadores FRED core (Tabla 2 del plan de disertación) ─────────────────
 # Frecuencia: mensual. Alineación a diaria via forward-fill con lag de 1 mes
 # para evitar look-ahead bias (información del mes t asignada desde t+1).
@@ -166,8 +140,8 @@ FRED_EXTENDED_INDICATORS: dict[str, str] = {
 
 # ─── Feature Store final y selección macro — Sprint S2 ───────────────────────
 # `FEATURES_FINAL_DIR` sustituye al `features_final.parquet` del plan maestro.
-# Un solo Parquet con 59,2 M filas × ~132 columnas (~132 tras sumar lags,
-# rolling y dummies de calendario a las 40 de S1) pesaría ~2,5 GB y forzaría a
+# Un solo Parquet con 59,2 M filas × ~123 columnas (tras sumar lags, rolling y
+# dummies de calendario a las 39 de S1) pesaría ~2,5 GB y forzaría a
 # materializarlo entero en RAM tanto para escribirlo como para leerlo. Se
 # mantiene en su lugar el particionado `year=YYYY/store_id=XX/` ya usado por
 # `feature_store/` en S1: permite escribir y leer por partición y escala al
@@ -245,11 +219,11 @@ MACRO_ZSCORE_DDOF: int = 0
 # repeticiones dan un error estándar del p-valor estimado de
 # sqrt(0,05·0,95/400) ≈ 0,011 en la frontera alpha=0,05 — suficiente para no
 # confundir un indicador "justo significativo" con uno que no lo es, sin
-# encarecer `--force` (400 × 23 indicadores es del mismo orden que las 200
+# encarecer `--force` (400 × 20 indicadores es del mismo orden que las 200
 # réplicas del bootstrap ya existente).
 MACRO_PERMUTATION_REPS: int = 400
 # Umbral convencional (Fisher, 1925). No se ajusta por comparaciones
-# múltiples (23 indicadores candidatos): la Config. C es un ejercicio
+# múltiples (20 indicadores candidatos): la Config. C es un ejercicio
 # exploratorio para la RQ3 ("qué indicadores exhiben señal"), no una prueba
 # confirmatoria de una hipótesis única — un Bonferroni aquí dejaría la
 # Config. C vacía y ocultaría la pregunta de investigación en vez de
@@ -314,7 +288,7 @@ MACRO_MODEL_LAG_MONTHS: int = 2
 # tamaño del training set; dejar que A arrancara 3 días antes que B/C
 # rompería exactamente esa comparabilidad por un margen que no vale la pena.
 #
-# Arreglarlo de raíz (re-descargar el catálogo FRED/Census desde 2009-12 en
+# Arreglarlo de raíz (re-descargar el catálogo FRED desde 2009-12 en
 # vez de 2010-12, para que `_yoy` tenga historia suficiente ya en 2011-11) se
 # descartó: cambiaría `n_valid`/`n_months` en `src/features/macro_selection.py`
 # y podría alterar `config_c_columns`, invalidando `results/

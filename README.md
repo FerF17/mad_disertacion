@@ -20,10 +20,10 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 | Sprint | Período          | Estado          | Descripción                          |
 |--------|------------------|-----------------|--------------------------------------|
 | S0     | 03–16 Jun 2026   | ✅ Completado   | Fundaciones y configuración de entorno |
-| S1     | 17 Jun–07 Jul    | ✅ Completado   | Pipeline ETL (M5 + FRED + Census)    |
+| S1     | 17 Jun–07 Jul    | ✅ Completado   | Pipeline ETL (M5 + FRED)              |
 | S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado (func.) | Feature Engineering |
 | S3     | 29 Jul–18 Ago    | ⬜ Siguiente    | Modelos Baseline                     |
-| S4     | 19 Ago–08 Sep    | ⬜ Pendiente    | TFT, DeepAR, N-HiTS                  |
+| S4     | 19 Ago–08 Sep    | ⬜ Pendiente    | TFT (Config. A vs B)                 |
 | S5     | 09–29 Sep        | ⬜ Pendiente    | Reconciliación Jerárquica            |
 | S6     | 30 Sep–13 Oct    | ⬜ Pendiente    | API REST + Framework                 |
 | S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
@@ -40,7 +40,6 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 |-----------|-----------|
 | `data/processed/m5_long/` (+ `_dev`) | 59.181.090 filas — ventas SKU × día + calendario + precio. Subset dev `FOODS_3` confirmado en disco |
 | `data/processed/fred_daily.parquet` | 1.969 días × 20 indicadores macro, alineados sin look-ahead |
-| `data/processed/census_retail_daily.parquet` | 3 categorías MARTS alineadas al M5 (`4451`, `452`, `722`), fuente `census_api` |
 | `data/processed/feature_store/` (+ `_dev`) | 59.181.090 filas × 42 columnas — capa base *silver* |
 | `data/processed/features_final/` (+ `_dev`) | **59.181.090 filas × 132 columnas**, ~2,0 GB, 60 Parquet — capa gold de S2: lags, rolling, calendario, banderas, macro z-score/YoY |
 | `results/macro_scaler.json` / `results/macro_feature_selection.json` | Escalador y selección macro (MI/CCF), ajustados solo sobre train |
@@ -63,7 +62,7 @@ La referencia técnica completa, en [docs/PROJECT_REFERENCE.md](docs/PROJECT_REF
 >
 > **Otras decisiones metodológicas de S2 pendientes de validación del
 > director antes de S3:** ventana canónica de entrenamiento `d ≥ 366`,
-> bandera `is_active`, categorías Census, y el hallazgo de que la Config. C
+> bandera `is_active`, y el hallazgo de que la Config. C
 > (top-K por MI) solo obtiene 2 covariables de las 10 nominales — ver
 > [docs/INFORME_AVANCE_DIRECTOR.md](docs/INFORME_AVANCE_DIRECTOR.md).
 
@@ -80,14 +79,11 @@ cd hierarchical-demand-forecasting
 make setup
 conda activate hierarchical-forecasting
 
-# 3. Instalar pre-commit hooks
-make install-hooks
-
-# 4. Configurar credenciales
+# 3. Configurar credenciales
 cp .env.example .env
-# Editar .env: FRED_API_KEY, KAGGLE_USERNAME/KAGGLE_KEY, CENSUS_API_KEY
+# Editar .env: FRED_API_KEY, KAGGLE_USERNAME/KAGGLE_KEY
 
-# 5. Verificar instalación
+# 4. Verificar instalación
 make check-env
 make test
 
@@ -115,10 +111,9 @@ make features-check
 | `make data` | Descarga M5 (Kaggle) + series FRED |
 | `make etl-m5` | Transforma el M5 de formato wide a long particionado |
 | `make etl-fred-daily` | Alinea las 20 series FRED a frecuencia diaria (anti look-ahead) |
-| `make etl-census` | Ingesta del US Census Bureau (MARTS) |
 | `make feature-store` | Construye la capa base del Feature Store |
 | `make quality-report` | Genera `results/data_quality_report.html` |
-| `make etl-all` | Encadena las cinco etapas anteriores |
+| `make etl-all` | Encadena las cuatro etapas anteriores |
 | `make etl-check` | Verifica la integridad de todas las capas procesadas (S1 + `features_final`) |
 | `make macro-selection` | Selecciona covariables macro (MI + CCF, solo train) |
 | `make macro-scaler` | Ajusta el escalador z-score macro (solo train) |
@@ -128,10 +123,21 @@ make features-check
 | `make feature-catalog` | Genera `docs/feature_catalog.md` desde el registro |
 | `make features-all` | Encadena las cinco etapas de feature engineering |
 | `make test` | Suite pytest con cobertura (umbral: 80%, real: 83,33%) |
-| `make lint` | Ejecuta todos los pre-commit hooks |
+| `make lint` | Ejecuta flake8 sobre `src/` y `tests/` (`make format` aplica black + isort) |
 
 Todos los comandos de ETL aceptan `--dev` para operar sobre el subset
 `FOODS_3`, que reduce el dataset a 15,9 M filas para iterar en segundos.
+
+---
+
+## Ejecución en Servidores Universitarios
+
+El desarrollo local (`--dev`, subset `FOODS_3`) alcanza para iterar, pero el
+pipeline completo (M5 entero + baselines LightGBM, y a futuro TFT) requiere
+más RAM/cómputo del que tiene una máquina de desarrollo típica. Para esos
+runs completos se usa un servidor de la universidad: ver la guía paso a paso
+en [docs/SERVIDOR.md](docs/SERVIDOR.md) (`make server-setup`, `make server-run
+STAGE=...`, `make server-pack`, `make import-results TARBALL=...`).
 
 ---
 
@@ -141,14 +147,13 @@ Todos los comandos de ETL aceptan `--dev` para operar sobre el subset
 hierarchical-demand-forecasting/
 ├── src/                        # Código fuente Python (paquete principal)
 │   ├── config.py               # Configuración centralizada — única fuente de constantes
-│   ├── data/                   # ETL: M5 + FRED + Census + Feature Store  ✅ S1
+│   ├── data/                   # ETL: M5 + FRED + Feature Store  ✅ S1
 │   │   ├── schemas.py          #   Contratos de datos formales (pandera)
 │   │   ├── align.py            #   Regla anti look-ahead (única implementación)
 │   │   ├── download_m5.py      #   Descarga e integridad del M5 (Kaggle)
 │   │   ├── etl_m5.py           #   Wide → long particionado
 │   │   ├── etl_fred.py         #   Series FRED + capa diaria alineada
-│   │   ├── etl_census.py       #   US Census MARTS con degradación a FRED
-│   │   ├── build_feature_store.py  # Join de las tres capas
+│   │   ├── build_feature_store.py  # Join de las dos capas
 │   │   └── quality_report.py   #   Reporte de calidad en HTML
 │   ├── features/                ✅ S2 — Feature engineering (features_final)
 │   │   ├── temporal.py         #   Regla causal: FeatureSpec, causal_expr, assert_horizon_safe
@@ -159,7 +164,7 @@ hierarchical-demand-forecasting/
 │   │   ├── macro_selection.py  #   Selección MI + CCF sin fuga (Config. C)
 │   │   ├── build_features.py   #   El constructor: escribe features_final/, verify_integrity
 │   │   └── catalog.py          #   Genera docs/feature_catalog.md desde el registro
-│   ├── models/                 # ARIMA, ETS, LightGBM, TFT, DeepAR, N-HiTS
+│   ├── models/                 # SeasonalNaive, LightGBM (S3); TFT Config A vs B (S4, pendiente)
 │   ├── evaluation/             # WRMSSE, RMSSE, bootstrap paired test
 │   ├── reconciliation/         # MinT-OLS/WLS, Bottom-up, Top-down
 │   └── api/                    # FastAPI REST service (Sprint S6)
@@ -169,8 +174,8 @@ hierarchical-demand-forecasting/
 │   └── 03_feature_engineering.ipynb    # S2 — regla causal, warm-up, z-score train-only
 ├── tests/                      # Suite pytest — 336 tests, 83,33% cobertura
 ├── data/                       # Datasets (no versionados — ver .gitignore)
-│   ├── raw/                    #   M5 CSV, FRED CSV, Census CSV
-│   └── processed/              #   m5_long, fred_daily, census_daily, feature_store,
+│   ├── raw/                    #   M5 CSV, FRED CSV
+│   └── processed/              #   m5_long, fred_daily, feature_store,
 │                                #   features_final (+ variantes _dev de cada capa)
 ├── models/                     # Checkpoints de modelos entrenados
 ├── results/                    # Métricas, reportes y resultados

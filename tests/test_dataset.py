@@ -23,12 +23,7 @@ from datetime import date
 import polars as pl
 import pytest
 
-from src.config import (
-    CENSUS_COLUMN_PREFIX,
-    CENSUS_MARTS_CATEGORIES,
-    FEATURES_FINAL_DEV_DIR,
-    MODEL_TRAIN_START_EFFECTIVE,
-)
+from src.config import FEATURES_FINAL_DEV_DIR, MODEL_TRAIN_START_EFFECTIVE
 from src.features.build_features import load_features_final
 from src.features.registry import SALES_SPECS
 from src.features.temporal import CausalityError, FeatureSpec
@@ -187,12 +182,13 @@ class TestFeatureConfigSizesAndNesting:
         assert len(dataset.resolve_feature_columns("A")) == 36
 
     def test_config_b_has_the_expected_size(self):
-        # A (36) + 46 columnas macro derivadas (23 crudas x 2 sufijos)
-        assert len(dataset.resolve_feature_columns("B")) == 82
+        # A (36) + 40 columnas macro derivadas (20 crudas x 2 sufijos)
+        assert len(dataset.resolve_feature_columns("B")) == 76
 
     def test_config_c_has_the_expected_size(self):
-        # A (36) + 4 columnas (2 crudas del artefacto real x 2 sufijos)
-        assert len(dataset.resolve_feature_columns("C")) == 40
+        # A (36) + 2 columnas por cada indicador elegible del artefacto real
+        n_selected = len(dataset.load_selection()["config_c_columns"])
+        assert len(dataset.resolve_feature_columns("C")) == 36 + 2 * n_selected
 
     def test_configurations_are_nested(self):
         cols_a = set(dataset.resolve_feature_columns("A"))
@@ -270,16 +266,13 @@ class TestConfigCReadsThePersistedArtifact:
         assert "fred_UNRATE_z" not in columns
 
     def test_real_persisted_config_c_matches_the_committed_artifact(self):
-        """Sin parchear nada: la Config. C real usa exactamente las 2
-        covariables elegibles del artefacto commiteado (ver H-08)."""
+        """Sin parchear nada: la Config. C real usa exactamente las covariables
+        elegibles del artefacto commiteado (`results/macro_feature_selection.json`)."""
         columns = set(dataset.resolve_feature_columns("C"))
-        for expected in (
-            "fred_TOTALSL_z",
-            "fred_TOTALSL_yoy",
-            "fred_UNRATE_z",
-            "fred_UNRATE_yoy",
-        ):
-            assert expected in columns
+        selected = dataset.load_selection()["config_c_columns"]
+        for column in selected:
+            assert f"{column}_z" in columns
+            assert f"{column}_yoy" in columns
 
 
 @pytest.mark.skipif(
@@ -332,15 +325,9 @@ class TestAllConfigurationsShareTheSameTrainingWindow:
 class TestDeclaredColumnsExistInTheArtifact:
     """Una configuración que declara columnas inexistentes entrena sin ellas.
 
-    Es el fallo más peligroso del sprint porque no se parece a un fallo: el
-    nombre de las columnas Census se reconstruye a mano en varios módulos, y
-    el nombre canónico lleva un infijo `marts_` que se añade en un módulo
-    distinto (`etl_census.py` renombra a `marts_{código}`, `monthly_to_daily`
-    antepone `census_`). Reconstruirlo como `census_{código}` producía seis
-    columnas fantasma en la Config. B —el brazo de tratamiento de H₁— que se
-    descartaban en silencio: B declaraba 82 columnas y el frame entregaba 76,
-    sin ningún error. H₁ se habría medido sin las 3 series del Census, que es
-    justo lo que H-05 añadió para tener una fuente independiente de FRED.
+    Es un fallo silencioso peligroso: una columna macro declarada por
+    `resolve_feature_columns` que no exista de verdad en `features_final`
+    dejaría a esa configuración entrenando sin ella, sin que nada lo señale.
 
     Estos tests comparan contra el ARTEFACTO REAL, no contra otra lista
     generada por el mismo código: comparar dos listas construidas con la misma
@@ -361,18 +348,20 @@ class TestDeclaredColumnsExistInTheArtifact:
                 "experimental declara."
             )
 
-    def test_config_b_includes_the_three_census_series(self):
-        """H-05 añadió las 3 categorías Census precisamente para que el vector
-        macro tuviera una fuente independiente de FRED. Si desaparecen de la
-        Config. B, H₁ deja de poner a prueba lo que dice poner a prueba."""
+    def test_config_b_includes_every_fred_indicator(self):
+        """La Config. B declara el catálogo FRED completo: si alguna columna
+        desapareciera del vector macro 'completo', B dejaría de poner a
+        prueba lo que dice poner a prueba (H₁, tratamiento macro completo)."""
+        from src.config import FRED_COLUMN_PREFIX, FRED_EXTENDED_INDICATORS
+
         declared = set(dataset.resolve_feature_columns("B"))
 
-        for category in CENSUS_MARTS_CATEGORIES:
+        for indicator in FRED_EXTENDED_INDICATORS:
             for suffix in ("_z", "_yoy"):
-                column = f"{CENSUS_COLUMN_PREFIX}marts_{category}{suffix}"
+                column = f"{FRED_COLUMN_PREFIX}{indicator}{suffix}"
                 assert column in declared, (
                     f"la Config. B no incluye {column!r}: el vector macro "
-                    "'completo' estaría incompleto y H-05 quedaría sin efecto"
+                    "'completo' estaría incompleto"
                 )
 
     def test_load_modeling_frame_raises_on_a_phantom_column(self, monkeypatch):

@@ -13,7 +13,7 @@ de S2) la macro de ese mismo mes, publicada el día 1 de ESE mes — es decir,
 después de `T`. Es el mismo error conceptual que D-12 corrigió para
 `sales_lag_*`/`sales_roll_*` (causalidad de la tabla vs. disponibilidad a
 horizonte del esquema de pronóstico), sin corregir para la macro: por eso
-`macro_derived_specs` etiqueta sus 46 columnas como `family="known"`, y
+`macro_derived_specs` etiqueta sus 40 columnas como `family="known"`, y
 `_HORIZON_EXEMPT_FAMILIES` en `src/features/temporal.py` las exime de
 `assert_horizon_safe` — exención correcta para la causalidad de tabla,
 insuficiente para la disponibilidad a horizonte.
@@ -62,8 +62,6 @@ from typing import Sequence
 import polars as pl
 
 from src.config import (
-    CENSUS_COLUMN_PREFIX,
-    CENSUS_MARTS_CATEGORIES,
     FEATURES_FINAL_DEV_DIR,
     FEATURES_FINAL_DIR,
     FRED_COLUMN_PREFIX,
@@ -186,26 +184,13 @@ class DatasetError(RuntimeError):
 
 
 def _all_raw_macro_columns() -> list[str]:
-    """Las 23 columnas macro crudas del catálogo declarado en `src/config.py`.
+    """Las 20 columnas macro crudas del catálogo declarado en `src/config.py`.
 
-    Se construye desde el catálogo NOMINAL (`FRED_EXTENDED_INDICATORS` +
-    `CENSUS_MARTS_CATEGORIES`), no desde un artefacto en disco: es
-    determinista y no requiere leer `features_final/` solo para enumerar
-    columnas macro de la Config. B.
-
-    OJO con el nombre de las columnas Census: NO es `census_{categoría}`. La
-    cadena real de nombrado son dos pasos en dos módulos distintos —
-    `src/data/etl_census.py` renombra las columnas a `marts_{código}` y
-    después `align.monthly_to_daily(prefix=CENSUS_COLUMN_PREFIX)` antepone
-    `census_` — de modo que el nombre canónico lleva el infijo `marts_`:
-    `census_marts_4451`. Reconstruirlo sin él producía columnas fantasma
-    (`census_4451_z`) que dejaban a la Config. B —el brazo de tratamiento de
-    H₁— entrenando sin las 3 series del Census, que es justo lo que H-05
-    añadió para tener una fuente independiente de FRED.
+    Se construye desde el catálogo NOMINAL (`FRED_EXTENDED_INDICATORS`), no
+    desde un artefacto en disco: es determinista y no requiere leer
+    `features_final/` solo para enumerar columnas macro de la Config. B.
     """
-    return [f"{FRED_COLUMN_PREFIX}{k}" for k in FRED_EXTENDED_INDICATORS] + [
-        f"{CENSUS_COLUMN_PREFIX}marts_{k}" for k in CENSUS_MARTS_CATEGORIES
-    ]
+    return [f"{FRED_COLUMN_PREFIX}{k}" for k in FRED_EXTENDED_INDICATORS]
 
 
 def _sell_price_available_spec() -> FeatureSpec:
@@ -229,7 +214,7 @@ def resolve_feature_specs(config: str) -> list[FeatureSpec]:
         Config. A: las 14 `FeatureSpec` de familia H28 de `SALES_SPECS`
         (`sales_lag_28`, `sales_lag_365`, 12 `sales_roll_*_h28`) + las 12
         `CALENDAR_SPECS` + `sell_price_available`.
-        Config. B: A + las 46 `FeatureSpec` derivadas (`_z`/`_yoy`) de las 23
+        Config. B: A + las 40 `FeatureSpec` derivadas (`_z`/`_yoy`) de las 20
         columnas macro crudas del catálogo completo.
         Config. C: A + las 4 `FeatureSpec` derivadas de las columnas de
         `macro_feature_selection.json::config_c_columns` (leídas con
@@ -316,7 +301,7 @@ def apply_macro_model_lag(lazy: pl.LazyFrame) -> pl.LazyFrame:
        mismo principio que la columna de procedencia de D-02.
 
     Se aplica a TODAS las columnas macro presentes (crudas y derivadas:
-    `macro_columns()` las detecta por prefijo `fred_`/`census_`, y no excluye
+    `macro_columns()` las detecta por prefijo `fred_`, y no excluye
     los sufijos `_z`/`_yoy` — a diferencia de
     `build_features.py::_split_macro_columns`, que sí los excluye porque solo
     quiere las crudas). Aquí se quieren AMBAS, porque H-09 afecta por igual a
@@ -324,7 +309,7 @@ def apply_macro_model_lag(lazy: pl.LazyFrame) -> pl.LazyFrame:
 
     Args:
         lazy: frame con, al menos, `date`, `macro_source_month` y las
-            columnas macro (`fred_*`/`census_*`) — típicamente
+            columnas macro (`fred_*`) — típicamente
             `load_features_final(...)`.
 
     Returns:
@@ -348,7 +333,7 @@ def apply_macro_model_lag(lazy: pl.LazyFrame) -> pl.LazyFrame:
     macro_cols = macro_columns(names)
     if not macro_cols:
         raise DatasetError(
-            "No se encontraron columnas macro (fred_*/census_*) en el frame "
+            "No se encontraron columnas macro (fred_*) en el frame "
             "recibido: no hay nada sobre lo que aplicar el rezago de H-09."
         )
 
@@ -552,10 +537,7 @@ def load_modeling_frame(split: str, config: str, dev: bool = False) -> pl.LazyFr
     # Una columna de feature que la configuración pide y el artefacto no tiene
     # es SIEMPRE un error, nunca algo que se pueda ignorar: significa que el
     # modelo entrenaría sin una covariable que el diseño experimental declara
-    # como parte de su tratamiento. Descartarla en silencio fue exactamente lo
-    # que ocultó el bug de nombrado de las columnas Census (ver
-    # `_all_raw_macro_columns`): la Config. B declaraba 82 columnas, el frame
-    # entregaba 76, y nada lo señalaba.
+    # como parte de su tratamiento.
     missing = [c for c in feature_columns if c not in names]
     if missing:
         raise DatasetError(

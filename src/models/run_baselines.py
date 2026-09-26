@@ -1,16 +1,17 @@
 """
 Orquestador de la comparativa baseline completa (Sprint S3, Fase 5).
 
-Este módulo es el ÚNICO punto de entrada que ejecuta los 12 runs del sprint
-en un solo comando y produce la tabla comparativa del Cap. 4: los 7 modelos
-estadísticos de `src/models/baseline_stats.py` (Fase 3) más los 5 runs de
-LightGBM de `src/models/baseline_lgbm.py` (Fase 4) — `{A, B, C} × tweedie` y
-`{A, B} × regression` (L2), dejando fuera `C × regression` porque la Config.
-C (macro seleccionada) solo tiene sentido evaluarla bajo el objetivo primario
-del sprint; el chequeo de robustez L2 se acota a los dos brazos que
-responden a la pregunta de investigación central (¿ayuda la macro?, A vs.
-B). `RUN_MATRIX` es la única fuente de verdad de qué runs componen el
-sprint: ni este módulo ni sus tests deben enumerar los runs por otro lado.
+Este módulo es el ÚNICO punto de entrada que ejecuta los 6 runs del sprint
+en un solo comando y produce la tabla comparativa del Cap. 4: el modelo
+estadístico (`SeasonalNaive`) de `src/models/baseline_stats.py` (Fase 3) más
+los 5 runs de LightGBM de `src/models/baseline_lgbm.py` (Fase 4) — `{A, B,
+C} × tweedie` y `{A, B} × regression` (L2), dejando fuera `C × regression`
+porque la Config. C (macro seleccionada) solo tiene sentido evaluarla bajo
+el objetivo primario del sprint; el chequeo de robustez L2 se acota a los
+dos brazos que responden a la pregunta de investigación central (¿ayuda la
+macro?, A vs. B). `RUN_MATRIX` es la única fuente de verdad de qué runs
+componen el sprint: ni este módulo ni sus tests deben enumerar los runs por
+otro lado.
 
 El [GATE] de S3
 ------------------
@@ -64,11 +65,9 @@ de riesgo que S4 ya resolverá con su propio orquestador.
 
 Robustez: un modelo que falla no tumba el sprint
 -----------------------------------------------------
-`AutoARIMA` sobre 30.490 series × 13 ventanas es la pieza más costosa y
-frágil del catálogo estadístico (ver docstring de `baseline_stats.py`); un
-run de LightGBM puede agotar memoria en una máquina distinta a la de
-desarrollo. Ninguno de esos fallos debe impedir que los otros 11 runs
-completen y se reporten: `run_all` captura cualquier excepción POR RUN,
+Un run de LightGBM puede agotar memoria en una máquina distinta a la de
+desarrollo. Ese fallo no debe impedir que los otros 5 runs completen y se
+reporten: `run_all` captura cualquier excepción POR RUN,
 registra el traceback completo y escribe una fila con WRMSSE nulo en vez de
 abortar. `verify_results`/`evaluate_gate` son quienes deciden, después, si
 esa fila nula es tolerable (nunca lo es para `verify_results`; para
@@ -77,17 +76,17 @@ esa fila nula es tolerable (nunca lo es para `verify_results`; para
 Idempotencia (patrón de `build_features`)
 ------------------------------------------------
 Si `results/baseline_results.csv` ya existe y `verify_results` lo declara
-íntegro (12 filas, sin nulos, todos los WRMSSE finitos y positivos),
+íntegro (6 filas, sin nulos, todos los WRMSSE finitos y positivos),
 `run_all` omite TODO el trabajo y devuelve el CSV ya escrito — un sprint que
-falla en el run #11 no debería obligar a repetir los 10 anteriores; con
-`--force` se recalculan los 12 runs seleccionados de cero.
+falla en el último run no debería obligar a repetir los anteriores; con
+`--force` se recalculan los 6 runs seleccionados de cero.
 
 Uso desde CLI:
     python -m src.models.run_baselines
     python -m src.models.run_baselines --dev
     python -m src.models.run_baselines --check-only
     python -m src.models.run_baselines --force
-    python -m src.models.run_baselines --models Naive,SeasonalNaive
+    python -m src.models.run_baselines --models SeasonalNaive
     python -m src.models.run_baselines --models lightgbm --configs A,B
 """
 
@@ -160,7 +159,7 @@ _GATE_OBJECTIVE = LGBM_OBJECTIVE_PRIMARY
 _GATE_CONFIG_TREATMENT = "B"
 _GATE_CONFIG_BASELINE = "A"
 
-_NA_LABEL = "n/a"  # config/objective de los 7 modelos estadísticos (univariados)
+_NA_LABEL = "n/a"  # config/objective del modelo estadístico (univariado)
 
 # Columnas mínimas (además del identity de la jerarquía) que la evaluación de
 # un modelo estadístico necesita del feature store para poder alinear su
@@ -201,7 +200,7 @@ class RunBaselinesError(RuntimeError):
     """
 
 
-# ─── RUN_MATRIX: única fuente de verdad de los 12 runs del sprint ─────────────
+# ─── RUN_MATRIX: única fuente de verdad de los 6 runs del sprint ──────────────
 
 
 @dataclass(frozen=True)
@@ -210,13 +209,13 @@ class RunSpec:
 
     Attributes:
         model: nombre del modelo. Uno de `MODEL_CATALOG`
-            (`baseline_stats.py`) para los 7 runs estadísticos, o
+            (`baseline_stats.py`) para el run estadístico, o
             `"lightgbm"` para los 5 runs de LightGBM.
-        config: `"A"`/`"B"`/`"C"` para LightGBM; `None` para los modelos
-            estadísticos (son univariados — no tienen configuración de
-            features, ven solo su propia historia de `sales`).
+        config: `"A"`/`"B"`/`"C"` para LightGBM; `None` para el modelo
+            estadístico (es univariado — no tiene configuración de
+            features, ve solo su propia historia de `sales`).
         objective: `LGBM_OBJECTIVE_PRIMARY`/`LGBM_OBJECTIVE_ROBUSTNESS` para
-            LightGBM; `None` para los modelos estadísticos.
+            LightGBM; `None` para el modelo estadístico.
     """
 
     model: str
@@ -225,10 +224,10 @@ class RunSpec:
 
 
 def _build_run_matrix() -> tuple[RunSpec, ...]:
-    """Construye los 12 `RunSpec` del sprint.
+    """Construye los 6 `RunSpec` del sprint.
 
-    Los 7 runs estadísticos se derivan de `MODEL_CATALOG` (single source of
-    truth de `baseline_stats.py`) en vez de retipear los 7 nombres a mano:
+    El run estadístico se deriva de `MODEL_CATALOG` (single source of
+    truth de `baseline_stats.py`) en vez de retipear el nombre a mano:
     así un modelo añadido/quitado del catálogo se refleja aquí sin
     necesidad de mantener dos listas sincronizadas. Los 5 runs de LightGBM
     SÍ se declaran de forma literal — son la decisión experimental
@@ -263,8 +262,8 @@ def _filter_run_matrix(
         models: nombres de modelo (`MODEL_CATALOG` o `"lightgbm"`) a incluir.
             `None` = todos.
         configs: `"A"`/`"B"`/`"C"` a incluir — filtra SOLO los runs de
-            LightGBM; los 7 runs estadísticos (`config=None`) nunca se ven
-            afectados por este filtro. `None` = todas.
+            LightGBM; el run estadístico (`config=None`) nunca se ve
+            afectado por este filtro. `None` = todas.
 
     Returns:
         Subconjunto de `RUN_MATRIX`, en el mismo orden.
@@ -589,7 +588,7 @@ def run_all(
             los modelos estadísticos y `dev=True` en `run_experiment` para
             LightGBM; también selecciona el CSV de resultados de desarrollo.
         models: subconjunto de nombres de modelo a ejecutar (`MODEL_CATALOG`
-            o `"lightgbm"`). `None` = los 12 runs completos.
+            o `"lightgbm"`). `None` = los 6 runs completos.
         configs: subconjunto de `"A"`/`"B"`/`"C"` — filtra solo los runs de
             LightGBM. `None` = las tres.
         force: recalcula aunque el CSV de resultados ya sea íntegro.
@@ -687,7 +686,7 @@ def write_metrics_json(
 
     Sigue la misma convención que `src/features/macro_selection.py::save_selection`
     (`generated_at`, `git_commit`, `random_seed`, `library_versions`), más el
-    veredicto del [GATE] y los 12 runs en forma de registros.
+    veredicto del [GATE] y los 6 runs en forma de registros.
 
     Args:
         df: tabla de resultados (salida de `run_all`).
@@ -801,7 +800,7 @@ def evaluate_gate(results: pd.DataFrame) -> bool:
 def verify_results(path: Path = BASELINE_RESULTS_PATH) -> bool:
     """Verifica el CSV de resultados ya escrito en disco.
 
-    Comprueba: que exista y tenga exactamente `len(RUN_MATRIX)` (12) filas,
+    Comprueba: que exista y tenga exactamente `len(RUN_MATRIX)` (6) filas,
     que ninguna sea nula en `wrmsse`, y que todos los valores de `wrmsse`
     sean finitos y estrictamente positivos (un WRMSSE es una raíz cuadrada
     de una cantidad no negativa; solo puede ser exactamente 0 en un caso
@@ -921,9 +920,10 @@ def main() -> None:
     """Orquesta (o verifica) la comparativa baseline completa del Sprint S3."""
     parser = argparse.ArgumentParser(
         description=(
-            "Orquesta los 12 runs baseline del Sprint S3 (Fase 5): 7 modelos "
-            "estadísticos + 5 runs de LightGBM ({A,B,C}xtweedie + {A,B}xL2), "
-            "evalúa el [GATE] S3 (B < A) y escribe results/baseline_results.csv."
+            "Orquesta los 6 runs baseline del Sprint S3 (Fase 5): 1 modelo "
+            "estadístico (SeasonalNaive) + 5 runs de LightGBM "
+            "({A,B,C}xtweedie + {A,B}xL2), evalúa el [GATE] S3 (B < A) y "
+            "escribe results/baseline_results.csv."
         )
     )
     parser.add_argument(

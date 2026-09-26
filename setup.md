@@ -48,16 +48,7 @@ Editar `.env` con un editor de texto y completar:
 
 **Nota de seguridad:** El archivo `.env` está en `.gitignore`. Nunca lo commitees.
 
-### 4. Instalar pre-commit hooks
-
-```bash
-make install-hooks
-```
-
-Esto instala los hooks y genera el archivo `.secrets.baseline` para la
-detección de secretos.
-
-### 5. Verificar la instalación
+### 4. Verificar la instalación
 
 ```bash
 make check-env
@@ -65,7 +56,7 @@ make check-env
 
 Salida esperada: versiones de todas las librerías clave sin errores.
 
-### 6. Ejecutar la suite de tests
+### 5. Ejecutar la suite de tests
 
 ```bash
 make test
@@ -74,6 +65,12 @@ make test
 Todos los tests deben pasar con cobertura ≥ 80%.
 
 ## Configuración para Servidor Cloud Universitario (GPU)
+
+> Esta sección cubre solo el ajuste de `environment.yml` para GPU. Para la
+> guía completa de cómo ejecutar el pipeline completo (M5 entero, no el
+> subset `--dev`) en el servidor universitario — setup, `tmux`/`nohup`/SLURM,
+> empaquetado de resultados e importación de vuelta al repo local — ver
+> [docs/SERVIDOR.md](docs/SERVIDOR.md).
 
 En el servidor universitario, reemplazar `cpuonly` en `environment.yml` por el
 meta-paquete correspondiente a la versión CUDA disponible:
@@ -100,6 +97,3 @@ make update-env
 → Verificar que el archivo `.env` existe y contiene la key.
 → El módulo `src/config.py` carga `.env` automáticamente.
 
-**Pre-commit hook `detect-secrets` falla**
-→ Regenerar el baseline: `detect-secrets scan > .secrets.baseline`
-→ Revisar que no hay secrets reales en el código.

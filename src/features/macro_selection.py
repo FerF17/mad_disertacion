@@ -72,8 +72,6 @@ from statsmodels.tsa.arima.model import ARIMA
 from statsmodels.tsa.stattools import adfuller, ccf, kpss
 
 from src.config import (
-    CENSUS_COLUMN_PREFIX,
-    CENSUS_MARTS_CATEGORIES,
     FEATURE_STORE_DEV_DIR,
     FEATURE_STORE_DIR,
     FRED_COLUMN_PREFIX,
@@ -277,7 +275,7 @@ def build_monthly_table(
 
     Returns:
         Tupla `(tabla_mensual, series_diarias_por_nivel)`: la tabla mensual
-        tiene columnas `month`, las 23 macro y los 16 niveles de venta; las
+        tiene columnas `month`, las 20 macro y los 16 niveles de venta; las
         series diarias se devuelven también para alimentar el análisis de
         robustez a resolución diaria sin recalcularlas.
     """
@@ -688,7 +686,7 @@ def run_macro_selection(train: pl.LazyFrame) -> tuple[dict, list[dict]]:
 
     macro_cols = macro_columns(train.collect_schema().names())
     if not macro_cols:
-        raise MacroSelectionError("No hay columnas macro (fred_*/census_*) en `train`.")
+        raise MacroSelectionError("No hay columnas macro (fred_*) en `train`.")
 
     monthly_table, sales_by_level = build_monthly_table(train, macro_cols)
     n_months = monthly_table.height
@@ -724,7 +722,7 @@ def run_macro_selection(train: pl.LazyFrame) -> tuple[dict, list[dict]]:
     unstable_prewhiten: set[str] = set()
 
     # MI vectorizada por (transform, nivel): un solo `mutual_info_regression`
-    # calcula la MI de las 23 macro simultáneamente contra ese nivel.
+    # calcula la MI de las 20 macro simultáneamente contra ese nivel.
     mi_by_transform_level: dict[tuple[str, str], np.ndarray] = {}
     valid_mask_by_transform: dict[str, np.ndarray] = {}
     transformed_macro_by_kind: dict[str, dict[str, np.ndarray]] = {}
@@ -1058,7 +1056,7 @@ def verify_selection_integrity(path: Path = MACRO_SELECTION_PATH) -> bool:
     `select_config_c` — pero tener MÁS es imposible bajo la regla actual y
     señala un artefacto corrupto o generado con código antiguo), que cada
     uno sea una covariable macro reconocida del catálogo de
-    `src/config.py` (FRED extendido + Census MARTS), y que ninguno tenga
+    `src/config.py` (FRED extendido), y que ninguno tenga
     `mi <= 0` en la lista `indicators` — un empate en cero es inelegible
     sin importar su frecuencia de bootstrap.
 
@@ -1103,14 +1101,7 @@ def verify_selection_integrity(path: Path = MACRO_SELECTION_PATH) -> bool:
             MACRO_TOP_K,
         )
 
-    # El infijo `marts_` es parte del nombre canónico: `etl_census.py` renombra
-    # a `marts_{código}` y `align.monthly_to_daily(prefix="census_")` antepone
-    # el prefijo. Sin él, esta verificación marcaría como "no reconocida"
-    # cualquier columna Census que llegara a entrar en la Config. C (hoy
-    # ninguna lo hace — ver H-08 —, por eso el defecto estaba latente).
-    known_columns = {f"{FRED_COLUMN_PREFIX}{k}" for k in FRED_EXTENDED_INDICATORS} | {
-        f"{CENSUS_COLUMN_PREFIX}marts_{k}" for k in CENSUS_MARTS_CATEGORIES
-    }
+    known_columns = {f"{FRED_COLUMN_PREFIX}{k}" for k in FRED_EXTENDED_INDICATORS}
     unknown = [c for c in config_c if c not in known_columns]
     if unknown:
         logger.error(

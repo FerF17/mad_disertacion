@@ -4,11 +4,11 @@ Escalado z-score de las covariables macro, ajustado exclusivamente sobre train.
 Este módulo cierra uno de los dos vectores de fuga de información del
 Sprint S2 (el otro es la selección de features de `src/features/macro_
 selection.py`): el §4.3 del plan maestro exige que el vector de indicadores
-FRED/Census se normalice "con z-score calculado exclusivamente sobre el
-conjunto de entrenamiento (sin data leakage)". Igual que `src/data/align.py`
-con R07, la garantía vive en un solo sitio (`fit_macro_scaler`), tiene su
-propia excepción (`MacroScalerLeakError`) y se VERIFICA sobre el dato
-recibido en vez de suponerse correcta a partir de cómo se construyó.
+FRED se normalice "con z-score calculado exclusivamente sobre el conjunto de
+entrenamiento (sin data leakage)". Igual que `src/data/align.py` con R07, la
+garantía vive en un solo sitio (`fit_macro_scaler`), tiene su propia
+excepción (`MacroScalerLeakError`) y se VERIFICA sobre el dato recibido en
+vez de suponerse correcta a partir de cómo se construyó.
 
 Ponderación por día, no por fila ni por mes
 --------------------------------------------
@@ -62,7 +62,6 @@ import sklearn
 import statsmodels
 
 from src.config import (
-    CENSUS_COLUMN_PREFIX,
     FEATURE_STORE_DEV_DIR,
     FEATURE_STORE_DIR,
     FRED_COLUMN_PREFIX,
@@ -88,7 +87,6 @@ _PROVENANCE_COLUMNS = frozenset(
     {
         "macro_source_month",
         f"{FRED_COLUMN_PREFIX}source_month",
-        f"{CENSUS_COLUMN_PREFIX}source_month",
     }
 )
 
@@ -126,7 +124,7 @@ class MacroScalerLeakError(MacroScalerError):
 
 
 def macro_columns(names: Sequence[str]) -> list[str]:
-    """Columnas macro (`fred_*` y `census_*`), excluyendo las de procedencia.
+    """Columnas macro (`fred_*`), excluyendo las de procedencia.
 
     Args:
         names: nombres de columna disponibles (p. ej. el esquema del feature
@@ -138,10 +136,7 @@ def macro_columns(names: Sequence[str]) -> list[str]:
     return [
         name
         for name in names
-        if (
-            name.startswith(FRED_COLUMN_PREFIX) or name.startswith(CENSUS_COLUMN_PREFIX)
-        )
-        and name not in _PROVENANCE_COLUMNS
+        if name.startswith(FRED_COLUMN_PREFIX) and name not in _PROVENANCE_COLUMNS
     ]
 
 
@@ -517,9 +512,7 @@ def main() -> None:
     lazy = load_feature_store(base_dir=base_dir)
     columns = macro_columns(lazy.collect_schema().names())
     if not columns:
-        logger.error(
-            "No se encontraron columnas macro (fred_*/census_*) en %s.", base_dir
-        )
+        logger.error("No se encontraron columnas macro (fred_*) en %s.", base_dir)
         sys.exit(1)
 
     logger.info("Extrayendo frame macro diario de %d columnas...", len(columns))

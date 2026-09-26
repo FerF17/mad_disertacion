@@ -108,9 +108,6 @@ class TestMacroAlignment:
         """
         assert cfg.FRED_ALIGN_LAG_MONTHS >= 1
 
-    def test_macro_prefixes_are_distinct(self):
-        assert cfg.FRED_COLUMN_PREFIX != cfg.CENSUS_COLUMN_PREFIX
-
     def test_partition_keys_are_declared(self):
         assert cfg.PARQUET_PARTITION_KEYS == ("year", "store_id")
 
@@ -184,13 +181,11 @@ class TestFeatureConstants:
 
     def test_macro_top_k_is_smaller_than_the_available_catalog(self):
         """MACRO_TOP_K selecciona un subconjunto: debe ser < al catálogo total."""
-        n_available = len(cfg.FRED_EXTENDED_INDICATORS) + len(
-            cfg.CENSUS_MARTS_CATEGORIES
-        )
+        n_available = len(cfg.FRED_EXTENDED_INDICATORS)
         assert cfg.MACRO_TOP_K < n_available, (
             f"MACRO_TOP_K={cfg.MACRO_TOP_K} debe ser menor que las "
-            f"{n_available} covariables macro disponibles (FRED extendido + "
-            "Census); de lo contrario la selección no selecciona nada"
+            f"{n_available} covariables macro disponibles (FRED extendido); "
+            "de lo contrario la selección no selecciona nada"
         )
 
     def test_macro_zscore_ddof_is_a_valid_degrees_of_freedom_choice(self):

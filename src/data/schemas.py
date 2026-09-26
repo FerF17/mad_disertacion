@@ -13,7 +13,6 @@ Capas del pipeline y su contrato asociado:
 
     processed(silver) M5_LONG_SCHEMA         data/processed/m5_long/
                       FRED_DAILY_SCHEMA      data/processed/fred_daily.parquet
-                      CENSUS_DAILY_SCHEMA    data/processed/census_retail_daily.parquet
                       feature_store_schema() data/processed/feature_store/
 
     processed (gold)  features_final_schema() data/processed/features_final/
@@ -208,34 +207,18 @@ FRED_DAILY_SCHEMA = pa_pd.DataFrameSchema(
     ),
 )
 
-CENSUS_DAILY_SCHEMA = pa_pd.DataFrameSchema(
-    {
-        "census_source_month": pa_pd.Column("datetime64[ns]", nullable=False),
-    },
-    index=pa_pd.Index("datetime64[ns]", unique=True, name="date"),
-    strict=False,  # las columnas census_* se descubren desde la respuesta MARTS
-    coerce=True,
-    name="census_daily",
-    description=(
-        "Ventas minoristas del US Census Bureau (MARTS) alineadas a diario con "
-        "el mismo rezago de 1 mes que las series FRED."
-    ),
-)
-
 
 def feature_store_schema(
     fred_columns: list[str] | None = None,
-    census_columns: list[str] | None = None,
 ) -> pa_pl.DataFrameSchema:
     """Construye el contrato del feature store base a partir del M5 long.
 
     El esquema es dinámico porque el conjunto de columnas macro depende del
-    catálogo FRED efectivamente descargado y de las series MARTS disponibles.
+    catálogo FRED efectivamente descargado.
 
     Args:
         fred_columns: nombres de las columnas macro FRED presentes en el store.
             Si es None se asume el catálogo extendido completo, prefijado.
-        census_columns: nombres de las columnas del Census Bureau presentes.
 
     Returns:
         Esquema polars del feature store base (capa silver, sin features
@@ -245,8 +228,6 @@ def feature_store_schema(
         fred_columns = [
             f"{FRED_COLUMN_PREFIX}{ind}" for ind in FRED_EXTENDED_INDICATORS
         ]
-    if census_columns is None:
-        census_columns = []
 
     columns: dict[str, Any] = {
         name: col
@@ -260,8 +241,6 @@ def feature_store_schema(
     columns["snap"] = pa_pl.Column(pl.Int8, pa_pl.Check.isin([0, 1]), nullable=False)
 
     for name in fred_columns:
-        columns[name] = pa_pl.Column(pl.Float32, nullable=True)
-    for name in census_columns:
         columns[name] = pa_pl.Column(pl.Float32, nullable=True)
 
     # Procedencia macro: permite reconstruir qué mes alimentó cada fila diaria.
@@ -281,7 +260,6 @@ def feature_store_schema(
 
 def features_final_schema(
     fred_columns: list[str] | None = None,
-    census_columns: list[str] | None = None,
     specs: Sequence[FeatureSpec] | None = None,
 ) -> pa_pl.DataFrameSchema:
     """Construye el contrato de la capa gold `features_final` (Sprint S2).
@@ -319,14 +297,11 @@ def features_final_schema(
     Args:
         fred_columns: columnas FRED presentes (ver `feature_store_schema`).
             Si es None se asume el catálogo extendido completo, prefijado.
-        census_columns: columnas del Census Bureau presentes. Si es None se
-            asume que no hay ninguna.
         specs: catálogo de `FeatureSpec` derivadas a partir del cual generar
             las columnas adicionales. Si es None se construye como
             `SALES_SPECS + CALENDAR_SPECS + FLAG_SPECS +
-            macro_derived_specs(fred_columns + census_columns)` — el
-            catálogo completo de S2 para el conjunto de columnas macro
-            efectivamente presentes.
+            macro_derived_specs(fred_columns)` — el catálogo completo de S2
+            para el conjunto de columnas macro efectivamente presentes.
 
     Returns:
         Esquema polars de la capa gold `features_final`.
@@ -335,16 +310,12 @@ def features_final_schema(
         fred_columns = [
             f"{FRED_COLUMN_PREFIX}{ind}" for ind in FRED_EXTENDED_INDICATORS
         ]
-    if census_columns is None:
-        census_columns = []
 
-    base_schema = feature_store_schema(
-        fred_columns=fred_columns, census_columns=census_columns
-    )
+    base_schema = feature_store_schema(fred_columns=fred_columns)
     columns: dict[str, Any] = {name: col for name, col in base_schema.columns.items()}
 
     if specs is None:
-        macro_columns = [*fred_columns, *census_columns]
+        macro_columns = list(fred_columns)
         specs = [
             *SALES_SPECS,
             *CALENDAR_SPECS,

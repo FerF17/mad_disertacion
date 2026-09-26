@@ -45,8 +45,8 @@ def built_catalog_env(features_env):
 
 class TestRawMacroColumns:
     def test_excludes_derived_suffixes(self):
-        names = ["fred_UNRATE", "fred_UNRATE_z", "fred_UNRATE_yoy", "census_marts_4451"]
-        assert catalog._raw_macro_columns(names) == ["fred_UNRATE", "census_marts_4451"]
+        names = ["fred_UNRATE", "fred_UNRATE_z", "fred_UNRATE_yoy", "fred_CPIAUCSL"]
+        assert catalog._raw_macro_columns(names) == ["fred_UNRATE", "fred_CPIAUCSL"]
 
     def test_ignores_unrelated_columns(self):
         names = ["item_id", "store_id", "sales", "fred_UNRATE"]
@@ -76,7 +76,7 @@ class TestMeasureNullPercentages:
 
 class TestRenderCatalog:
     def test_every_registry_column_appears_exactly_once(self):
-        macro_columns = ["fred_UNRATE", "census_marts_4451"]
+        macro_columns = ["fred_UNRATE", "fred_CPIAUCSL"]
         specs = [
             *SALES_SPECS,
             *CALENDAR_SPECS,

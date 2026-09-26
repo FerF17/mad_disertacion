@@ -331,17 +331,16 @@ FLAG_SPECS: list[FeatureSpec] = [
 
 # ─── Macro derivada (2×N columnas dinámicas, family="known") ─────────────────
 # El conjunto de columnas macro es dinámico (depende del catálogo FRED
-# efectivamente descargado y de las series MARTS disponibles) — igual que
-# `feature_store_schema()` ya trata `fred_columns`/`census_columns` como
-# parámetros en vez de una lista fija. `{col}_z`/`{col}_yoy` los calcula
-# `src/features/scaling.py` en otra fase; aquí solo se declara su existencia,
-# tipo y justificación.
+# efectivamente descargado) — igual que `feature_store_schema()` ya trata
+# `fred_columns` como parámetro en vez de una lista fija. `{col}_z`/`{col}_yoy`
+# los calcula `src/features/scaling.py` en otra fase; aquí solo se declara su
+# existencia, tipo y justificación.
 
 # Sufijos que `macro_derived_specs` añade al nombre de la columna macro cruda.
 # Se declaran aquí, junto al código que los genera, porque cualquier detección
-# de columnas macro por prefijo (`fred_*`, `census_*`) sobre el artefacto YA
-# construido tiene que excluirlos: si no, vuelve a derivar sobre las derivadas
-# y pide columnas inexistentes como `fred_PCE_z_z`.
+# de columnas macro por prefijo (`fred_*`) sobre el artefacto YA construido
+# tiene que excluirlos: si no, vuelve a derivar sobre las derivadas y pide
+# columnas inexistentes como `fred_PCE_z_z`.
 MACRO_DERIVED_SUFFIXES: tuple[str, ...] = ("_z", "_yoy")
 
 _MACRO_Z_RATIONALE = (
@@ -369,8 +368,8 @@ def macro_derived_specs(macro_columns: list[str]) -> list[FeatureSpec]:
 
     Args:
         macro_columns: nombres de las columnas macro presentes en el
-            feature store (`fred_*` + `census_*`), tal como se le pasarían
-            a `feature_store_schema`.
+            feature store (`fred_*`), tal como se le pasarían a
+            `feature_store_schema`.
 
     Returns:
         Lista de `2 * len(macro_columns)` `FeatureSpec`, en el orden
@@ -433,7 +432,7 @@ def full_catalog(macro_columns: list[str]) -> list[FeatureSpec]:
     """Concatena el catálogo completo de features derivadas de S2.
 
     Args:
-        macro_columns: columnas macro (`fred_*` + `census_*`) presentes en
+        macro_columns: columnas macro (`fred_*`) presentes en
             el feature store, para generar sus derivadas con
             `macro_derived_specs`.
 
