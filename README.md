@@ -21,9 +21,9 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 |--------|------------------|-----------------|--------------------------------------|
 | S0     | 03–16 Jun 2026   | ✅ Completado   | Fundaciones y configuración de entorno |
 | S1     | 17 Jun–07 Jul    | ✅ Completado   | Pipeline ETL (M5 + FRED)              |
-| S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado (func.) | Feature Engineering |
-| S3     | 29 Jul–18 Ago    | ⬜ Siguiente    | Modelos Baseline                     |
-| S4     | 19 Ago–08 Sep    | ⬜ Pendiente    | TFT (Config. A vs B)                 |
+| S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado | Feature Engineering |
+| S3     | 29 Jul–18 Ago    | ✅ Completado (run completo 2026-10-03; gate NO CUMPLE → null finding R04; cierre formal pendiente de bootstrap/D-24) | Modelos Baseline |
+| S4     | 19 Ago–08 Sep    | ⬜ Siguiente    | TFT (Config. A vs B)                 |
 | S5     | 09–29 Sep        | ⬜ Pendiente    | Reconciliación Jerárquica            |
 | S6     | 30 Sep–13 Oct    | ⬜ Pendiente    | API REST + Framework                 |
 | S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
@@ -40,31 +40,42 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 |-----------|-----------|
 | `data/processed/m5_long/` (+ `_dev`) | 59.181.090 filas — ventas SKU × día + calendario + precio. Subset dev `FOODS_3` confirmado en disco |
 | `data/processed/fred_daily.parquet` | 1.969 días × 20 indicadores macro, alineados sin look-ahead |
-| `data/processed/feature_store/` (+ `_dev`) | 59.181.090 filas × 42 columnas — capa base *silver* |
-| `data/processed/features_final/` (+ `_dev`) | **59.181.090 filas × 132 columnas**, ~2,0 GB, 60 Parquet — capa gold de S2: lags, rolling, calendario, banderas, macro z-score/YoY |
+| `data/processed/feature_store/` (+ `_dev`) | 59.181.090 filas × 39 columnas — capa base *silver* |
+| `data/processed/features_final/` (+ `_dev`) | **59.181.090 filas × 123 columnas**, ~2,0 GB, 60 Parquet — capa gold de S2: lags, rolling, calendario, banderas, macro z-score/YoY |
 | `results/macro_scaler.json` / `results/macro_feature_selection.json` | Escalador y selección macro (MI/CCF), ajustados solo sobre train |
+| `results/baseline_results.csv` / `baseline_metrics.json` / `shap_baseline_lgbm.csv` / `wrmsse_weights.parquet` | Resultados de S3 sobre el M5 completo (6 runs, WRMSSE en validación 2015, SHAP de LightGBM Config. B) y pesos/escalas del WRMSSE |
 | `docs/feature_catalog.md` | Catálogo de las 90 columnas derivadas, generado desde el registro |
 | `results/data_quality_report.html` | Auditoría del feature store: gates, splits, nulos, macro |
 
 **Métricas verificadas:** reconstrucción completa del pipeline en **40 s**
 (criterio: < 30 min) · **0 fugas de look-ahead** en 59,2 M filas (macro y
-endógena) · **336 tests** · **83,33% de cobertura** · `features_final/`
+endógena) · **547 tests** · **81,38% de cobertura** · `features_final/`
 verificado end-to-end (V1/V2/V3 + contrato + composición) sobre 59.181.090
-filas × 132 columnas.
+filas × 123 columnas.
 
 Los hallazgos y decisiones de diseño están en [docs/DECISIONS.md](docs/DECISIONS.md).
 La referencia técnica completa, en [docs/PROJECT_REFERENCE.md](docs/PROJECT_REFERENCE.md).
 
-> **Decisión pendiente antes de S3:** el test set efectivo tiene 143 días
-> (2016-01-01 → 2016-05-22) y no los 171 nominales, porque los archivos
-> públicos de Kaggle terminan en `d_1941`. Ver hallazgo **H-01** (no bloqueaba
-> S2, sí bloquea S3).
->
-> **Otras decisiones metodológicas de S2 pendientes de validación del
-> director antes de S3:** ventana canónica de entrenamiento `d ≥ 366`,
-> bandera `is_active`, y el hallazgo de que la Config. C
-> (top-K por MI) solo obtiene 2 covariables de las 10 nominales — ver
-> [docs/INFORME_AVANCE_DIRECTOR.md](docs/INFORME_AVANCE_DIRECTOR.md).
+### Resultado de S3 (M5 completo, validación 2015, 13 orígenes)
+
+Run ejecutado el 2026-10-03 en el servidor universitario (~22 min el pipeline
+completo). WRMSSE en validación:
+
+| Modelo | Config | Objetivo | WRMSSE |
+|--------|--------|----------|-------:|
+| LightGBM | A (sin macro) | tweedie | 0,653950 |
+| LightGBM | B (macro completa) | tweedie | 0,664427 |
+| LightGBM | C (top-K MI) | tweedie | 0,669796 |
+| SeasonalNaive | — | — | 1,018983 |
+
+**[GATE] de S3: NO CUMPLE** — WRMSSE(B) ≥ WRMSSE(A) (B +1,60% peor). Es un
+*null finding* publicable contemplado por el riesgo R04, y contradice el
+ensayo en dev (`FOODS_3`), que no generalizó (H-16). Con objetivo `regression`
+el signo se invierte (−1,05%), y no hay todavía test de significancia
+(bootstrap pareado pendiente, D-25). Detalle, delta por nivel y SHAP en
+[docs/INFORME_AVANCE_DIRECTOR.md](docs/INFORME_AVANCE_DIRECTOR.md) y en
+[docs/PROJECT_REFERENCE.md](docs/PROJECT_REFERENCE.md) §11. Decisiones
+pendientes del director: D-24 a D-26 en [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ---
 
@@ -122,7 +133,13 @@ make features-check
 | `make features-check` | Verifica `features_final/` (V1/V2/V3 + contrato) |
 | `make feature-catalog` | Genera `docs/feature_catalog.md` desde el registro |
 | `make features-all` | Encadena las cinco etapas de feature engineering |
-| `make test` | Suite pytest con cobertura (umbral: 80%, real: 83,33%) |
+| `make baselines` | Orquesta los 6 runs de S3 (`SeasonalNaive` + LightGBM) y evalúa el [GATE] |
+| `make baselines-dev` | Igual, solo `FOODS_3` (subset de desarrollo) |
+| `make baselines-check` | Verifica los resultados de los 6 runs |
+| `make shap-analysis` | Importancia SHAP de LightGBM Config. B (RQ3) |
+| `make baselines-all` | Encadena `wrmsse-weights`, `baselines` y `shap-analysis` |
+| `make server-run STAGE=...` | Ejecuta el pipeline por etapas (solo en el servidor; ver `docs/SERVIDOR.md`) |
+| `make test` | Suite pytest con cobertura (umbral: 80%, real: 81,38%) |
 | `make lint` | Ejecuta flake8 sobre `src/` y `tests/` (`make format` aplica black + isort) |
 
 Todos los comandos de ETL aceptan `--dev` para operar sobre el subset
@@ -171,21 +188,28 @@ hierarchical-demand-forecasting/
 ├── notebooks/                  # Análisis exploratorios y experimentos
 │   ├── 00_eda_initial.ipynb            # S0 — EDA inicial
 │   ├── 02_eda_macro_correlation.ipynb  # S2 — MI/CCF, prewhitening, MSTL agregado
-│   └── 03_feature_engineering.ipynb    # S2 — regla causal, warm-up, z-score train-only
-├── tests/                      # Suite pytest — 336 tests, 83,33% cobertura
+│   ├── 03_feature_engineering.ipynb    # S2 — regla causal, warm-up, z-score train-only
+│   └── 04_baseline_experiments.ipynb   # S3 — experimentos baseline
+├── tests/                      # Suite pytest — 547 tests, 81,38% cobertura
 ├── data/                       # Datasets (no versionados — ver .gitignore)
 │   ├── raw/                    #   M5 CSV, FRED CSV
 │   └── processed/              #   m5_long, fred_daily, feature_store,
 │                                #   features_final (+ variantes _dev de cada capa)
+├── scripts/server/             # Scripts del servidor (run_pipeline.sh, pack_results.sh, ...)
 ├── models/                     # Checkpoints de modelos entrenados
 ├── results/                    # Métricas, reportes y resultados
 │   ├── macro_scaler.json               # Escalador z-score macro (commiteado)
 │   ├── macro_feature_selection.json    # Selección MI/CCF + Config. C (commiteado)
-│   └── macro_selection_matrix.csv      # Matriz completa 23 × 16 × 3
+│   ├── macro_selection_matrix.csv      # Matriz completa 20 × 16 × 3
+│   ├── wrmsse_weights.parquet          # Escalas + pesos del WRMSSE (S3, commiteado)
+│   ├── baseline_results.csv            # S3: WRMSSE de los 6 runs, M5 completo
+│   ├── baseline_metrics.json           # S3: métricas y [GATE]
+│   └── shap_baseline_lgbm.csv          # S3: SHAP de LightGBM Config. B
 ├── figures/                    # Figuras para la disertación (300 DPI)
 ├── docs/
 │   ├── PROJECT_REFERENCE.md    # Referencia técnica completa
 │   ├── DECISIONS.md            # Decisiones de diseño y hallazgos
+│   ├── SERVIDOR.md             # Guía de ejecución en el servidor universitario
 │   ├── feature_catalog.md      # Catálogo de features, generado (S2)
 │   └── INFORME_AVANCE_DIRECTOR.md  # Informe de avance para el director
 ├── environment.yml             # Entorno conda reproducible (versiones fijas)

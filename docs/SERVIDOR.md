@@ -7,12 +7,14 @@ tiempos y memoria medidos.
 
 ## Prerrequisitos del servidor
 
-- **RAM ≥ 64 GB.** El baseline LightGBM Config B extrapola a ~50-52 GB de pico
-  sobre el M5 completo (medido en dev: 13,9 GB con 6,9 M filas → ~52 GB con
-  25,9 M filas).
+- **RAM ≥ 40 GB para S1-S3.** Pico medido sobre el M5 completo: 30,5 GB
+  (LightGBM B/regression, 25.858.908 filas de train). La extrapolación previa
+  de ~50-52 GB (y el requisito de ≥64 GB) quedó superada por la medición —
+  ver H-17 en `docs/DECISIONS.md`.
 - **16 cores** (o los que estén disponibles — el statsforecast usa `n_jobs`).
 - **GPU: solo necesaria para S4** (TFT Config A vs B, aún no implementado).
-  El pipeline de datos y los baselines S1-S3 corren en CPU.
+  **Confirmada (2026-10-04): NVIDIA H200, 141 GB HBM3e** (R03 mitigado). El
+  pipeline de datos y los baselines S1-S3 corren en CPU.
 - conda o mamba instalado.
 - Credenciales FRED y Kaggle (ya no se usa Census — esa fuente fue removida
   del alcance del proyecto).
@@ -23,8 +25,9 @@ tiempos y memoria medidos.
 
 ```bash
 ssh usuario@servidor.universidad.edu
+mkdir -p ~/disertacion && cd ~/disertacion
 git clone <URL-del-repositorio> mad_disertacion
-cd mad_disertacion
+cd mad_disertacion   # queda en ~/disertacion/mad_disertacion
 ```
 
 ### 2. Copiar el `.env`
@@ -32,7 +35,7 @@ cd mad_disertacion
 Desde la máquina LOCAL (no en el servidor, para no escribir credenciales por SSH):
 
 ```bash
-scp .env usuario@servidor.universidad.edu:~/mad_disertacion/.env
+scp .env usuario@servidor.universidad.edu:~/disertacion/mad_disertacion/.env
 ```
 
 Contenido mínimo necesario: `FRED_API_KEY`, `KAGGLE_USERNAME`, `KAGGLE_KEY`.
@@ -47,7 +50,8 @@ bash scripts/server/setup_env.sh
 Crea o actualiza el entorno conda `hierarchical-forecasting`, detecta GPU (si
 la hay, imprime el comando exacto para reinstalar `torch` con soporte CUDA —
 solo relevante para S4), verifica que `.env` tenga las credenciales
-necesarias y reporta RAM/CPU con advertencia si la RAM es menor a 64 GB.
+necesarias y reporta RAM/CPU con advertencia si la RAM es menor a 40 GB (ver
+Prerrequisitos).
 
 ### 4. (Opcional) copiar `features_final/` en vez de reconstruirlo
 
@@ -56,7 +60,7 @@ no cambió el código de features, es más rápido copiarlo que reconstruirlo:
 
 ```bash
 # desde local:
-scp -r data/processed/features_final usuario@servidor:~/mad_disertacion/data/processed/
+scp -r data/processed/features_final usuario@servidor:~/disertacion/mad_disertacion/data/processed/
 ```
 
 Reconstruirlo desde cero (paso 5, `make features-all`) también es rápido
@@ -127,8 +131,14 @@ bash scripts/server/pack_results.sh --no-mlruns  # omite mlruns/ (puede ser gran
 ```
 
 Genera `server_results_<host>_<timestamp>.tar.gz` con `results/`, `logs/`,
-`models/` (boosters de LightGBM) y opcionalmente `mlruns/`. Archivos
-faltantes se omiten con advertencia, no rompen el empaquetado.
+`models/` (boosters de LightGBM), `data/processed/forecasts/` (pronósticos por
+serie, ~80-90 MB por run de LightGBM; los necesita el bootstrap pareado, D-25)
+y opcionalmente `mlruns/`. Archivos faltantes se omiten con advertencia, no
+rompen el empaquetado.
+
+> **Nota (H-18, resuelto 2026-10-04):** los pronósticos por serie viajan en el
+> tarball. En dev se escriben en `data/processed/forecasts_dev/` y los boosters
+> con sufijo `_dev`, así que no se pisan con los del run full.
 
 ### 8. Traer el tarball a la máquina local
 
@@ -136,7 +146,15 @@ faltantes se omiten con advertencia, no rompen el empaquetado.
 desde la máquina LOCAL:
 
 ```bash
-scp usuario@servidor:~/mad_disertacion/server_results_<host>_<timestamp>.tar.gz .
+scp usuario@servidor:~/disertacion/mad_disertacion/server_results_<host>_<timestamp>.tar.gz .
+```
+
+Los pronósticos por serie (H-18) ya vienen dentro del tarball; no hace falta
+ningún `scp` adicional. Solo como recuperación del run del 3-oct (ya hecha), se
+trajeron a mano con la ruta real del servidor:
+
+```bash
+scp -r fescobarv@172.28.230.10:/home/fescobarv/disertacion/mad_disertacion/data/processed/forecasts ./data/processed/
 ```
 
 ### 9. Importar en el repo local
@@ -145,41 +163,51 @@ scp usuario@servidor:~/mad_disertacion/server_results_<host>_<timestamp>.tar.gz 
 make import-results TARBALL=server_results_<host>_<timestamp>.tar.gz
 ```
 
-Extrae el tarball (`results/`, `models/`, `logs/`, `mlruns/`), corre
+Extrae el tarball (`results/`, `models/`, `logs/`, `mlruns/` y
+`data/processed/forecasts/`), corre
 `python -m src.models.run_baselines --check-only` para verificar integridad,
 y muestra los próximos pasos de `git add`.
 
 ### 10. Commitear
 
-Solo estos tres artefactos de S3 son commiteables por defecto (excepciones ya
-declaradas en `.gitignore`):
+Solo estos artefactos de S3 son commiteables por defecto (excepciones ya
+declaradas en `.gitignore`); `results/bootstrap_lgbm_val.json` se genera en
+local con `make bootstrap-lgbm` (`--allow-mismatch B/tweedie`, ver H-19) y
+también se commitea:
 
 ```bash
-git add results/baseline_results.csv results/baseline_metrics.json results/shap_baseline_lgbm.csv
+git add results/baseline_results.csv results/baseline_metrics.json results/shap_baseline_lgbm.csv results/bootstrap_lgbm_val.json
 git commit -m "feat(S3): incorporar resultados baseline del servidor universitario"
 ```
 
 `logs/` y `server_results_*.tar.gz` están en `.gitignore` y nunca se commitean.
 
-## Duraciones esperadas (M5 completo)
+## Duraciones (M5 completo): estimado vs. medido
 
-| Etapa | Duración estimada |
-|---|---|
-| `data` (descarga M5 + FRED, primera vez) | ~1 min de cómputo + tiempo de descarga (varía con la red) |
-| `features` (feature engineering S2) | minutos |
-| SeasonalNaive (dentro de `baselines`) | ~0,65 h en 16 cores |
-| 5 runs LightGBM (dentro de `baselines`: A/B/C tweedie + A/B regression) | ~5-10 min por run |
-| `shap-analysis` (reentrena LightGBM B + SHAP) | ~10-20 min |
-| Etapa `baselines` completa (`baselines-all`) | ~1-1,5 h |
+Medido en el run del 2026-10-03 (host `4a57c1060526`, commit `e718a2f`,
+`run_pipeline.sh all`); ver H-17 en `docs/DECISIONS.md`.
+
+| Etapa | Estimado | Medido |
+|---|---|---|
+| `data` (M5 + FRED) | ~1 min de cómputo + descarga | 16 s (datos ya presentes) |
+| `features` (feature engineering S2) | minutos | 78 s |
+| SeasonalNaive (dentro de `baselines`) | ~0,65 h en 16 cores | 138,9 s (~5 s por origen) |
+| LightGBM, entrenamiento por run (A/B/C tweedie + A/B regression) | ~5-10 min | 98-183 s |
+| Etapa `baselines` completa (incluye SHAP) | ~1-1,5 h | 1.210 s (~20 min) |
+| **Total `all`** | ~1-2 h | **~22 min** |
+
+Picos de RAM medidos (LightGBM): A/tweedie 16,3 GB; B/tweedie 24,2 GB;
+C/tweedie 19,3 GB; A/regression 21,1 GB; B/regression 30,5 GB;
+reentrenamiento de B para SHAP 22,6 GB.
 
 (AutoARIMA y el resto de modelos estadísticos fueron removidos del alcance;
-sin ellos el tiempo estadístico baja de ~18,8 h a bien menos de 1 h.)
+sin ellos el tiempo estadístico baja de ~18,8 h a poco más de 2 min.)
 
 ## Troubleshooting
 
-**OOM en la Config B de LightGBM** — el pico extrapolado sobre el M5 completo
-es ~50-52 GB. Si el proceso muere por falta de memoria: correr en un nodo con
-más RAM, o reducir los orígenes de validación de 13 a 4 (trimestrales), lo
+**OOM en la Config B de LightGBM** — el pico medido sobre el M5 completo es
+30,5 GB (B/regression). Si el proceso muere por falta de memoria (nodo con
+menos de ~40 GB): correr en un nodo con más RAM, o reducir los orígenes de validación de 13 a 4 (trimestrales), lo
 que divide el costo por ~3,25 sin invalidar H₁ (el bootstrap pareado
 remuestrea series, no ventanas). Esa palanca existe en `src/models/splits.py`
 (`validation_windows`) — no se implementa aquí, solo se deja constancia.
@@ -198,5 +226,36 @@ directamente (opciones A/B del paso 5). `slurm_job.sbatch` es opcional.
 (verifican artefactos existentes antes de recomputar), así que el run se
 retoma sin rehacer lo ya completado.
 
-**RAM por debajo de 64 GB** — `setup_env.sh` lo detecta con `free -g` y lo
-advierte. Pedir un nodo distinto o aplicar la palanca de validación de arriba.
+**RAM por debajo de 40 GB** — el pico medido es 30,5 GB, así que por debajo
+de ~40 GB hay riesgo de OOM. `setup_env.sh` mide la RAM con `free -g` y
+advierte por debajo de 40 GB. Pedir un nodo distinto o aplicar
+la palanca de validación de arriba.
+
+**`execvpe(/bin/bash) failed` al correr `make server-run` en Windows** —
+`server-run` está pensado para ejecutarse **en el servidor**, no en la PC
+local. En Windows, `make` invoca `bash` y el sistema resuelve el `bash.exe` de
+WSL (`C:\Windows\System32\bash.exe`), que falla con ese error. En local, el
+equivalente es `make baselines-check` (o `etl-check` / `features-check`). Si
+hace falta bash en Windows, anteponer Git Bash al PATH en PowerShell:
+`$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH`. `make import-results`
+sí es un target para correr en local.
+
+## S4 (TFT) — pendiente
+
+La etapa `tft` aún **no existe** en `scripts/server/run_pipeline.sh` (solo
+`all|data|features|baselines|check`). Requisitos previstos (ver D-26 en
+`docs/DECISIONS.md`):
+
+- GPU CUDA, con `torch` reinstalado con soporte CUDA según el comando que
+  imprime `setup_env.sh` / `environment.yml`, y `nvidia-smi` funcional (la
+  GPU del servidor, una NVIDIA H200, quedó confirmada el 2026-10-04: R03
+  mitigado).
+- Verificación tras reinstalar torch (esperado: `True NVIDIA H200`):
+
+  ```bash
+  python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+  ```
+
+- Empaquetar también los checkpoints `models/*.ckpt` y los pronósticos por
+  serie (ya incluidos desde H-18) en `pack_results.sh`.
+- Memoria y tiempo de S4 se medirán aparte: las cifras de S1-S3 no aplican.

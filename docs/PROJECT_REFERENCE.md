@@ -1,21 +1,25 @@
 # Referencia Técnica del Proyecto
 
-**Última actualización:** 2026-09-26
-**Sprint actual:** S3 — Modelos Baseline (**parte de código completada; run sobre el M5 completo pendiente** — ahora mucho más barato, ver el ajuste de alcance abajo)
+**Última actualización:** 2026-10-04
+**Sprint actual:** S3 — Modelos Baseline (**run completo EJECUTADO en el servidor el 2026-10-03; [GATE] NO CUMPLE — null finding, R04**; bootstrap pareado (D-25) ejecutado: ninguna mejora macro significativa; cierre formal pendiente solo de la conformidad del director con D-24)
 **Próximo sprint:** S4 — TFT, Config. A vs B (prueba de H₁)
 
 > Nota de estado: S2 quedó cerrado en dos commits separados el 13-sep-2026:
 > `b9863fb` (`fix(S1)`, bug de Census + categorías MARTS) y `fc98e70`
-> (`feat(S2)`, capa gold `features_final/` completa). S3 cierra su parte de
-> código el 15-sep-2026 (sin commitear todavía a la fecha de esta
-> actualización): métrica WRMSSE/RMSSE desde cero, dataset de modelado
-> A/B/C con la corrección de H-09, SeasonalNaive + 5 runs de LightGBM
-> orquestados, [GATE] evaluado sobre el subset dev `FOODS_3`. El run sobre
-> el M5 completo (30.490 series) lo ejecuta el tesista en los servidores de
-> la universidad — ver §2, `docs/SERVIDOR.md` y el presupuesto de cómputo en
-> la sección de módulos de S3. `make test` en verde (531 tests, 81,58% de
-> cobertura) sobre el estado de trabajo actual, tras el ajuste de alcance
-> del 26-sep-2026 (todavía sin commitear a la fecha de esta actualización).
+> (`feat(S2)`, capa gold `features_final/` completa). S3 (código) quedó en
+> `1ea18d3` (`feat(S3)`: WRMSSE/RMSSE desde cero, dataset de modelado A/B/C
+> con la corrección de H-09, SeasonalNaive + 5 runs de LightGBM
+> orquestados); el ajuste de alcance del 26-sep-2026 en `e718a2f`
+> (`refactor(scope)`: D-22/D-23/H-14, `docs/SERVIDOR.md`, `scripts/server/`);
+> y los resultados del run completo en `d4121df` (`feat(S3)`: resultados
+> baseline del servidor universitario). El run sobre el M5 completo (30.490
+> series, 13 orígenes de validación 2015) se ejecutó el 2026-10-03 en el
+> servidor (`run_pipeline.sh all`, commit `e718a2f`) y se importó con `make
+> import-results`. **[GATE] de S3: NO CUMPLE** sobre el M5 completo
+> (WRMSSE(B,tweedie)=0,664427 ≥ WRMSSE(A,tweedie)=0,653950) — null finding
+> publicable contemplado por R04, no un error; contradice el ensayo dev (H-16).
+> Ver §11, `docs/SERVIDOR.md` y D-24/D-25 (pendientes de validación del
+> director). `make test` en verde (547 tests, 81,38% de cobertura; H-18 y H-19 resueltos el 2026-10-04).
 
 Documento de estado y handoff: qué existe, cómo funciona y qué falta. El
 *porqué* de cada decisión y los hallazgos que afectan al diseño experimental
@@ -25,8 +29,8 @@ están en [DECISIONS.md](DECISIONS.md).
 
 ## Ajuste de alcance (2026-09-26)
 
-Tres cambios de alcance, todavía sin commitear a la fecha de esta
-actualización, se aplicaron al proyecto el 26-sep-2026: (1) el **US Census
+Tres cambios de alcance, commiteados en `e718a2f`, se aplicaron al proyecto
+el 26-sep-2026: (1) el **US Census
 Bureau (MARTS)** se removió por completo del proyecto — `src/data/etl_census.py`,
 sus tests, el target `make etl-census`, las constantes `CENSUS_*` y los
 artefactos `data/raw/census/`/`census_retail_daily.parquet` fueron
@@ -52,7 +56,9 @@ o la implementación de `neuralforecast`) queda por decidir; ambas ya están en
 El efecto combinado es que el feature store y `features_final/` pierden las
 3 columnas `census_*` (39 y 123 columnas respectivamente, antes 42 y 132) y
 que el presupuesto de cómputo estadístico del run completo baja de ~18,8 h a
-~0,65 h (solo `SeasonalNaive`) + minutos de LightGBM — ver §11.
+~0,65 h estimadas (solo `SeasonalNaive`) + minutos de LightGBM. **Medido el
+2026-10-03:** el bloque baseline completo tardó ~20 min (1.210 s) en el
+servidor, `SeasonalNaive` incluido (138,9 s) — ver §11 y H-17.
 
 ---
 
@@ -86,7 +92,7 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | **S0** | Entorno reproducible, estructura del repo, descarga y verificación del M5, catálogo FRED, EDA inicial |
 | **S1** | Contratos de datos, ETL M5, capa macro alineada, Census Bureau (**retirado del alcance el 26-sep-2026, ver D-22**), Feature Store base, reporte de calidad |
 | **S2** | Census corregido (bug + categorías alineadas al M5) — luego retirado del alcance (D-22), capa gold `features_final/` (123 columnas tras el retiro de Census, antes 132), selección macro MI/CCF sin fuga, escalador z-score train-only, catálogo de features generado, notebooks 02/03, 336 tests / 83,33% cobertura |
-| **S3** (parte de código) | WRMSSE/RMSSE desde cero (`src/evaluation/`, 12 niveles, jerarquía verificada — 42.840 series), dataset de modelado A/B/C con la corrección H-09 (rezago macro de 2 meses) y `MODEL_TRAIN_START_EFFECTIVE`, catálogo de baselines reducido a `SeasonalNaive` + LightGBM (D-23) con 6 runs orquestados (`src/models/`), [GATE] de S3 evaluado sobre el subset dev `FOODS_3` (**CUMPLE**: B < A), 531 tests / 81,58% cobertura. **Pendiente**: ejecutar el run completo (30.490 series) en los servidores de la universidad — ahora mucho más barato (~1-1,5 h el bloque baseline completo, D-23/H-14) — ver el presupuesto de cómputo medido en la sección de módulos de S3 y `docs/SERVIDOR.md` |
+| **S3** | WRMSSE/RMSSE desde cero (`src/evaluation/`, 12 niveles, jerarquía verificada — 42.840 series), dataset de modelado A/B/C con la corrección H-09 (rezago macro de 2 meses) y `MODEL_TRAIN_START_EFFECTIVE`, catálogo de baselines reducido a `SeasonalNaive` + LightGBM (D-23) con 6 runs orquestados (`src/models/`), 547 tests / 81,38% cobertura. **Run completo ejecutado el 2026-10-03** en el servidor (M5 entero, 30.490 series, 13 orígenes; ~20 min el bloque baseline). [GATE]: **CUMPLE en dev** (`FOODS_3`, B < A) pero **NO CUMPLE en el M5 completo** (B +1,60% peor que A) — el resultado dev no generalizó (H-16); null finding publicable (R04). Bootstrap pareado (D-25, `results/bootstrap_lgbm_val.json`): A vs B tweedie Δ=+0,0118, IC 95% [−0,0028; +0,0254], p=0,95 — sin diferencia significativa. **Pendiente**: D-24 con el director (H-18/H-19 resueltos el 2026-10-04) — ver §11 y `docs/SERVIDOR.md` |
 
 ### Artefactos de datos disponibles
 
@@ -109,24 +115,28 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | `results/macro_selection_matrix.csv` | 20 × 16 × 3 | Matriz completa de MI/CCF por serie agregada y transformación |
 | `docs/feature_catalog.md` | 242 líneas, 90 columnas | Catálogo generado (no editar a mano) — afirma que `is_active` coincide con el denominador oficial del WRMSSE; **es incorrecto**, ver H-11, pendiente de regenerar/corregir. También pendiente de regenerar tras D-22 (aún referencia columnas `census_*`) |
 | `results/wrmsse_weights.parquet` | 2 scopes (`validation`/`test`) × 12 niveles | Escalas + pesos del WRMSSE, commiteado (S3) — ver H-11/H-12/D-20 |
-| `results/baseline_results_dev.csv` / `baseline_metrics_dev.json` | 6 filas (dev, `FOODS_3`) | Resultado del ensayo en dev (no commiteado, no comparable con la literatura del M5) — ver la sección de módulos de S3. Reentrenado el 26-sep-2026 sin Census (antes 12 filas / 7 modelos, D-23) |
-| `results/baseline_results.csv` / `baseline_metrics.json` / `shap_baseline_lgbm.csv` | — | **Pendientes**: se generan al correr `make baselines-all` sobre el M5 completo en los servidores de la universidad; `.gitignore` ya tiene la excepción lista para commitearlos. `shap_baseline_lgbm.csv` ahora se calcula sobre LightGBM Config. B forzado (H-14) — un artefacto previo calculado sobre Config. A no serviría para RQ3 |
+| `results/baseline_results_dev.csv` / `baseline_metrics_dev.json` | 6 filas (dev, `FOODS_3`) | Resultado del ensayo en dev (no commiteado, no comparable con la literatura del M5) — ver la sección de módulos de S3. Reentrenado el 26-sep-2026 sin Census (antes 12 filas / 7 modelos, D-23). **Superado por el run completo: el resultado dev no generalizó (H-16)** |
+| `results/baseline_results.csv` / `baseline_metrics.json` / `shap_baseline_lgbm.csv` | 6 filas (M5 completo) | **Generados** el 2026-10-03 en el servidor y commiteados en `d4121df` (`make import-results`). `shap_baseline_lgbm.csv` se calcula sobre LightGBM Config. B forzado (H-14) |
+| `data/processed/forecasts/` | `lgbm_{config}_{objective}_val.parquet` | Pronósticos de LightGBM por serie del run **full** (servidor, 2026-10-03; no versionado). Desde H-18 (resuelto 2026-10-04) `pack_results.sh` los empaqueta e `import_results.sh` los extrae aquí. `lgbm_B_tweedie_val.parquet` corresponde al reentrenamiento de `shap-analysis` (0,665709), no a la fila del CSV (0,664427) — ver H-19 |
+| `data/processed/forecasts_dev/` | `lgbm_*` (dev) y `model=/origin_d=` de SeasonalNaive | Pronósticos del run dev (`FOODS_3`, 26-sep). En dev el booster es `models/lgbm_{c}_{o}_dev.txt` (`artifact_paths`, H-18) |
 
 ### Métricas verificadas
 
 - Reconstrucción completa desde cero: **40,4 s** (criterio de aceptación: < 30 min)
 - Look-ahead bias: **0 fugas en 59.181.090 filas** (capa base) + verificación V1/V2/V3 sobre `features_final/` (endógena y macro) + `assert_macro_available_at_origin` sobre el dataset de modelado (H-09, S3)
-- Suite de tests: **531 tests**, **81,58% de cobertura** sin exclusiones (S3; ver §12) — bajó de 554/81,89% al retirar `test_etl_census.py` junto con Census (D-22)
+- Suite de tests: **547 tests**, **81,38% de cobertura** sin exclusiones (S3; ver §13; flake8 limpio) — antes 531/81,58%; había bajado de 554/81,89% al retirar `test_etl_census.py` junto con Census (D-22)
 - Conteo exacto del M5: 30.490 × 1.941 = 59.181.090 ✓ (verificado también en `features_final/`, 123 columnas tras D-22)
 - `features_final/` verificado end-to-end con `--check-only`: V1 (nulos exactos), V2 (recomputación numpy), V3 (cota causal + R07 tras re-particionado), contrato pandera y composición idéntica a la capa base — todo OK
 - Jerarquía del M5 verificada (S3): **42.840 series en 12 niveles** (1, 3, 10, 3, 7, 9, 21, 30, 70, 3.049, 9.147, 30.490) — ver `src/evaluation/hierarchy.py`
-- [GATE] de S3 sobre el subset dev `FOODS_3`, reentrenado el 26-sep-2026 sin Census: **CUMPLE** (WRMSSE(B)=0,267350 < WRMSSE(A)=0,284674, −6,1%); **no es el resultado definitivo** — ver la sección de módulos de S3. El valor de B previo, con Census, era 0,266499 — una diferencia de ~0,0009, prácticamente nula (D-22)
+- [GATE] de S3 sobre el subset dev `FOODS_3`, reentrenado el 26-sep-2026 sin Census: **CUMPLE** (WRMSSE(B)=0,267350 < WRMSSE(A)=0,284674, −6,1%); superado por el run completo. El valor de B previo, con Census, era 0,266499 — una diferencia de ~0,0009, prácticamente nula (D-22)
+- [GATE] de S3 sobre el **M5 completo** (servidor, 2026-10-03, 13 orígenes de validación 2015): **NO CUMPLE** (WRMSSE(B,tweedie)=0,664427 ≥ WRMSSE(A,tweedie)=0,653950; B +1,60% peor que A; C +2,42% peor que A). Null finding publicable contemplado por R04, no un error; bootstrap pareado (D-25): ninguna comparación macro mejora a A con significancia (A vs B tweedie p=0,95; A vs C tweedie, C significativamente peor; A vs B regression p=0,10) — ver §11, H-16 y H-19
 
 ### Pendientes que bloquean sprints futuros
 
 | Pendiente | Bloquea | Referencia |
 |-----------|---------|------------|
-| Ejecutar el run baseline completo (30.490 series, 6 runs) en los servidores de la universidad — ahora ~1-1,5 h en vez de decenas de horas | S4 (cierre formal del [GATE] de S3) | Presupuesto de cómputo medido en la sección de módulos de S3; `make baselines-all`; `docs/SERVIDOR.md`; D-23/H-14 |
+| Decisión D-24 con el director: el [GATE] NO CUMPLE de S3 no bloquea S4 (R04); no se redefine la Config. B a posteriori; cualquier cambio de diseño de covariables del TFT se declara antes de ver resultados de TFT y se justifica por H-16 | Cierre formal de S3 / diseño de S4 | D-24 (propuesta, pendiente), H-16, R04 |
+| Decidir la librería TFT y el protocolo de HPO (D-26), más la propuesta de media de 3 semillas, con el director | Arranque de S4 | D-26 (propuesta, pendiente), §16 |
 | Revisión cruzada de R07 con el director, ahora incluyendo explícitamente H-09 (disponibilidad macro a horizonte) | S4 | D-02, D-12, H-09, D-15 — ver `INFORME_AVANCE_DIRECTOR.md` §5 |
 | Validar con el director: ventana canónica `d ≥ 366`/`MODEL_TRAIN_START_EFFECTIVE`, bandera `is_active`, categorías Census, déficit de Config. C (2 de 10 columnas), sustitución statsmodels→statsforecast | S4 | D-13, D-14, D-16, D-18, H-05, H-08 — ver `INFORME_AVANCE_DIRECTOR.md` |
 | Regenerar/corregir `docs/feature_catalog.md` y el docstring de `FLAG_SPECS` (`registry.py`): afirman que `is_active` es el denominador oficial del WRMSSE, es incorrecto | S4 (no bloquea el run, sí la redacción del Cap. 3) | H-11 |
@@ -136,11 +146,19 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 (H-02 cerrado); rezago macro confirmado en 1 mes (D-03); subset dev confirmado en
 disco (H-06).
 
+**Resueltos el 2026-10-03/04** (ya no bloquean nada): bootstrap pareado de
+LightGBM (D-25, `make bootstrap-lgbm`, 2026-10-03); H-18 (pronósticos en el
+tarball y aislamiento dev/full) y H-19 (`shap-analysis` ya no reentrena;
+`LGBM_PARAMS` determinista), 2026-10-04; **GPU confirmada** en el servidor
+(NVIDIA H200, 141 GB; R03 mitigado) — queda reinstalar torch con CUDA y
+verificar `torch.cuda.is_available()` al arrancar S4.
+
 **Resueltos en S3** (ya no bloquean nada): cobertura efectiva del test set —
 143 días, `M5_TEST_END_EFFECTIVE`/`M5_TEST_N_DAYS` (H-01, cerrado); columnas
 Census fantasma en la Config. B (H-10, cerrado); desbordamiento Int16 en la
 escala del RMSSE (H-12, cerrado); `mlflow` 3.15.1 rechazando el backend de
-archivos (H-13, cerrado).
+archivos (H-13, cerrado); **run baseline completo** sobre el M5 (30.490 series,
+6 runs) ejecutado en el servidor el 2026-10-03 (~20 min; ver H-17 y §11).
 
 ---
 
@@ -585,8 +603,84 @@ python -m src.models.run_baselines --dev                # los 6 runs + [GATE], m
 python -m src.models.run_baselines --check-only
 ```
 
-### Resultado del ensayo en dev (subset `FOODS_3`, NO definitivo)
+### Resultado definitivo sobre el M5 completo (2026-10-03)
 
+Run en el servidor universitario (hostname `4a57c1060526`, commit `e718a2f`,
+`run_pipeline.sh all`), M5 entero (30.490 series, 25.858.908 filas de train),
+13 orígenes de validación 2015; importado con `make import-results` y
+commiteado en `d4121df` (`results/baseline_results.csv`,
+`baseline_metrics.json`, `shap_baseline_lgbm.csv`).
+
+| Modelo | Config | Objetivo | Features | WRMSSE (val) | Train (s) | Árboles |
+|--------|--------|----------|---:|---:|---:|---:|
+| LightGBM | A | tweedie | 36 | 0,653950 | 105,6 | 136 |
+| LightGBM | B | tweedie | 76 | 0,664427 | 155,2 | 133 |
+| LightGBM | C | tweedie | 40 | 0,669796 | 98,3 | 114 |
+| LightGBM | B | regression | 76 | 0,680849 | 182,6 | 312 |
+| LightGBM | A | regression | 36 | 0,688059 | 148,2 | 331 |
+| SeasonalNaive | — | — | 1 | 1,018983 | 138,9 | — |
+
+**[GATE] de S3 sobre el M5 completo: NO CUMPLE** —
+WRMSSE(B,tweedie)=0,664427 ≥ WRMSSE(A,tweedie)=0,653950; B es +1,60% peor que
+A y C es +2,42% peor que A. Es un **null finding publicable contemplado por
+el riesgo R04**, no un error. Contradice el ensayo en dev (`FOODS_3`), donde B
+(0,267350) y C (0,261044) mejoraban a A (0,284674): **el resultado dev no
+generalizó al M5 completo** (H-16). Con objetivo `regression` el signo se
+invierte: B (0,680849) mejora a A (0,688059) en −1,05%, de modo que el efecto
+macro no es robusto al objetivo y su magnitud (~1%) está en el orden del
+ruido.
+
+**Delta por nivel jerárquico** (tweedie, WRMSSE por nivel respecto de A):
+
+| Nivel | B vs A | C vs A |
+|---|---:|---:|
+| L1 | +8,2% | +7,6% |
+| L2 | +4,8% | +5,2% |
+| L3 | +2,8% | +3,8% |
+| L4 | +1,7% | +2,0% |
+| L5 | +2,9% | +4,3% |
+| L6 | +1,5% | +2,5% |
+| L7 | +2,1% | +3,6% |
+| L8 | +0,4% | +1,7% |
+| L9 | +0,9% | +2,3% |
+| L10 | −0,2% | +0,7% |
+| L11 | −0,1% | +0,4% |
+| L12 | −0,1% | +0,2% |
+
+La macro empeora sobre todo los niveles **agregados** (L1-L9), justo donde a
+priori debería ayudar más, y es neutra en los niveles de SKU (L10-L12).
+**Hipótesis a verificar (no concluida):** los `fred_*_z` de series con
+tendencia (CPI, M2SL, TOTALSL, PCE…) quedan fuera del rango de entrenamiento
+en 2015 y los árboles los usan como proxy del tiempo, sin poder extrapolar.
+
+**SHAP** (LightGBM Config. B tweedie, `results/shap_baseline_lgbm.csv`): las
+40 columnas macro suman solo el **3,21%** del |SHAP| medio total; la primera
+macro aparece en el puesto 21 (`fred_TOTALSL_yoy`, 0,0075), seguida de
+`fred_M2SL_yoy` (0,0068). Top-5 global: `sales_roll_mean_28_h28` (0,505),
+`item_id` (0,185), `dept_id` (0,137), `sales_roll_std_28_h28` (0,136),
+`sales_roll_mean_14_h28` (0,123). `fred_TOTALSL` coincide con una de las 2
+columnas de Config. C (H-08).
+
+**Interpretación:** el bootstrap pareado (D-25, 2026-10-03,
+`results/bootstrap_lgbm_val.json`) confirma que ninguna configuración macro
+mejora a A con significancia: A vs B tweedie Δ=+0,0118 (IC 95%
+[−0,0028; +0,0254], p=0,95); A vs C tweedie Δ=+0,0159 (IC [+0,0009; +0,0302],
+C significativamente peor); A vs B regression Δ=−0,0072 (IC
+[−0,0181; +0,0036], p=0,10). d_z triviales (|d_z|<0,1). El signo depende del
+objetivo y la variabilidad entre ejecuciones de la misma config es ~0,0013
+(H-19). Ver la tabla completa y la limitación de los niveles con pocas series
+en D-25. Dos limitaciones adicionales: el early stopping de LightGBM
+usa las mismas 13 ventanas de validación sobre las que se reporta el WRMSSE,
+de modo que las cifras de validación son optimistas (sesgo de selección),
+aunque afecta por igual a A/B/C (H-15; aceptable bajo D-21 porque la prueba
+definitiva de H₁ es sobre test 2016, y S4 debe separar holdout de early
+stopping). El resultado no se usa para redefinir la Config. B a posteriori
+(D-24).
+
+### Resultado del ensayo en dev (subset `FOODS_3`) — SUPERADO por el run completo
+
+**Superado por el run sobre el M5 completo (arriba): el patrón B < A / C < A de
+dev no generalizó (H-16).** Se conserva como evidencia del ensayo.
 Reentrenado el 26-sep-2026 tras el retiro de Census y la reducción del
 catálogo de modelos (`results/baseline_results_dev.csv`, validación, 13
 orígenes):
@@ -615,26 +709,45 @@ configuraciones, como se espera de un baseline sin covariables ni
 aprendizaje. Formulado con cautela: es dev, un solo subset `FOODS_3`, sin
 test de significancia todavía — **estas cifras no son comparables con la
 literatura del M5**; los valores definitivos saldrán del run sobre el M5
-completo en los servidores de la universidad.
+completo en los servidores de la universidad (ya disponibles, ver arriba).
 
-### Presupuesto de cómputo medido (para el run en los servidores de la universidad)
+### Presupuesto de cómputo medido (run en el servidor universitario, 2026-10-03)
 
-Benchmark real sobre 1.000 series, `n_jobs=16`, 1.065 observaciones por serie:
+**Duraciones reales** (`logs/run_manifest.txt`): etapa `data` 16 s (datos ya
+presentes), `features` 78 s, `baselines` 1.210 s (~20 min). **Pipeline total
+~22 min.** `SeasonalNaive`: **138,9 s** sobre el M5 completo × 13 orígenes
+(~5 s por origen); la estimación previa (benchmark de ~6 ms/serie × 1.000
+series, `n_jobs=16`) era ~0,65 h — **sobreestimada** (H-17). Los runs
+LightGBM entrenaron entre 98 y 183 s cada uno (tabla de arriba).
 
-| Modelo | ms/serie | M5 completo × 13 ventanas |
-|--------|---:|---:|
-| SeasonalNaive | ~6 | ~0,65 h |
+**Picos de RAM medidos** (LightGBM, M5 completo, 25.858.908 filas de train):
+
+| Run | Pico de RAM |
+|-----|---:|
+| A / tweedie | 16,3 GB |
+| B / tweedie | 24,2 GB |
+| C / tweedie | 19,3 GB |
+| A / regression | 21,1 GB |
+| B / regression | 30,5 GB |
+| Reentrenamiento B para SHAP | 22,6 GB |
+
+El máximo es **30,5 GB**, muy por debajo de la extrapolación previa de
+~50-52 GB (desde 14,3 GB en dev), que queda **superada** (H-17).
+**Requisito corregido: ≥40 GB de RAM recomendados para S3 (con margen)**; la
+cifra de "≥64 GB" queda obsoleta para S3 (puede seguir siendo relevante para
+el TFT de S4, aún sin medir).
 
 Tras la reducción de alcance del 26-sep-2026 (D-23), `SeasonalNaive` es el
 **único** modelo estadístico — `Naive`, `AutoETS`, `AutoARIMA`,
 `CrostonClassic`, `TSB` y `ADIDA` fueron removidos (ese trío
 `Naive`+`AutoETS`+`AutoARIMA` consumía 12,61 h de las ~18,8 h del
-presupuesto anterior de 7 modelos). Presupuesto estadístico:
-**≈0,65 h**, en vez de ≈18,8 h. LightGBM sigue siendo barato en comparación
-(~5-10 min por run sobre el M5 completo, 5 runs).
+presupuesto anterior de 7 modelos). Presupuesto estadístico real:
+**138,9 s** (la estimación era ≈0,65 h; la de 7 modelos, ≈18,8 h). LightGBM:
+98-183 s por run.
 
-**Bloque `make baselines-all` completo:** ~1-1,5 h — `SeasonalNaive` (≈0,65 h)
-+ los 5 runs de LightGBM + 1 reentrenamiento de Config. B para SHAP. El
+**Bloque `make baselines-all` completo:** ~20 min medidos (1.210 s la etapa
+`baselines`) — `SeasonalNaive` + los 5 runs de LightGBM + 1 reentrenamiento de
+Config. B para SHAP (la estimación previa era ~1-1,5 h). El
 Makefile tenía un bug corregido el 26-sep-2026 (H-14): `baselines-all`
 encadenaba también `baselines-stats`/`baselines-lgbm` además de `baselines`,
 entrenando `SeasonalNaive` y LightGBM Config. A **dos veces**, y
@@ -644,17 +757,19 @@ en disco el comando salía sin calcular nada. Corregido: `baselines-all`
 ahora encadena solo `wrmsse-weights baselines shap-analysis`, y
 `shap-analysis` corre `baseline_lgbm --config B --shap --force`. Cualquier
 `shap_baseline_lgbm.csv` generado antes de este fix corresponde a Config. A
-y no debe usarse para RQ3 — ver H-14.
+y no debe usarse para RQ3 — ver H-14. **Desde H-19 (2026-10-04)
+`shap-analysis` ya no reentrena:** corre `baseline_lgbm --config B
+--shap-only`, que carga el booster existente y calcula SHAP sin sobrescribir
+booster ni pronósticos; además `LGBM_PARAMS` añade `deterministic=True` y
+`force_row_wise=True`, por lo que un nuevo run no reproducirá bit a bit el
+CSV del 3-oct (que sigue siendo el resultado oficial de S3).
 
-**Requisito de memoria:** medición del 26-sep-2026 (post-retiro de Census,
-Config. B con 76 columnas): pico de **14,3 GB** en dev (6,9 M filas),
-extrapolado a **~50 GB** sobre los 25,9 M filas del M5 completo. **Nota de
-reconciliación:** `docs/SERVIDOR.md` cita 13,9 GB / ~52 GB — esa es la
-medición anterior al retiro de Census (Config. B con 82 columnas) y no fue
-re-medida tras el cambio de alcance; ambas cifras son del mismo orden de
-magnitud (diferencia de ~3%) y no cambian la recomendación de fondo. En
-cualquier caso, el servidor de la universidad necesita **≥64 GB de RAM**,
-por encima de los 31 GB de la máquina local, o habrá que trocear la carga.
+**Extrapolación previa (SUPERADA, H-17):** la medición del 26-sep-2026
+(Config. B con 76 columnas) dio un pico de 14,3 GB en dev (6,9 M filas),
+extrapolado a ~50 GB (`docs/SERVIDOR.md` citaba 13,9 GB / ~52 GB, medición
+previa al retiro de Census) y de ahí el requisito de ≥64 GB. La medición real
+sobre el M5 completo (máximo 30,5 GB) la reemplaza; el requisito vigente para
+S3 es ≥40 GB. `docs/SERVIDOR.md` ya cita las cifras medidas.
 
 Palanca de recorte disponible si hiciera falta: reducir los orígenes de
 validación de 13 a 4 (trimestrales) divide todo el coste por 3,25 sin
@@ -682,7 +797,7 @@ Del EDA inicial (S0) y del reporte de calidad (S1):
 
 ## 13. Suite de tests
 
-**531 tests · 81,58% de cobertura** (sin módulos excluidos del cómputo — ver D-08).
+**547 tests · 81,38% de cobertura** (sin módulos excluidos del cómputo — ver D-08).
 La cobertura baja ligeramente respecto de S2 (83,33%) porque S3 añade
 código nuevo (`src/evaluation/`, `src/models/`) más rápido de lo que los
 tests alcanzan a cubrir cada rama de manejo de errores; sigue sin exclusiones.
@@ -766,7 +881,11 @@ anteriores)
 `baselines-lgbm` (LightGBM, config A/tweedie por defecto) · `baselines`
 (orquesta los **6 runs** + [GATE] — antes 12) · `baselines-dev` (igual,
 sobre `FOODS_3`) · `baselines-check` (verifica los 6 runs) ·
-`shap-analysis` (importancia SHAP de LightGBM Config. B forzado, RQ3) ·
+`shap-analysis` (importancia SHAP de LightGBM Config. B sobre el booster
+existente, `--shap-only`, sin reentrenar — H-19, RQ3) · `bootstrap-lgbm`
+(bootstrap pareado D-25 sobre `data/processed/forecasts`, escribe
+`results/bootstrap_lgbm_val.json`; el run actual requiere
+`python -m src.evaluation.bootstrap --allow-mismatch B/tweedie` por H-19) ·
 `baselines-all` (encadena **solo** `wrmsse-weights`, `baselines` y
 `shap-analysis`). `etl-check` ahora también corre
 `run_baselines.py --check-only` como último paso.
@@ -779,14 +898,15 @@ que `baselines` corre las 6 combinaciones de `RUN_MATRIX`). Además,
 macro, sin valor para RQ3— y sin `--force`, por lo que si el booster ya
 existía en disco el comando salía sin calcular nada, en silencio. Corregido:
 `baselines-all` ahora encadena solo `wrmsse-weights baselines
-shap-analysis`, y `shap-analysis` ejecuta
-`baseline_lgbm --config B --shap --force`. Ver H-14 en `DECISIONS.md`.
+shap-analysis`, y `shap-analysis` ejecutaba
+`baseline_lgbm --config B --shap --force` (desde H-19, `--shap-only`). Ver
+H-14 y H-19 en `DECISIONS.md`.
 
 ### Servidor universitario
 
 `server-setup` (prepara conda/GPU/`.env`/RAM en el servidor) · `server-run
 STAGE=all|data|features|baselines|check` (ejecuta el pipeline) ·
-`server-pack` (empaqueta `results/`/`logs/`/`models/`/`mlruns/` en un
+`server-pack` (empaqueta `results/`/`logs/`/`models/`/`mlruns/`/`data/processed/forecasts/` en un
 `.tar.gz`) · `import-results TARBALL=ruta` (importa el `.tar.gz` en el repo
 local y verifica integridad). Ver `docs/SERVIDOR.md` para la guía operativa
 completa (nueva, 26-sep-2026).
@@ -800,7 +920,7 @@ completa (nueva, 26-sep-2026).
 ```bash
 conda activate hierarchical-forecasting
 git log --oneline -5
-make test          # 531 tests, 81,58% cobertura
+make test          # 547 tests, 81,38% cobertura
 make etl-check     # verifica las capas de S1 + features_final (S2) + baselines (S3)
 ```
 
@@ -871,9 +991,8 @@ make import-results TARBALL=server_results_<host>_<timestamp>.tar.gz
 (sin Config. C, que en S3 se mantiene solo como evidencia de RQ3 para
 LightGBM). `DeepAR` y `N-HiTS` salen del alcance — no se compararán
 arquitecturas de deep learning entre sí en esta disertación; debe
-declararse como alcance acotado, no como omisión no discutida. Falta
-decidir la librería de TFT: `pytorch-forecasting` o la implementación de
-TFT de `neuralforecast`, ambas ya en `environment.yml`.
+declararse como alcance acotado, no como omisión no discutida. La librería
+de TFT se propone en D-26 (`neuralforecast`, pendiente de validación).
 
 Sobre la comparativa baseline de S3 (`results/baseline_results.csv`,
 `results/wrmsse_weights.parquet`), S4 entrena TFT_A y TFT_B para responder
@@ -887,25 +1006,74 @@ qué modelo la evalúa: WRMSSE(TFT_B) < WRMSSE(TFT_A).
 - Corrección de disponibilidad macro a horizonte (H-09/D-15): cualquier
   ensamblado de dataset para el TFT que use covariables macro debe pasar por
   `dataset.apply_macro_model_lag` (o su equivalente), nunca leer
-  `features_final/` directamente para las columnas `fred_*`/`census_*`.
+  `features_final/` directamente para las columnas `fred_*` (Census ya no
+  existe, D-22).
 - `MODEL_TRAIN_START_EFFECTIVE` (D-16), no `MODEL_TRAIN_START`, como origen
   de entrenamiento — el máximo de los dos warm-ups (sales y macro `_yoy`).
 - `is_active` filtra solo entrenamiento, nunca validación/test (D-17).
 - `WrmsseEvaluator.from_artifact(scope=...)` para no re-derivar escalas ni
   pesos — S4 es quien empieza a usar `scope="test"` (D-20), con el test set
   todavía sellado hasta la evaluación final conjunta (D-21).
-- Hiperparámetros fijos e idénticos entre configuraciones mientras no llegue
-  Optuna (D-19 es la misma lógica que aplicará a los modelos DL).
+- Hiperparámetros idénticos entre configuraciones (D-19 es la misma lógica
+  que aplica a los modelos DL; ver D-26 para el HPO).
+- **H-15:** separar el holdout de reporte del conjunto de early stopping. En
+  S3 el early stopping de LightGBM usó las mismas 13 ventanas de validación
+  2015 sobre las que se reporta el WRMSSE (cifras optimistas, igual para
+  A/B/C); S4 no debe repetirlo.
 
-**Antes de empezar (pendientes que bloquean el cierre formal de S3, no
-necesariamente el arranque de S4):** ejecutar el run baseline completo
-(30.490 series, 6 runs) en los servidores de la universidad — ver
-`docs/SERVIDOR.md` y el presupuesto de cómputo medido en §11 — y cerrar la
-revisión cruzada de R07
-con el director, que ahora incluye explícitamente H-09 (D-02, D-12, D-15).
-Ver `docs/INFORME_AVANCE_DIRECTOR.md` §5 para las decisiones que requieren
-su validación antes de que el diseño experimental quede congelado, y §7
-para el re-baseline pendiente del cronograma S3–S8.
+### Plan concreto de S4 (propuesta, pendiente de validación del director)
+
+**Estado de partida (2026-10-04):** H-18 y H-19 resueltos; bootstrap pareado
+de LightGBM ejecutado (D-25); GPU del servidor confirmada (NVIDIA H200,
+141 GB HBM3e; R03 mitigado). Siguen vigentes la revisión cruzada de R07
+(D-02, D-12, D-15), H-11 y el re-baseline del cronograma S3–S8 — ver
+`docs/INFORME_AVANCE_DIRECTOR.md` §5–§7.
+
+**Fase 0 — Decisiones (con el director).** Conformidad con D-24 (el gate NO
+CUMPLE no bloquea S4) y con D-26 (`neuralforecast`; HPO solo en Config. A y
+congelado para B; ≥3 semillas; ajuste final en train+val y evaluación única
+en test 2016). Propuesta adicional: el pronóstico principal de cada
+configuración es la **media de las 3 semillas** (reduce la varianza de
+semilla, que H-19 midió en ~0,0013 en LightGBM), reportando además la
+dispersión por semilla.
+
+**Fase 1 — Dataset TFT (`src/models/tft_data.py`).** Formato Nixtla
+(`unique_id`, `ds`, `y`), reutilizando `dataset.load_modeling_frame`,
+`apply_macro_model_lag` y `MODEL_TRAIN_START_EFFECTIVE`. El TFT aprende de la
+historia cruda de `y` (ventana de entrada), no de los `sales_lag_*` /
+`sales_roll_*`. Config. A = `futr_exog` de calendario + precio + SNAP/eventos
+y `stat_exog` de jerarquía; Config. B = A + las 40 columnas macro
+(`_z`/`_yoy`) como `futr_exog` (disponibles en todo el horizonte gracias al
+rezago de 2 meses, D-15).
+
+**Fase 2 — Entrenamiento y predicción (`src/models/tft.py`).** Mismas 13
+ventanas de validación 2015 y el **mismo esquema de pronóstico** que
+LightGBM, para reutilizar sin cambios `WrmsseEvaluator` y
+`src/evaluation/bootstrap.py`. Early stopping con holdout separado de las
+ventanas de reporte (H-15).
+
+**Fase 3 — Benchmark de coste.** Depuración en `FOODS_3` en CPU local (pocas
+épocas); luego medir tiempo/época y memoria en la H200 antes de comprometer
+runs largos (las cifras de S1–S3 no aplican, H-17).
+
+**Fase 4 — HPO con Optuna (`src/models/tune_tft.py`).** En la H200 sobre
+`FOODS_3`, solo Config. A; los valores se congelan para B (D-26).
+
+**Fase 5 — Runs finales en el servidor.** TFT A y B × 3 semillas sobre el M5
+completo; **[GATE CRÍTICO]** en validación; luego evaluación conjunta única
+en test 2016 (D-21): TFT_A, TFT_B, LightGBM A/B (reentrenados hasta
+2015-12-31) y SeasonalNaive, con `scope="test"`. H₁ = bootstrap pareado
+TFT_A vs TFT_B en test (`src/evaluation/bootstrap.py`, ya implementado).
+
+**Infraestructura.** Nueva etapa `tft` en `scripts/server/run_pipeline.sh` y
+targets make `tft-dev`, `tft-tune`, `tft`, `tft-check`; `src/models/run_dl.py`
+como orquestador (`results/dl_results.csv`). En el servidor: reinstalar torch
+con CUDA según `environment.yml` (`setup_env.sh` imprime el comando si
+detecta GPU) y verificar `torch.cuda.is_available()` (esperado:
+`True NVIDIA H200`). `pack_results.sh` ya empaqueta
+`data/processed/forecasts/` (H-18); falta añadir `models/*.ckpt`. Cualquier
+cambio de covariables (p. ej. solo `_yoy`) se declara antes de ver
+resultados de TFT y se justifica por H-16 (D-24).
 
 ---
 
@@ -925,7 +1093,7 @@ para el re-baseline pendiente del cronograma S3–S8.
 | **Idempotente** | Reejecutar no reconstruye si el artefacto existe y es íntegro |
 | **SNAP** | Programa de asistencia alimentaria de EE.UU.; correlaciona con picos en FOODS |
 | **MinT** | Minimum Trace, reconciliación jerárquica óptima (Wickramasuriya et al., 2019) |
-| **Gate bloqueante** | Condición que debe cumplirse para avanzar de sprint. El [GATE] de S3 (`WRMSSE_val(B,tweedie) < WRMSSE_val(A,tweedie)`) CUMPLE sobre dev; un resultado negativo también sería válido y publicable (riesgo R04), nunca un error |
+| **Gate bloqueante** | Condición que debe cumplirse para avanzar de sprint. El [GATE] de S3 (`WRMSSE_val(B,tweedie) < WRMSSE_val(A,tweedie)`) CUMPLE sobre dev pero **NO CUMPLE sobre el M5 completo** (0,664427 vs. 0,653950); un resultado negativo es válido y publicable (riesgo R04), nunca un error — ver H-16 y D-24 |
 | **Familia H1 / H28** | Etiqueta de un `FeatureSpec` de `sales`: H1 (offset=1, un paso) o H28 (offset=28, seguro para pronóstico directo a h=28) — ver D-12 |
 | **Familia `known`** | Etiqueta de un `FeatureSpec` macro derivado (`_z`/`_yoy`): exime de `assert_horizon_safe` porque es causal respecto de `t` (D-02), pero **no** garantiza disponibilidad en el origen `T` de un pronóstico directo a h=28 — esa garantía adicional la añade `apply_macro_model_lag` (H-09), fuera del registro de S2 |
 | **`is_active`** | Bandera de régimen: filas posteriores a que el ítem tuviera `sell_price` publicado en esa tienda. Solo para excluir filas de entrenamiento, nunca en validación/test — ver D-13/D-17. **No** coincide con el denominador oficial del WRMSSE (activa antes de la primera venta en el 64% de las series) — ver H-11 |
@@ -953,22 +1121,22 @@ para el re-baseline pendiente del cronograma S3–S8.
 | `4bf663a` | S1 | Reporte de calidad de datos |
 | `63fef92` | S1 | Cierre de sprint y documentación de estado |
 | `b9863fb` | S2 (Fase 0) | `fix(S1)`: bug de `etl_census.py` (`time` en `get`) + categorías MARTS alineadas al M5 (H-05, cierra H-02) |
-| `fc98e70` | S2 | `feat(S2)`: capa gold `features_final/` completa — `src/features/` (temporal, registry, calendar, flags, scaling, macro_selection, build_features, catalog), 336 tests, Makefile, notebooks 02/03, docs (**HEAD actual**) |
+| `fc98e70` | S2 | `feat(S2)`: capa gold `features_final/` completa — `src/features/` (temporal, registry, calendar, flags, scaling, macro_selection, build_features, catalog), 336 tests, Makefile, notebooks 02/03, docs |
+| `1ea18d3` | S3 | `feat(S3)`: WRMSSE (`src/evaluation/`) y modelos baseline (`src/models/`), `wrmsse_weights.parquet` |
+| `e718a2f` | S3 (scope) | `refactor(scope)`: ajuste de alcance — D-22 (retiro de Census), D-23 (S3 a `SeasonalNaive` + LightGBM, S4 a TFT A vs B), H-14, `docs/SERVIDOR.md`, `scripts/server/` |
+| `d4121df` | S3 | `feat(S3)`: resultados baseline del servidor universitario (`baseline_results.csv`, `baseline_metrics.json`, `shap_baseline_lgbm.csv`) (**HEAD a la fecha de esta actualización**) |
 
 **Cierre de S2 (2026-09-13):** el fix de Census (H-05) y el resto de S2 quedaron
 en dos commits separados, tal como preveía el plan de sprint
 (`fix(S1)` para la Fase 0 de corrección + `feat(S2)` para el resto):
 `b9863fb` y `fc98e70`.
 
-**S3 (15-sep-2026), pendiente de commit a la fecha de esta actualización:**
+**S3 (15-sep-2026), commit `1ea18d3`:**
 `src/evaluation/` (hierarchy, metrics, tracking), `src/models/` (splits,
 dataset, baseline_stats, baseline_lgbm, run_baselines),
-`results/wrmsse_weights.parquet`, 554 tests. Sin hash de commit todavía
-porque el run sobre el M5 completo (servidores de la universidad) se
-ejecuta antes de cerrar el sprint con un commit — ver §2 y §11.
+`results/wrmsse_weights.parquet`, 554 tests (531 tras el retiro de Census).
 
-**Ajuste de alcance (26-sep-2026), también pendiente de commit a la fecha de
-esta actualización:** retiro completo de Census Bureau/MARTS (D-22),
+**Ajuste de alcance (26-sep-2026), commit `e718a2f`:** retiro completo de Census Bureau/MARTS (D-22),
 reducción del catálogo de baselines de S3 a `SeasonalNaive` + LightGBM y de
 S4 a TFT Config. A vs. B únicamente (D-23), y un bug fix del Makefile en
 `baselines-all`/`shap-analysis` (H-14). Efectos: `feature_store/` 42→39
@@ -978,3 +1146,17 @@ runs, tests 554→531 (81,89%→81,58% cobertura). Se añadió además
 completo en un servidor de la universidad. Ver la sección "Ajuste de
 alcance (2026-09-26)" al inicio de este documento y D-22/D-23/H-14 en
 `DECISIONS.md`.
+
+**Resultados del servidor (2026-10-03), commit `d4121df`:** run completo de
+S3 sobre el M5 (`results/baseline_results.csv`, `baseline_metrics.json`,
+`shap_baseline_lgbm.csv`); [GATE] NO CUMPLE (null finding, R04). Nuevos
+hallazgos H-15 a H-18 y decisiones propuestas D-24 a D-26 en `DECISIONS.md`
+(pendientes de validación del director). Ver §11.
+
+**Pendiente de commit (cambios del 3 y 4-oct-2026, sobre `d4121df`):**
+bootstrap pareado (`src/evaluation/bootstrap.py`, `tests/test_bootstrap.py`,
+`results/bootstrap_lgbm_val.json`, target `bootstrap-lgbm`; D-25), resolución
+de H-18 (`artifact_paths`, empaquetado de `forecasts/`, reorganización
+dev/full) y de H-19 (`--shap-only`, `LGBM_PARAMS` determinista), y la
+actualización de `README.md`, `docs/` y `scripts/`. Aún no hay commit que los
+recoja.
