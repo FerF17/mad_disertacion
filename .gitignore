@@ -54,6 +54,8 @@ models/*
 mlruns/
 mlartifacts/
 
+# ─── Pronosticos por serie traidos del servidor (no versionados) ──────────────
+
 # ─── Resultados y figuras intermedias ────────────────────────────────────────
 results/*
 !results/.gitkeep
@@ -70,6 +72,8 @@ results/*
 !results/wrmsse_weights.parquet
 !results/baseline_metrics.json
 !results/shap_baseline_lgbm.csv
+# Resultado del bootstrap pareado (D-25): se commitea, es evidencia del [GATE].
+!results/bootstrap_lgbm_val.json
 figures/*
 !figures/.gitkeep
 

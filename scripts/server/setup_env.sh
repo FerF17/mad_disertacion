@@ -115,14 +115,14 @@ fi
 
 echo ""
 if [[ -n "${RAM_GB:-}" ]]; then
-    if [[ "$RAM_GB" -lt 64 ]]; then
-        echo "  ⚠ ADVERTENCIA: RAM detectada (~${RAM_GB} GB) < 64 GB recomendados."
-        echo "    El baseline LightGBM Config B necesita ~50-52 GB de pico extrapolado"
-        echo "    sobre el M5 completo (ver docs/PROJECT_REFERENCE.md §11). Si el run"
+    if [[ "$RAM_GB" -lt 40 ]]; then
+        echo "  ⚠ ADVERTENCIA: RAM detectada (~${RAM_GB} GB) < 40 GB recomendados."
+        echo "    El pico medido de LightGBM sobre el M5 completo es 30,5 GB (B/regression,"
+        echo "    H-17; ver docs/PROJECT_REFERENCE.md §11). Si el run"
         echo "    falla por OOM, usar un nodo con más RAM o reducir los orígenes de"
         echo "    validación (ver docs/SERVIDOR.md, sección de troubleshooting)."
     else
-        echo "  ✓ RAM detectada (~${RAM_GB} GB) ≥ 64 GB recomendados."
+        echo "  ✓ RAM detectada (~${RAM_GB} GB) ≥ 40 GB recomendados."
     fi
 fi
 

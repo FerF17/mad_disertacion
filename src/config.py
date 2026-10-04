@@ -346,6 +346,12 @@ LGBM_PARAMS: dict = {
     "verbosity": -1,  # silencia el log (el [GATE] se audita vía MLflow)
     "seed": RANDOM_SEED,  # reproducibilidad del bagging/feature_fraction
     "num_threads": N_JOBS,  # ver rationale de N_JOBS más arriba
+    # H-19: sin estas dos, LightGBM multihilo no reproduce el mismo modelo
+    # entre ejecuciones con la misma semilla (medido: 0,664427 vs. 0,665709
+    # en B/tweedie). `deterministic` exige fijar el modo de construcción del
+    # histograma; `force_row_wise` es el recomendado con muchas filas.
+    "deterministic": True,
+    "force_row_wise": True,
 }
 # Cota superior de árboles; el early stopping decide el número real usado.
 LGBM_NUM_BOOST_ROUND: int = 2_000

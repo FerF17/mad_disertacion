@@ -24,7 +24,7 @@ fi
 
 echo "  → Extrayendo $TARBALL en $REPO_ROOT ..."
 tar -xzf "$TARBALL" -C "$REPO_ROOT"
-echo "  ✓ Extracción completa (results/, models/, logs/, mlruns/ actualizados)."
+echo "  ✓ Extracción completa (results/, models/, logs/, mlruns/, data/processed/forecasts/ actualizados)."
 
 # ─── Verificación rápida de los resultados baseline ───────────────────────────
 echo ""

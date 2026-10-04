@@ -52,6 +52,7 @@ help:
 	@echo "  make baselines-check Verifica los resultados baseline (6 runs, [GATE])"
 	@echo "  make shap-analysis  Calcula la importancia SHAP del baseline LightGBM"
 	@echo "  make baselines-all  Pipeline de modelos baseline completo (S3)"
+	@echo "  make bootstrap-lgbm Bootstrap pareado A vs B/C (D-25; FORECASTS=data/processed/forecasts)"
 	@echo ""
 	@echo "  Servidor universitario"
 	@echo "  ─────────────────────────────────────────────────────────"
@@ -215,7 +216,13 @@ features-all: macro-selection macro-scaler features feature-catalog
 
 # ─── Modelos Baseline (Sprint S3) ──────────────────────────────────────────────
 .PHONY: wrmsse-weights baselines-stats baselines-lgbm baselines baselines-dev \
-        baselines-check shap-analysis baselines-all
+        baselines-check shap-analysis baselines-all bootstrap-lgbm
+
+FORECASTS ?= data/processed/forecasts
+
+bootstrap-lgbm:
+	@echo "  → Bootstrap pareado del WRMSSE (LightGBM A vs B/C, D-25)..."
+	@python -m src.evaluation.bootstrap --forecasts-dir $(FORECASTS)
 
 wrmsse-weights:
 	@echo "  → Calculando escalas y pesos del WRMSSE (validation + test)..."
@@ -242,12 +249,13 @@ baselines-check:
 	@python -m src.models.run_baselines --check-only
 
 # SHAP sobre la Config. B (la única con el vector macro completo): la Config. A
-# no tiene covariables macro y no dice nada sobre RQ3. `--force` es necesario
-# porque `baselines` ya dejó `lgbm_B_tweedie.txt` en disco y, sin él,
-# `baseline_lgbm` sale sin calcular SHAP (reentrena B de forma determinista).
+# no tiene covariables macro y no dice nada sobre RQ3. `--shap-only` calcula el
+# SHAP sobre el booster que dejó `baselines`, sin reentrenarlo ni sobrescribir
+# sus pronósticos (H-19: antes `--shap --force` reentrenaba B/tweedie y
+# reemplazaba el run evaluado por otro no idéntico).
 shap-analysis:
 	@echo "  → Calculando la importancia SHAP del baseline LightGBM, config B (RQ3)..."
-	@python -m src.models.baseline_lgbm --config B --shap --force
+	@python -m src.models.baseline_lgbm --config B --shap-only
 
 # `baselines` ya entrena y evalúa los 6 runs (SeasonalNaive + LightGBM); no se
 # encadenan `baselines-stats`/`baselines-lgbm` para no entrenarlos dos veces.

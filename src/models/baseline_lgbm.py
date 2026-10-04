@@ -991,6 +991,30 @@ def print_summary(result: dict) -> None:
 # ─── Orquestación de un experimento completo ───────────────────────────────────
 
 
+def artifact_paths(config: str, objective: str, dev: bool = False) -> tuple[Path, Path]:
+    """Rutas del booster y del parquet de pronósticos de un `(config, objective)`.
+
+    Dev y full NO comparten nombre (H-18): antes ambos escribían
+    `models/lgbm_{config}_{objective}.txt` y
+    `forecasts/lgbm_{config}_{objective}_val.parquet`, de modo que un run
+    `--dev` local sobrescribía en silencio los artefactos del M5 completo
+    importados del servidor. En dev el booster lleva sufijo `_dev` y los
+    pronósticos van a `forecasts_dev/`, el mismo directorio que ya usa
+    `baseline_stats.py` (`_DEV_FORECASTS_DIR`). Se resuelven en tiempo de
+    llamada desde `MODELS_DIR`/`FORECASTS_DIR` para que los tests puedan
+    redirigirlos con `monkeypatch`.
+
+    Returns:
+        `(model_path, forecasts_path)`.
+    """
+    suffix = "_dev" if dev else ""
+    forecasts_dir = FORECASTS_DIR.parent / "forecasts_dev" if dev else FORECASTS_DIR
+    return (
+        MODELS_DIR / f"lgbm_{config}_{objective}{suffix}.txt",
+        forecasts_dir / f"lgbm_{config}_{objective}_val.parquet",
+    )
+
+
 def run_experiment(
     config: str, objective: str, dev: bool = False, shap: bool = False
 ) -> dict:
@@ -1035,10 +1059,9 @@ def run_experiment(
     evaluator = WrmsseEvaluator.from_artifact(scope="validation")
     metrics = evaluate(forecasts, evaluator)
 
-    model_path = MODELS_DIR / f"lgbm_{config}_{objective}.txt"
+    model_path, forecasts_path = artifact_paths(config, objective, dev=dev)
     save_booster(booster, model_path)
 
-    forecasts_path = FORECASTS_DIR / f"lgbm_{config}_{objective}_val.parquet"
     forecasts_path.parent.mkdir(parents=True, exist_ok=True)
     forecasts.write_parquet(forecasts_path)
 
@@ -1124,9 +1147,28 @@ def main() -> None:
     parser.add_argument(
         "--shap", action="store_true", help="calcula también la importancia SHAP (RQ3)"
     )
+    parser.add_argument(
+        "--shap-only",
+        action="store_true",
+        help="calcula SHAP sobre el booster YA entrenado, sin reentrenar ni "
+        "tocar sus pronósticos (H-19)",
+    )
     args = parser.parse_args()
 
-    model_path = MODELS_DIR / f"lgbm_{args.config}_{args.objective}.txt"
+    model_path, _ = artifact_paths(args.config, args.objective, dev=args.dev)
+
+    if args.shap_only:
+        # H-19: `--shap --force` reentrenaba el modelo para calcular SHAP y
+        # sobrescribía el booster y los pronósticos del run principal con un
+        # reentrenamiento no idéntico (LightGBM multihilo no era determinista).
+        # SHAP describe el modelo evaluado: debe calcularse sobre ESE booster.
+        try:
+            booster = load_booster(model_path)
+            shap_importance(booster, args.config, dev=args.dev)
+        except (BaselineLgbmError, dataset.DatasetError) as exc:
+            logger.error(str(exc))
+            sys.exit(1)
+        sys.exit(0)
 
     if args.check_only:
         try:

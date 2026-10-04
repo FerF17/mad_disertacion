@@ -395,14 +395,20 @@ def rmsse(
         return np.sqrt(mse / scale_arr)
 
 
-def wrmsse_by_level(
+def series_contributions_by_level(
     true_levels: dict[int, pl.DataFrame],
     pred_levels: dict[int, pl.DataFrame],
     scales: dict[int, pl.DataFrame],
     weights: dict[int, pl.DataFrame],
     value_col: str = "sales",
-) -> dict[int, float]:
-    """WRMSSE parcial de cada uno de los 12 niveles (sin promediarlos).
+) -> dict[int, pl.DataFrame]:
+    """Contribución de cada serie al WRMSSE: `weight` y `rmsse` por nivel.
+
+    Es el cuerpo de lo que antes vivía dentro de `wrmsse_by_level`, extraído
+    para que el bootstrap pareado (`src/evaluation/bootstrap.py`, D-25) pueda
+    remuestrear series sin reimplementar la métrica: el WRMSSE parcial de un
+    nivel es exactamente `sum(weight * rmsse)` sobre este frame, así que
+    `wrmsse_by_level` se reduce a esa suma y ambos caminos no pueden divergir.
 
     Alinea `true_levels`/`pred_levels` por `(series_id, date)`, reordena por
     serie y arma las matrices `(n_series, horizonte)` que consume `rmsse`
@@ -425,13 +431,16 @@ def wrmsse_by_level(
             tras el join).
 
     Returns:
-        `{nivel (1..12): wrmsse_parcial_del_nivel}`.
+        `{nivel (1..12): DataFrame[series_id, weight, rmsse]}` con `weight`
+        ya saneado (NaN -> 0) y `rmsse` ya con `nan_to_num`, en el orden en
+        que aparecen las series tras ordenar por `(series_id, date)`. Un
+        nivel sin series devuelve un frame vacío.
 
     Raises:
         MetricError: si el número de filas de un nivel no es múltiplo del
             número de series (horizonte no uniforme entre series).
     """
-    result: dict[int, float] = {}
+    result: dict[int, pl.DataFrame] = {}
     for level, true_frame in true_levels.items():
         pred_frame = pred_levels[level]
         merged = true_frame.join(
@@ -441,7 +450,13 @@ def wrmsse_by_level(
         n_series = merged.select(pl.col("series_id").n_unique()).item()
         n_rows = merged.height
         if n_series == 0:
-            result[level] = 0.0
+            result[level] = pl.DataFrame(
+                schema={
+                    "series_id": pl.String,
+                    "weight": pl.Float64,
+                    "rmsse": pl.Float64,
+                }
+            )
             continue
         if n_rows % n_series != 0:
             raise MetricError(
@@ -481,9 +496,43 @@ def wrmsse_by_level(
 
         series_rmsse = rmsse(y_true_mat, y_pred_mat, scale_safe)
         series_rmsse = np.nan_to_num(series_rmsse, nan=0.0, posinf=0.0, neginf=0.0)
-        result[level] = float(np.sum(weight_safe * series_rmsse))
+        result[level] = pl.DataFrame(
+            {
+                "series_id": ordered_ids["series_id"],
+                "weight": weight_safe,
+                "rmsse": series_rmsse,
+            }
+        )
 
     return result
+
+
+def wrmsse_by_level(
+    true_levels: dict[int, pl.DataFrame],
+    pred_levels: dict[int, pl.DataFrame],
+    scales: dict[int, pl.DataFrame],
+    weights: dict[int, pl.DataFrame],
+    value_col: str = "sales",
+) -> dict[int, float]:
+    """WRMSSE parcial de cada uno de los 12 niveles (sin promediarlos).
+
+    Es la suma `sum(weight * rmsse)` de `series_contributions_by_level`, que
+    concentra el alineado, las validaciones y el saneamiento de escalas
+    inválidas (ver su docstring).
+
+    Returns:
+        `{nivel (1..12): wrmsse_parcial_del_nivel}`.
+
+    Raises:
+        MetricError: ver `series_contributions_by_level`.
+    """
+    contributions = series_contributions_by_level(
+        true_levels, pred_levels, scales, weights, value_col=value_col
+    )
+    return {
+        level: float(np.sum(frame["weight"].to_numpy() * frame["rmsse"].to_numpy()))
+        for level, frame in contributions.items()
+    }
 
 
 def wrmsse(
@@ -618,6 +667,21 @@ class WrmsseEvaluator:
         }
         return cls(scales, weights)
 
+    def _levels_for(
+        self, forecast_bottom: pl.DataFrame, value_col: str, forecast_col: str
+    ) -> tuple[dict[int, pl.DataFrame], dict[int, pl.DataFrame]]:
+        """Agrega observado y pronóstico a los 12 niveles (lógica compartida)."""
+        true_levels = aggregate_to_levels(forecast_bottom, value_col=value_col)
+        pred_levels = aggregate_to_levels(forecast_bottom, value_col=forecast_col)
+        # `aggregate_to_levels` no sabe distinguir "observado" de
+        # "pronosticado": se llama dos veces, una por columna, y
+        # `wrmsse_by_level` las une por (series_id, date) con sufijo.
+        pred_levels = {
+            level: frame.rename({forecast_col: value_col})
+            for level, frame in pred_levels.items()
+        }
+        return true_levels, pred_levels
+
     def evaluate(
         self,
         forecast_bottom: pl.DataFrame,
@@ -637,15 +701,9 @@ class WrmsseEvaluator:
         Returns:
             `{"wrmsse": float, "wrmsse_by_level": {nivel: float}}`.
         """
-        true_levels = aggregate_to_levels(forecast_bottom, value_col=value_col)
-        pred_levels = aggregate_to_levels(forecast_bottom, value_col=forecast_col)
-        # `aggregate_to_levels` no sabe distinguir "observado" de
-        # "pronosticado": se llama dos veces, una por columna, y
-        # `wrmsse_by_level` las une por (series_id, date) con sufijo.
-        pred_levels = {
-            level: frame.rename({forecast_col: value_col})
-            for level, frame in pred_levels.items()
-        }
+        true_levels, pred_levels = self._levels_for(
+            forecast_bottom, value_col, forecast_col
+        )
         by_level = wrmsse_by_level(
             true_levels, pred_levels, self.scales, self.weights, value_col=value_col
         )
@@ -653,6 +711,25 @@ class WrmsseEvaluator:
             "wrmsse": float(np.mean(list(by_level.values()))),
             "wrmsse_by_level": by_level,
         }
+
+    def evaluate_series(
+        self,
+        forecast_bottom: pl.DataFrame,
+        value_col: str = "sales",
+        forecast_col: str = "forecast",
+    ) -> dict[int, pl.DataFrame]:
+        """Como `evaluate`, pero devuelve la contribución por serie y nivel.
+
+        Returns:
+            `{nivel: DataFrame[series_id, weight, rmsse]}` (ver
+            `series_contributions_by_level`). Insumo del bootstrap pareado.
+        """
+        true_levels, pred_levels = self._levels_for(
+            forecast_bottom, value_col, forecast_col
+        )
+        return series_contributions_by_level(
+            true_levels, pred_levels, self.scales, self.weights, value_col=value_col
+        )
 
 
 # ─── Persistencia ──────────────────────────────────────────────────────────────

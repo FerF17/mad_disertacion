@@ -70,7 +70,10 @@ for f in "${FILES[@]}" "${MACRO_FILES[@]}"; do
 done
 
 # ─── Directorios completos ────────────────────────────────────────────────────
-for d in "logs" "models"; do
+# `data/processed/forecasts` (H-18): pronósticos por serie del run full, que el
+# bootstrap pareado (D-25) necesita. Los de `--dev` viven en `forecasts_dev/`
+# y no se empaquetan. ~80-90 MB por run LightGBM.
+for d in "logs" "models" "data/processed/forecasts"; do
     if [[ -d "$d" ]]; then
         mkdir -p "$STAGE_DIR/$d"
         cp -r "$d"/. "$STAGE_DIR/$d"/ 2>/dev/null || true

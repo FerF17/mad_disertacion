@@ -920,3 +920,62 @@ class TestTracking:
             name="artifact_run", tracking_uri=self._uri(tmp_path), experiment="test_exp"
         ):
             tracking.log_artifact_file(artifact)  # no debe lanzar
+
+
+# ─── 14. Aislamiento dev/full y SHAP sin reentrenar (H-18, H-19) ───────────────
+
+
+class TestArtifactIsolation:
+    def test_dev_and_full_never_share_paths(self, monkeypatch, tmp_path: Path):
+        monkeypatch.setattr(blgbm, "MODELS_DIR", tmp_path / "models")
+        monkeypatch.setattr(blgbm, "FORECASTS_DIR", tmp_path / "forecasts")
+        full = blgbm.artifact_paths("B", "tweedie", dev=False)
+        dev = blgbm.artifact_paths("B", "tweedie", dev=True)
+        assert full[0] != dev[0] and full[1] != dev[1]
+        assert full[1].parent == tmp_path / "forecasts"
+        assert dev[1].parent == tmp_path / "forecasts_dev"
+        assert dev[0].name == "lgbm_B_tweedie_dev.txt"
+
+    def test_shap_only_uses_the_existing_booster_without_retraining(
+        self, small_params, monkeypatch, tmp_path: Path
+    ):
+        booster = _fit_toy_booster()
+        model_path = tmp_path / "models" / "lgbm_B_tweedie.txt"
+        blgbm.save_booster(booster, model_path)
+        before = model_path.read_bytes()
+        monkeypatch.setattr(blgbm, "MODELS_DIR", tmp_path / "models")
+
+        calls: list[str] = []
+        monkeypatch.setattr(
+            blgbm, "run_experiment", lambda *a, **kw: calls.append("train")
+        )
+        monkeypatch.setattr(
+            blgbm, "shap_importance", lambda b, config, dev=False: calls.append("shap")
+        )
+        monkeypatch.setattr(
+            "sys.argv", ["baseline_lgbm.py", "--config", "B", "--shap-only"]
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            blgbm.main()
+        assert exc_info.value.code == 0
+        assert calls == ["shap"]
+        assert model_path.read_bytes() == before
+
+    def test_shap_only_fails_when_the_booster_is_missing(
+        self, monkeypatch, tmp_path: Path
+    ):
+        monkeypatch.setattr(blgbm, "MODELS_DIR", tmp_path / "models")
+        monkeypatch.setattr(
+            "sys.argv", ["baseline_lgbm.py", "--config", "B", "--shap-only"]
+        )
+        with pytest.raises(SystemExit) as exc_info:
+            blgbm.main()
+        assert exc_info.value.code == 1
+
+
+def test_lgbm_params_are_deterministic():
+    """H-19: sin `deterministic` LightGBM multihilo no reproduce el modelo."""
+    from src.config import LGBM_PARAMS
+
+    assert LGBM_PARAMS["deterministic"] is True
+    assert LGBM_PARAMS["force_row_wise"] is True

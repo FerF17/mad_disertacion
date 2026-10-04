@@ -1,0 +1,239 @@
+"""
+Tests del bootstrap pareado (`src/evaluation/bootstrap.py`, decisión D-25).
+
+Todo sobre el M5 miniatura de `tests/test_metrics.py` (32 series hoja, 12
+niveles), nunca sobre los pronósticos reales. Cada test descarta una forma
+concreta de equivocarse:
+
+(a) el refactor de `metrics.py` no cambia la métrica;
+(b) A == B no produce evidencia (delta 0, p = 1);
+(c) una mejora uniforme se detecta;
+(d) la semilla fija el resultado;
+(e) series distintas entre A y B abortan en vez de intersectarse;
+(f) delta_obs es exactamente WRMSSE_B - WRMSSE_A;
+(g) pronósticos de otro run se detectan contra `baseline_results.csv`.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import polars as pl
+import pytest
+
+from src.evaluation.bootstrap import (
+    BootstrapError,
+    cohen_dz,
+    compare,
+    paired_bootstrap,
+    paired_differences,
+)
+from src.evaluation.hierarchy import aggregate_to_levels
+from src.evaluation.metrics import (
+    WrmsseEvaluator,
+    compute_scales,
+    compute_weights,
+    series_contributions_by_level,
+    wrmsse_by_level,
+)
+from tests.test_metrics import _mini_hierarchy_bottom, _mini_hierarchy_forecast
+
+
+@pytest.fixture(scope="module")
+def setup():
+    bottom, train_end = _mini_hierarchy_bottom()
+    iso = train_end.isoformat()
+    evaluator = WrmsseEvaluator(
+        compute_scales(bottom, train_end=iso), compute_weights(bottom, train_end=iso)
+    )
+    base = _mini_hierarchy_forecast(bottom, train_end)
+    return evaluator, base
+
+
+def _with_forecast(base: pl.DataFrame, offset: float) -> pl.DataFrame:
+    """Pronóstico = ventas + offset constante (error uniforme y conocido)."""
+    return base.with_columns(
+        (pl.col("sales").cast(pl.Float64) + offset).alias("forecast")
+    )
+
+
+def _partial(frame: pl.DataFrame) -> float:
+    return float(np.sum(frame["weight"].to_numpy() * frame["rmsse"].to_numpy()))
+
+
+class TestRefactor:
+    def test_sum_of_contributions_equals_wrmsse_by_level(self, setup):
+        evaluator, base = setup
+        frame = _with_forecast(base, 1.5)
+        true_levels = aggregate_to_levels(frame, value_col="sales")
+        pred = {
+            lv: f.rename({"forecast": "sales"})
+            for lv, f in aggregate_to_levels(frame, value_col="forecast").items()
+        }
+        contrib = series_contributions_by_level(
+            true_levels, pred, evaluator.scales, evaluator.weights
+        )
+        by_level = wrmsse_by_level(
+            true_levels, pred, evaluator.scales, evaluator.weights
+        )
+        for level, f in contrib.items():
+            assert set(f.columns) == {"series_id", "weight", "rmsse"}
+            assert _partial(f) == pytest.approx(by_level[level], abs=1e-12)
+
+    def test_evaluate_series_matches_evaluate(self, setup):
+        evaluator, base = setup
+        frame = _with_forecast(base, 1.0)
+        by_level = evaluator.evaluate(frame)["wrmsse_by_level"]
+        for level, f in evaluator.evaluate_series(frame).items():
+            assert _partial(f) == pytest.approx(by_level[level], abs=1e-12)
+
+
+class TestPairedBootstrap:
+    def test_identical_models_give_zero_delta_and_p_one(self, setup):
+        evaluator, base = setup
+        c = evaluator.evaluate_series(_with_forecast(base, 1.0))
+        res = paired_bootstrap(paired_differences(c, c), n_boot=200, seed=1)
+        assert res["delta_obs"] == 0.0
+        assert res["p_value_one_sided"] == pytest.approx(1.0)
+        assert res["ci_low"] == 0.0 and res["ci_high"] == 0.0
+
+    def test_uniformly_better_model_is_detected(self, setup):
+        evaluator, base = setup
+        a = evaluator.evaluate_series(_with_forecast(base, 2.0))
+        b = evaluator.evaluate_series(_with_forecast(base, 1.0))
+        diffs = paired_differences(a, b)
+        assert all((d <= 0).all() for d in diffs.values())
+        res = paired_bootstrap(diffs, n_boot=500, seed=3)
+        assert res["delta_obs"] < 0
+        assert res["ci_high"] < 0
+        assert res["p_value_one_sided"] == pytest.approx(1 / 501)
+        assert cohen_dz(a, b) < 0
+
+    def test_same_seed_same_result_and_different_seed_differs(self, setup):
+        evaluator, base = setup
+        # Error irregular para que el remuestreo tenga varianza real.
+        noise = np.random.default_rng(0).normal(0, 2, base.height)
+        noisy = base.with_columns(
+            (pl.col("sales").cast(pl.Float64) + pl.Series(noise)).alias("forecast")
+        )
+        a = evaluator.evaluate_series(noisy)
+        b = evaluator.evaluate_series(_with_forecast(base, 1.0))
+        d = paired_differences(a, b)
+        r1 = paired_bootstrap(d, n_boot=250, seed=11)
+        r2 = paired_bootstrap(d, n_boot=250, seed=11)
+        r3 = paired_bootstrap(d, n_boot=250, seed=12)
+        assert r1 == r2
+        assert (r1["ci_low"], r1["ci_high"]) != (r3["ci_low"], r3["ci_high"])
+
+    def test_non_multiple_of_chunk_n_boot(self, setup):
+        evaluator, base = setup
+        a = evaluator.evaluate_series(_with_forecast(base, 2.0))
+        b = evaluator.evaluate_series(_with_forecast(base, 1.0))
+        res = paired_bootstrap(paired_differences(a, b), n_boot=250, seed=5)
+        assert res["n_boot"] == 250  # bloques de 100 + 100 + 50
+
+    def test_different_series_raise(self, setup):
+        evaluator, base = setup
+        a = evaluator.evaluate_series(_with_forecast(base, 2.0))
+        b = evaluator.evaluate_series(_with_forecast(base, 1.0))
+        b[12] = b[12].head(b[12].height - 1)
+        with pytest.raises(BootstrapError):
+            paired_differences(a, b)
+
+    def test_different_weights_raise(self, setup):
+        evaluator, base = setup
+        a = evaluator.evaluate_series(_with_forecast(base, 2.0))
+        b = evaluator.evaluate_series(_with_forecast(base, 1.0))
+        b[12] = b[12].with_columns(pl.col("weight") * 2)
+        with pytest.raises(BootstrapError):
+            paired_differences(a, b)
+
+
+def _write_forecast(path: Path, frame: pl.DataFrame, config: str, objective: str):
+    frame.with_columns(
+        pl.lit(config).alias("config"), pl.lit(objective).alias("objective")
+    ).write_parquet(path)
+
+
+def _baseline_csv(path: Path, rows: list[tuple[str, str, float]]) -> None:
+    pd.DataFrame(
+        [
+            {"model": "lightgbm", "config": c, "objective": o, "wrmsse": w}
+            for c, o, w in rows
+        ]
+    ).to_csv(path, index=False)
+
+
+class TestCompare:
+    def _files(self, base: pl.DataFrame, tmp_path: Path) -> tuple[Path, Path]:
+        pa, pb = tmp_path / "a.parquet", tmp_path / "b.parquet"
+        _write_forecast(pa, _with_forecast(base, 2.0), "A", "tweedie")
+        _write_forecast(pb, _with_forecast(base, 1.0), "B", "tweedie")
+        return pa, pb
+
+    def test_delta_obs_equals_wrmsse_difference(self, setup, tmp_path):
+        evaluator, base = setup
+        pa, pb = self._files(base, tmp_path)
+        res = compare(pa, pb, evaluator, n_boot=100, seed=2, baseline_path=None)
+        assert res["delta_obs"] == pytest.approx(
+            res["wrmsse_b"] - res["wrmsse_a"], abs=1e-12
+        )
+        assert res["delta_rel_pct"] == pytest.approx(
+            100 * res["delta_obs"] / res["wrmsse_a"]
+        )
+        assert sum(res["delta_by_level"].values()) / 12 == pytest.approx(
+            res["delta_obs"], abs=1e-12
+        )
+        assert res["significant"] is True
+
+    def test_cache_avoids_recomputation(self, setup, tmp_path):
+        evaluator, base = setup
+        pa, pb = self._files(base, tmp_path)
+        cache: dict = {}
+        compare(pa, pb, evaluator, n_boot=50, baseline_path=None, cache=cache)
+        assert len(cache) == 2
+
+    def test_baseline_mismatch_is_detected(self, setup, tmp_path):
+        evaluator, base = setup
+        pa, pb = self._files(base, tmp_path)
+        csv = tmp_path / "baseline_results.csv"
+        wr_a = evaluator.evaluate(_with_forecast(base, 2.0))["wrmsse"]
+        wr_b = evaluator.evaluate(_with_forecast(base, 1.0))["wrmsse"]
+
+        _baseline_csv(csv, [("A", "tweedie", wr_a), ("B", "tweedie", wr_b)])
+        compare(pa, pb, evaluator, n_boot=50, baseline_path=csv)  # coincide
+
+        _baseline_csv(csv, [("A", "tweedie", wr_a), ("B", "tweedie", wr_b + 1e-6)])
+        with pytest.raises(BootstrapError, match="otro run"):
+            compare(pa, pb, evaluator, n_boot=50, baseline_path=csv)
+
+    def test_allowed_mismatch_is_recorded_not_raised(self, setup, tmp_path):
+        evaluator, base = setup
+        pa, pb = self._files(base, tmp_path)
+        csv = tmp_path / "baseline_results.csv"
+        wr_a = evaluator.evaluate(_with_forecast(base, 2.0))["wrmsse"]
+        wr_b = evaluator.evaluate(_with_forecast(base, 1.0))["wrmsse"]
+        _baseline_csv(csv, [("A", "tweedie", wr_a), ("B", "tweedie", wr_b + 1e-6)])
+
+        res = compare(
+            pa,
+            pb,
+            evaluator,
+            n_boot=50,
+            baseline_path=csv,
+            allow_mismatch=frozenset({"B/tweedie"}),
+        )
+        assert res["csv_wrmsse_mismatch"] == {"b": pytest.approx(wr_b + 1e-6)}
+        # Permitir B no relaja la verificación de A.
+        _baseline_csv(csv, [("A", "tweedie", wr_a + 1e-6), ("B", "tweedie", wr_b)])
+        with pytest.raises(BootstrapError, match="otro run"):
+            compare(
+                pa,
+                pb,
+                evaluator,
+                n_boot=50,
+                baseline_path=csv,
+                allow_mismatch=frozenset({"B/tweedie"}),
+            )
