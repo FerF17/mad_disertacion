@@ -1,0 +1,380 @@
+"""
+Tests del TFT (`src/models/tft.py`, `src/models/tft_data.py`), Sprint S4 — Fases 1-2.
+
+Todo es SINTÉTICO y minúsculo (4 series, ~150 días, `hidden_size=8`,
+`max_steps=3`, CPU) y vive bajo `tmp_path`: la suite no depende de
+`features_final/` ni toca ningún artefacto real (modelos, pronósticos,
+`./mlruns`, `results/wrmsse_weights.parquet`). Se parchea el MÓDULO
+(`dataset.load_modeling_frame`, `tft.TFT_PARAMS`, `tft.MODELS_DIR`, ...) y no un
+valor por defecto ligado en tiempo de definición — la lección de
+`tests/test_baseline_lgbm.py`.
+
+Se cubren: (a) ninguna exógena futura derivada de `sales` y A ⊂ B con 40
+columnas de diferencia; (b) el `df` de cada predicción no contiene `ds > T`;
+(c) el pronóstico cumple `verify_forecasts`, el esquema exacto y `>= 0`;
+(d) dev y full no comparten rutas; (e) `ensemble_seeds` es la media de las
+semillas; (f) invariancia de hiperparámetros entre A y B; (g) el holdout de
+early stopping cae dentro de train, no en 2015.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from datetime import date, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import polars as pl
+import pytest
+
+from src.config import (
+    M5_FORECAST_HORIZON,
+    M5_TRAIN_END,
+    M5_VAL_START,
+    TFT_PARAMS,
+    TFT_VAL_SIZE,
+)
+from src.models import baseline_lgbm, dataset, splits, tft, tft_data
+from src.models.splits import ForecastWindow
+
+_TINY_PARAMS: dict = {
+    **TFT_PARAMS,
+    "input_size": 28,
+    "hidden_size": 8,
+    "n_head": 2,
+    "max_steps": 3,
+    "batch_size": 4,
+    "windows_batch_size": 16,
+    "val_check_steps": 2,
+    "early_stop_patience_steps": 2,
+}
+
+_SERIES = [
+    ("I1", "S1", "CA", "FOODS", "FOODS_1"),
+    ("I1", "S2", "TX", "FOODS", "FOODS_1"),
+    ("I2", "S1", "CA", "HOBBIES", "HOBBIES_1"),
+    ("I2", "S2", "TX", "HOBBIES", "HOBBIES_1"),
+]
+
+
+def _make_window(origin_date: date) -> ForecastWindow:
+    return ForecastWindow(
+        origin_d=splits.d_from_date(origin_date),
+        origin_date=origin_date,
+        target_start=origin_date + timedelta(days=1),
+        target_end=origin_date + timedelta(days=M5_FORECAST_HORIZON),
+    )
+
+
+def _windows() -> list[ForecastWindow]:
+    return [_make_window(date(2015, 1, 1)), _make_window(date(2015, 1, 29))]
+
+
+def _synthetic_frame(first: date, last: date, config: str = "A") -> pl.DataFrame:
+    """Frame con el esquema de `load_modeling_frame` (identidad + sales + futr)."""
+    rng = np.random.RandomState(0)
+    futr_list, _ = tft_data.tft_exog_columns(config)
+    n_days = (last - first).days + 1
+    parts = []
+    for item_id, store_id, state_id, cat_id, dept_id in _SERIES:
+        dates = [first + timedelta(days=i) for i in range(n_days)]
+        data = {
+            "item_id": [item_id] * n_days,
+            "store_id": [store_id] * n_days,
+            "state_id": [state_id] * n_days,
+            "cat_id": [cat_id] * n_days,
+            "dept_id": [dept_id] * n_days,
+            "date": dates,
+            "sales": rng.poisson(2.0, size=n_days).astype("int16"),
+        }
+        for col in futr_list:
+            data[col] = rng.normal(size=n_days).astype("float32")
+        parts.append(pl.DataFrame(data))
+    return pl.concat(parts)
+
+
+def _patch_environment(monkeypatch, tmp_path: Path, train_last: date | None = None):
+    """Frames sintéticos, params minúsculos y rutas/MLflow/WRMSSE bajo `tmp_path`."""
+    train = _synthetic_frame(date(2014, 8, 1), train_last or date(2014, 12, 31))
+    val = _synthetic_frame(date(2015, 1, 1), date(2015, 3, 31))
+
+    def _fake_load(split, config, dev=False):
+        return (train if split == "train" else val).lazy()
+
+    monkeypatch.setattr(dataset, "load_modeling_frame", _fake_load)
+    monkeypatch.setattr(tft, "TFT_PARAMS", dict(_TINY_PARAMS))
+    monkeypatch.setattr(tft, "MODELS_DIR", tmp_path / "models")
+    monkeypatch.setattr(tft, "FORECASTS_DIR", tmp_path / "forecasts")
+    monkeypatch.setattr(splits, "validation_windows", _windows)
+    monkeypatch.setattr(
+        tft.WrmsseEvaluator,
+        "from_artifact",
+        classmethod(lambda cls, scope="validation": _StubEvaluator()),
+    )
+    monkeypatch.setattr(tft.tracking, "start_baseline_run", _fake_run)
+    monkeypatch.setattr(tft.tracking, "log_design", lambda **kw: None)
+    monkeypatch.setattr(tft.tracking, "log_wrmsse", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        tft,
+        "mlflow",
+        SimpleNamespace(
+            log_params=lambda *a, **k: None, log_metrics=lambda *a, **k: None
+        ),
+    )
+
+
+class _StubEvaluator:
+    """Doble de `WrmsseEvaluator`: WRMSSE = media del forecast (distingue semillas)."""
+
+    def evaluate(self, forecasts, value_col="sales", forecast_col="forecast"):
+        value = float(forecasts["forecast"].mean())
+        return {"wrmsse": value, "wrmsse_by_level": {lv: value for lv in range(1, 13)}}
+
+
+@contextlib.contextmanager
+def _fake_run(name, tags=None, tracking_uri=None, experiment=None):
+    yield None
+
+
+@pytest.fixture(scope="module")
+def run(tmp_path_factory):
+    """Un `run_experiment` real (config A, seed 1) sobre datos sintéticos."""
+    tmp_path = tmp_path_factory.mktemp("tft")
+    recorded: list[tuple[pl.DataFrame, pl.DataFrame, date]] = []
+    original = tft_data.window_inputs
+
+    def _recording(history, origin_date, horizon, input_size, futr_list):
+        df, futr_df = original(history, origin_date, horizon, input_size, futr_list)
+        recorded.append((df, futr_df, origin_date))
+        return df, futr_df
+
+    with pytest.MonkeyPatch.context() as mp:
+        _patch_environment(mp, tmp_path)
+        mp.setattr(tft_data, "window_inputs", _recording)
+        result = tft.run_experiment("A", seed=1, dev=False)
+    return SimpleNamespace(
+        result=result,
+        recorded=recorded,
+        forecasts=pl.read_parquet(result["forecasts_path"]),
+        tmp_path=tmp_path,
+    )
+
+
+# ─── (a) Exógenas ───────────────────────────────────────────────────────────────
+
+
+class TestExogColumns:
+    def test_no_future_column_is_derived_from_sales(self):
+        for config in ("A", "B"):
+            futr, _ = tft_data.tft_exog_columns(config)
+            assert not [c for c in futr if c.startswith("sales_")]
+
+    def test_a_is_subset_of_b_with_exactly_40_extra_columns(self):
+        futr_a, _ = tft_data.tft_exog_columns("A")
+        futr_b, _ = tft_data.tft_exog_columns("B")
+        assert set(futr_a) < set(futr_b)
+        extra = set(futr_b) - set(futr_a)
+        assert len(extra) == 40
+        assert all(c.startswith("fred_") for c in extra)
+
+    def test_a_contains_calendar_price_and_snap_but_no_categoricals(self):
+        futr, stat_sources = tft_data.tft_exog_columns("A")
+        assert {"sell_price", "sell_price_available", "snap", "is_event"} <= set(futr)
+        assert not set(futr) & set(dataset.CATEGORICAL_COLUMNS)
+        assert "item_id" not in stat_sources
+
+    def test_guard_raises_if_a_future_column_starts_with_sales(self, monkeypatch):
+        real = dataset.resolve_feature_specs
+        monkeypatch.setattr(
+            dataset,
+            "resolve_feature_specs",
+            lambda config: [*real(config), SimpleNamespace(name="sales_foo")],
+        )
+        with pytest.raises(tft_data.TftDataError, match="sales_"):
+            tft_data.tft_exog_columns("A")
+
+    def test_invalid_config_raises(self):
+        with pytest.raises(tft_data.TftDataError):
+            tft_data.tft_exog_columns("C")
+
+    def test_static_df_is_one_hot_with_one_row_per_series(self):
+        frame = _synthetic_frame(date(2015, 1, 1), date(2015, 1, 3))
+        static_df, stat_list = tft_data.build_static_df(frame)
+        assert static_df.height == len(_SERIES)
+        assert "dept_id_FOODS_1" in stat_list and "item_id" not in " ".join(stat_list)
+        assert static_df.select(stat_list).row(0)[0] in (0.0, 1.0)
+
+
+# ─── (b) Sin fuga del horizonte ────────────────────────────────────────────────
+
+
+class TestNoFutureLeak:
+    def test_history_never_contains_ds_after_the_origin(self, run):
+        assert len(run.recorded) == 2
+        for df, futr_df, origin in run.recorded:
+            assert df["ds"].max() <= origin
+            assert futr_df["ds"].min() > origin
+            assert futr_df["ds"].max() == origin + timedelta(days=M5_FORECAST_HORIZON)
+            assert "y" not in futr_df.columns
+
+    def test_assert_no_future_in_history_raises(self):
+        df = pl.DataFrame({"ds": [date(2015, 1, 1), date(2015, 1, 2)]})
+        with pytest.raises(tft_data.TftDataError):
+            tft_data.assert_no_future_in_history(df, date(2015, 1, 1))
+
+    def test_contiguity_guard_detects_gaps(self):
+        panel = pl.DataFrame(
+            {
+                "unique_id": ["a"] * 3,
+                "ds": [date(2015, 1, 1), date(2015, 1, 2), date(2015, 1, 4)],
+            }
+        )
+        with pytest.raises(tft_data.TftDataError):
+            tft_data.assert_contiguous_panel(panel)
+
+
+# ─── (c) Esquema del pronóstico ─────────────────────────────────────────────────
+
+
+class TestForecastSchema:
+    def test_passes_verify_forecasts(self, run):
+        assert baseline_lgbm.verify_forecasts(run.forecasts, _windows())
+
+    def test_schema_matches_lightgbm_exactly(self, run):
+        assert run.forecasts.schema == pl.Schema(
+            {
+                "config": pl.String,
+                "objective": pl.String,
+                "origin_d": pl.Int32,
+                "item_id": pl.String,
+                "store_id": pl.String,
+                "state_id": pl.String,
+                "cat_id": pl.String,
+                "dept_id": pl.String,
+                "date": pl.Date,
+                "sales": pl.Int16,
+                "forecast": pl.Float64,
+            }
+        )
+        assert run.forecasts["objective"].unique().to_list() == ["mse"]
+        assert run.forecasts["config"].unique().to_list() == ["A"]
+
+    def test_forecasts_are_non_negative_finite_and_complete(self, run):
+        f = run.forecasts
+        assert f["forecast"].min() >= 0.0
+        assert f["forecast"].is_finite().all()
+        assert f["sales"].null_count() == 0
+        assert f.height == len(_SERIES) * 2 * M5_FORECAST_HORIZON
+
+
+# ─── (d) Rutas ──────────────────────────────────────────────────────────────────
+
+
+class TestPaths:
+    def test_dev_and_full_do_not_share_paths(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(tft, "MODELS_DIR", tmp_path / "models")
+        monkeypatch.setattr(tft, "FORECASTS_DIR", tmp_path / "forecasts")
+        model_dev, fc_dev = tft.artifact_paths("A", 1, dev=True)
+        model_full, fc_full = tft.artifact_paths("A", 1, dev=False)
+        assert model_dev != model_full and fc_dev != fc_full
+        assert model_dev.name.endswith("_dev")
+        assert fc_dev.parent.name == "forecasts_dev"
+        assert tft.ensemble_path("A", dev=True) != tft.ensemble_path("A", dev=False)
+
+    def test_run_experiment_writes_only_under_tmp_path(self, run):
+        assert str(run.tmp_path) in run.result["model_path"]
+        assert Path(run.result["model_path"]).exists()
+        assert Path(run.result["forecasts_path"]).exists()
+        assert run.result["n_series"] == len(_SERIES)
+
+
+# ─── (e) Ensamble de semillas ──────────────────────────────────────────────────
+
+
+class TestEnsemble:
+    def test_ensemble_is_the_mean_of_the_seeds(self, run, monkeypatch, tmp_path):
+        monkeypatch.setattr(tft, "MODELS_DIR", tmp_path / "models")
+        monkeypatch.setattr(tft, "FORECASTS_DIR", tmp_path / "forecasts")
+        monkeypatch.setattr(
+            tft.WrmsseEvaluator,
+            "from_artifact",
+            classmethod(lambda cls, scope="validation": _StubEvaluator()),
+        )
+        monkeypatch.setattr(tft.tracking, "start_baseline_run", _fake_run)
+        monkeypatch.setattr(tft.tracking, "log_wrmsse", lambda *a, **kw: None)
+        monkeypatch.setattr(
+            tft,
+            "mlflow",
+            SimpleNamespace(
+                log_params=lambda *a, **k: None, log_metrics=lambda *a, **k: None
+            ),
+        )
+        base = run.forecasts
+        offsets = {1: 0.0, 2: 1.0, 3: 5.0}
+        for seed, offset in offsets.items():
+            _, path = tft.artifact_paths("A", seed)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            base.with_columns(pl.col("forecast") + offset).write_parquet(path)
+
+        out = tft.ensemble_seeds("A", seeds=[1, 2, 3])
+
+        ens = pl.read_parquet(out["forecasts_path"])
+        assert ens.schema == base.schema
+        keys = ["origin_d", "item_id", "store_id", "date"]
+        joined = ens.sort(keys).join(base.sort(keys), on=keys, suffix="_base")
+        expected = joined["forecast_base"] + sum(offsets.values()) / 3
+        assert np.allclose(joined["forecast"].to_numpy(), expected.to_numpy())
+        assert set(out["wrmsse_by_seed"]) == {1, 2, 3}
+        assert out["wrmsse_seed_std"] > 0
+
+    def test_missing_seed_raises(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(tft, "FORECASTS_DIR", tmp_path / "forecasts")
+        with pytest.raises(tft.TftError, match="Falta"):
+            tft.ensemble_seeds("A", seeds=[1])
+
+
+# ─── (f) Hiperparámetros invariantes ───────────────────────────────────────────
+
+
+class TestHyperparameterInvariance:
+    def test_params_are_identical_for_a_and_b(self):
+        tft.assert_hyperparameters_are_config_invariant(
+            {"A": tft._model_params(), "B": tft._model_params()}
+        )
+
+    def test_raises_on_a_difference_and_names_the_key(self):
+        other = {**tft._model_params(), "hidden_size": 999}
+        with pytest.raises(tft.TftError, match="hidden_size"):
+            tft.assert_hyperparameters_are_config_invariant(
+                {"A": tft._model_params(), "B": other}
+            )
+
+    def test_model_params_does_not_mutate_config(self):
+        before = dict(TFT_PARAMS)
+        tft._model_params(max_steps=7)["learning_rate"] = 99
+        assert TFT_PARAMS == before
+
+    def test_tft_params_match_the_approved_design(self):
+        assert TFT_PARAMS["input_size"] == 4 * M5_FORECAST_HORIZON
+        assert TFT_PARAMS["early_stop_patience_steps"] > 0
+        assert TFT_PARAMS["start_padding_enabled"] is True
+
+
+# ─── (g) Holdout de early stopping dentro de train ─────────────────────────────
+
+
+class TestEarlyStoppingHoldout:
+    def test_holdout_is_inside_train_not_in_2015(self):
+        start, end = tft.early_stopping_holdout_dates()
+        assert (end - start).days + 1 == TFT_VAL_SIZE
+        assert end <= date.fromisoformat(M5_TRAIN_END)
+        assert end < date.fromisoformat(M5_VAL_START)
+
+    def test_val_size_is_at_least_one_horizon(self):
+        assert TFT_VAL_SIZE >= M5_FORECAST_HORIZON
+
+    def test_fit_rejects_a_train_panel_that_reaches_2015(self, monkeypatch, tmp_path):
+        _patch_environment(monkeypatch, tmp_path, train_last=date(2015, 1, 10))
+        with pytest.raises(tft.TftError, match="M5_TRAIN_END"):
+            tft.fit("A", seed=1)

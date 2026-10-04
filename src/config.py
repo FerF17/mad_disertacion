@@ -365,3 +365,50 @@ WRMSSE_WEIGHTS_PATH: Path = RESULTS_DIR / "wrmsse_weights.parquet"
 BASELINE_RESULTS_PATH: Path = RESULTS_DIR / "baseline_results.csv"
 BASELINE_METRICS_PATH: Path = RESULTS_DIR / "baseline_metrics.json"
 SHAP_BASELINE_PATH: Path = RESULTS_DIR / "shap_baseline_lgbm.csv"
+
+# ─── Artefactos y constantes de S4 (TFT, Config. A vs. B) ────────────────────
+# Experimento de MLflow del plan maestro para los modelos de deep learning,
+# separado de `MLFLOW_EXPERIMENT_BASELINE` para que S3 y S4 no se mezclen.
+MLFLOW_EXPERIMENT_DL: str = "dl_main_experiment"
+
+# Holdout de early stopping del TFT: los últimos 56 días del train
+# (nov-dic 2014), es decir 2 horizontes de 28 días. Es el mínimo que acepta
+# `NeuralForecast.fit` (`val_size >= h`) con margen para más de una ventana de
+# validación, y queda DENTRO de train (<= `M5_TRAIN_END`): resuelve H-15,
+# porque el early stopping ya no mira las 13 ventanas de 2015 sobre las que
+# luego se reporta el WRMSSE.
+TFT_VAL_SIZE: int = 56
+# Semillas por configuración (D-26): el pronóstico principal de cada config. es
+# la media de las 3 semillas, que reduce la varianza de semilla (H-19).
+TFT_SEEDS: tuple[int, ...] = (1, 2, 3)
+
+# Hiperparámetros del TFT, FIJOS e idénticos en A y B (D-19/D-26): el único
+# factor que puede variar entre brazos son las covariables futuras. Optuna los
+# sustituirá en la Fase 4 (tuneando solo la Config. A y congelándolos para B).
+# La pérdida NO vive aquí: se instancia en `src/models/tft.py` (MSE, porque el
+# WRMSSE es un error cuadrático y MAE predice la mediana, ~0 en series
+# intermitentes).
+TFT_PARAMS: dict = {
+    # 4 horizontes (4 x 28) de historia cruda de `y`: cubre 16 semanas, es
+    # decir la estacionalidad semanal y el ciclo mensual sin inflar la memoria.
+    "input_size": 112,
+    # Compromiso capacidad/coste con 30.490 series; el LSTM/atención crecen de
+    # forma cuadrática con este valor.
+    "hidden_size": 64,
+    "n_head": 4,  # default de neuralforecast; divide a hidden_size
+    "dropout": 0.1,  # regularización del GRN/LSTM frente al ruido SKU-día
+    "attn_dropout": 0.0,  # default; la atención ya es de baja dimensión
+    "learning_rate": 1e-3,  # default de Adam para TFT, estable con scaler robust
+    # Cota superior de pasos; el early stopping decide el número real usado.
+    "max_steps": 3_000,
+    "batch_size": 32,  # series por batch
+    "windows_batch_size": 1_024,  # ventanas muestreadas por paso
+    # Frecuencia de evaluación sobre el holdout de `TFT_VAL_SIZE`.
+    "val_check_steps": 100,
+    # 5 evaluaciones sin mejora (500 pasos) antes de parar: evita parar en un
+    # mínimo local ruidoso (análogo a LGBM_EARLY_STOPPING_ROUNDS).
+    "early_stop_patience_steps": 5,
+    "scaler_type": "robust",  # normaliza por ventana; robusto a picos de ventas
+    # Series con historia más corta que `input_size` (altas de 2015) se rellenan.
+    "start_padding_enabled": True,
+}

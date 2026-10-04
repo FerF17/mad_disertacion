@@ -10,7 +10,7 @@ SRC_DIRS       = src tests
 
 .PHONY: all setup update-env test test-cov lint format clean \
         check-env data data-m5 data-fred data-check mlflow-ui help \
-        server-setup server-run server-pack import-results
+        server-setup server-run server-pack import-results \n        tft-dev tft tft-check
 
 # ─── Ayuda ────────────────────────────────────────────────────────────────────
 help:
@@ -53,6 +53,9 @@ help:
 	@echo "  make shap-analysis  Calcula la importancia SHAP del baseline LightGBM"
 	@echo "  make baselines-all  Pipeline de modelos baseline completo (S3)"
 	@echo "  make bootstrap-lgbm Bootstrap pareado A vs B/C (D-25; FORECASTS=data/processed/forecasts)"
+	@echo "  make tft-dev        TFT A y B, semilla 1, en dev (FOODS_3; TFT_MAX_STEPS=N opcional)"
+	@echo "  make tft            TFT A y B x TFT_SEEDS + ensamble (full; para el servidor)"
+	@echo "  make tft-check      Verifica los artefactos TFT (A y B, semillas y ensamble)"
 	@echo ""
 	@echo "  Servidor universitario"
 	@echo "  ─────────────────────────────────────────────────────────"
@@ -261,6 +264,29 @@ shap-analysis:
 # encadenan `baselines-stats`/`baselines-lgbm` para no entrenarlos dos veces.
 baselines-all: wrmsse-weights baselines shap-analysis
 	@echo "  ✓ Pipeline de modelos baseline completo (S3)."
+
+# ─── S4: Temporal Fusion Transformer (Config. A vs. B) ───────────────────────
+# `tft-dev` es solo para desarrollo local (FOODS_3, semilla 1). `tft` es el run
+# largo (M5 completo, 3 semillas por config.) y va al servidor con GPU.
+comma := ,
+empty :=
+space := $(empty) $(empty)
+TFT_SEEDS ?= 1 2 3
+TFT_SEEDS_CSV = $(subst $(space),$(comma),$(strip $(TFT_SEEDS)))
+TFT_MAX_STEPS ?=
+TFT_STEPS_ARG = $(if $(TFT_MAX_STEPS),--max-steps $(TFT_MAX_STEPS),)
+
+tft-dev:
+	@echo "  → TFT en modo desarrollo (FOODS_3, semilla 1, A y B)..."
+	@for c in A B; do 		python -m src.models.tft --config $$c --seed 1 --dev $(TFT_STEPS_ARG) || exit 1; 	done
+
+tft:
+	@echo "  → TFT completo: A y B x semillas [$(TFT_SEEDS)] + ensamble..."
+	@for c in A B; do 		for s in $(TFT_SEEDS); do 			python -m src.models.tft --config $$c --seed $$s || exit 1; 		done; 		python -m src.models.tft --config $$c --ensemble --seeds $(TFT_SEEDS_CSV) || exit 1; 	done
+
+tft-check:
+	@echo "  → Verificando los artefactos TFT..."
+	@for c in A B; do 		for s in $(TFT_SEEDS); do 			python -m src.models.tft --config $$c --seed $$s --check-only || exit 1; 		done; 		python -m src.models.tft --config $$c --ensemble --check-only || exit 1; 	done
 
 # ─── Servidor universitario ───────────────────────────────────────────────────
 # Ver docs/SERVIDOR.md para la guía completa.

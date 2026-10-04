@@ -1,0 +1,874 @@
+"""
+Temporal Fusion Transformer (TFT) directo a h=28, Config. A vs. B (Sprint S4, Fases 1-2).
+
+Réplica del protocolo de LightGBM (`src/models/baseline_lgbm.py`)
+------------------------------------------------------------------
+Para que `WrmsseEvaluator.evaluate` y `src/evaluation/bootstrap.py` se
+reutilicen SIN cambios, el TFT emite exactamente el mismo esquema de
+pronóstico que LightGBM: un único modelo entrenado sobre train
+(`MODEL_TRAIN_START_EFFECTIVE..M5_TRAIN_END`) que se aplica a las 13 ventanas
+de validación de 2015 (`splits.validation_windows()`), cada una con su origen
+`T` y horizonte `T+1..T+28`. `baseline_lgbm.verify_forecasts` valida el
+resultado. Los datos (`src/models/tft_data.py`) ya aplican el rezago macro de
+H-09 (D-15), el filtro `is_active` solo en train (D-17) y excluyen las
+`sales_lag_*`/`sales_roll_*`: el TFT aprende de la historia cruda de `y`.
+
+Early stopping con holdout separado (H-15)
+-------------------------------------------
+LightGBM paraba sobre las mismas ventanas sobre las que reporta el WRMSSE
+(H-15). Aquí `NeuralForecast.fit(val_size=TFT_VAL_SIZE)` reserva los últimos 56
+días de train (nov-dic 2014) como holdout de early stopping; esas fechas caen
+DENTRO de train, nunca en 2015, así que el WRMSSE de validación deja de estar
+sesgado por la selección del número de pasos. `early_stop_patience_steps > 0`
+hace que `neuralforecast` exija ese holdout (`val_size > 0`).
+
+Predicción por origen sin fuga
+-------------------------------
+`predict_windows` llama a `NeuralForecast.predict` una vez por ventana con
+`df` = historia hasta `T` INCLUSIVE (train filtrado por `is_active` + 2015 sin
+filtrar, igual que LightGBM) y `futr_df` = exógenas de `T+1..T+28`. Un assert
+(`tft_data.assert_no_future_in_history`) garantiza que ningún `y` posterior a
+`T` entra en `df`. `start_padding_enabled=True` permite a las series con
+historia menor que `input_size` (altas de 2015) ser pronosticadas.
+
+Pérdida MSE, no MAE
+--------------------
+El WRMSSE es un error cuadrático; MAE converge a la mediana, que en series
+intermitentes (mayoría de ceros) es ~0 y colapsaría el pronóstico. Se usa
+`MSE`. La instancia se crea aquí (no en `config.py`) porque es un objeto, no
+una constante. Las predicciones se recortan a `>= 0` (ventas son conteos) igual
+que en LightGBM.
+
+Hiperparámetros fijos, idénticos en A y B (D-19)
+-------------------------------------------------
+`_model_params()` no recibe `config`: es la salvaguarda estructural de que el
+único factor que varía entre brazos son las covariables (`futr_exog`).
+`assert_hyperparameters_are_config_invariant` hace el criterio ejecutable.
+`TFT_PARAMS` (`src/config.py`) será sustituido por Optuna en la Fase 4.
+
+Semillas (D-26)
+----------------
+Cada run entrena con una `random_seed`; `ensemble_seeds` promedia el
+`forecast` de las semillas en el pronóstico principal de la configuración
+(`tft_{config}_val.parquet`) y devuelve además el WRMSSE por semilla para
+reportar la dispersión. La GPU se usa automáticamente si existe
+(`accelerator` sin fijar); el determinismo bit a bit no está garantizado en GPU.
+
+Uso desde CLI:
+    python -m src.models.tft --config A --seed 1 --dev --max-steps 50
+    python -m src.models.tft --config B --seed 2
+    python -m src.models.tft --config A --ensemble --seeds 1,2,3
+    python -m src.models.tft --config A --seed 1 --dev --check-only
+"""
+
+from __future__ import annotations
+
+import argparse
+import gc
+import logging
+import shutil
+import sys
+import time
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Mapping, Sequence
+
+import mlflow
+import polars as pl
+import psutil
+
+from src.config import (
+    FORECASTS_DIR,
+    M5_FORECAST_HORIZON,
+    M5_TRAIN_END,
+    MLFLOW_EXPERIMENT_DL,
+    MODELS_DIR,
+    TFT_PARAMS,
+    TFT_SEEDS,
+    TFT_VAL_SIZE,
+)
+from src.evaluation import tracking
+from src.evaluation.metrics import WrmsseEvaluator
+from src.models import baseline_lgbm, dataset, splits, tft_data
+from src.models.splits import ForecastWindow
+
+# ─── Logging ──────────────────────────────────────────────────────────────────
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-8s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger(__name__)
+
+# ─── Constantes ───────────────────────────────────────────────────────────────
+_OBJECTIVE = "mse"
+_MODEL_ALIAS = "TFT"
+# Frecuencia como offset de polars ("1d"): los paneles son polars, no pandas ("D").
+_FREQ = "1d"
+_KEY_COLUMNS: tuple[str, ...] = ("origin_d", "item_id", "store_id", "date")
+_OUTPUT_COLUMNS: tuple[str, ...] = (
+    "config",
+    "objective",
+    "origin_d",
+    "item_id",
+    "store_id",
+    "state_id",
+    "cat_id",
+    "dept_id",
+    "date",
+    "sales",
+    "forecast",
+)
+
+
+class TftError(RuntimeError):
+    """Error del TFT: configuración inválida, panel fuera de train, forecasts inválidos."""
+
+
+# ─── Hiperparámetros: función pura, nunca de `config` ─────────────────────────
+
+
+def _model_params(max_steps: int | None = None) -> dict:
+    """Hiperparámetros del TFT, IDÉNTICOS en A y B (ver docstring del módulo).
+
+    Deliberadamente no recibe `config`. `TFT_PARAMS` se copia (nunca se
+    muta). `max_steps` solo existe para acortar smokes/tests; si se pasa,
+    sustituye al de `TFT_PARAMS` y `val_check_steps`/paciencia se mantienen
+    (`neuralforecast` recorta `val_check_steps` a `max_steps`).
+
+    Returns:
+        Diccionario con los hiperparámetros de `TFT_PARAMS` (sin la pérdida).
+    """
+    params = dict(TFT_PARAMS)
+    if max_steps is not None:
+        params["max_steps"] = int(max_steps)
+    return params
+
+
+def assert_hyperparameters_are_config_invariant(
+    params_by_config: Mapping[str, dict]
+) -> None:
+    """Verifica que los hiperparámetros del TFT son IDÉNTICOS entre configuraciones.
+
+    Equivalente al de `baseline_lgbm`: `_model_params` ya lo garantiza por
+    construcción, pero un orquestador que itere sobre A y B puede comprobarlo
+    explícitamente sobre los params efectivamente usados en cada run (D-19).
+
+    Raises:
+        TftError: si algún par difiere; el mensaje lista las claves
+            discrepantes.
+    """
+    configs = list(params_by_config)
+    if len(configs) < 2:
+        return
+    reference = params_by_config[configs[0]]
+    for config in configs[1:]:
+        other = params_by_config[config]
+        if other != reference:
+            diff_keys = sorted(
+                k for k in {*reference, *other} if reference.get(k) != other.get(k)
+            )
+            raise TftError(
+                f"Los hiperparámetros de config={config!r} difieren de "
+                f"config={configs[0]!r} en: {diff_keys}. Deben ser IDÉNTICOS "
+                "entre A y B (D-19): solo las covariables pueden variar."
+            )
+
+
+def early_stopping_holdout_dates(
+    train_end: date | None = None, val_size: int = TFT_VAL_SIZE
+) -> tuple[date, date]:
+    """Primer y último día del holdout de early stopping (H-15).
+
+    Son los últimos `val_size` días de train: caen siempre dentro de train
+    (`<= M5_TRAIN_END`), nunca en 2015.
+
+    Args:
+        train_end: último día de train; por defecto `M5_TRAIN_END`.
+        val_size: nº de días del holdout; por defecto `TFT_VAL_SIZE`.
+
+    Returns:
+        `(primer_dia, ultimo_dia)` del holdout.
+    """
+    end = train_end or date.fromisoformat(M5_TRAIN_END)
+    return end - timedelta(days=val_size - 1), end
+
+
+# ─── Memoria y tiempo ───────────────────────────────────────────────────────────
+
+
+def _peak_ram_mb() -> float:
+    """Pico de RAM (MB) del proceso, mejor esfuerzo, sin lanzar nunca.
+
+    Windows: `peak_wset` de `psutil`. Linux/macOS: `ru_maxrss` del módulo
+    `resource` (pico real; `psutil` solo da el RSS actual y subestimaría el
+    pico en el servidor). Cae al RSS actual si nada de lo anterior existe.
+    """
+    try:
+        mem = psutil.Process().memory_info()
+        peak = getattr(mem, "peak_wset", None)
+        if peak is not None:
+            return float(peak) / (1024**2)
+        try:
+            import resource
+
+            maxrss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            # Linux reporta KB; macOS bytes.
+            divisor = 1024**2 if sys.platform == "darwin" else 1024
+            return float(maxrss) / divisor
+        except ImportError:
+            return float(mem.rss) / (1024**2)
+    except Exception:  # noqa: BLE001 — la instrumentación nunca debe romper el flujo
+        return float("nan")
+
+
+def _cuda_peak_mb(reset: bool = False) -> float | None:
+    """`torch.cuda.max_memory_allocated` en MB, o `None` si no hay CUDA."""
+    try:
+        import torch
+
+        if not torch.cuda.is_available():
+            return None
+        if reset:
+            torch.cuda.reset_peak_memory_stats()
+            return 0.0
+        return float(torch.cuda.max_memory_allocated()) / (1024**2)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# ─── Construcción del modelo ───────────────────────────────────────────────────
+
+
+def _build_neuralforecast(
+    config: str,
+    seed: int,
+    stat_list: Sequence[str],
+    max_steps: int | None = None,
+):
+    """Instancia `NeuralForecast([TFT])` con los params fijos y las exógenas de `config`.
+
+    Los imports de `neuralforecast` viven aquí dentro: la librería arrastra
+    torch/lightning y solo hace falta al construir el modelo (no al usar los
+    helpers de este módulo en tests de esquema).
+    """
+    from neuralforecast import NeuralForecast
+    from neuralforecast.losses.pytorch import MSE
+    from neuralforecast.models import TFT
+
+    futr_list, _ = tft_data.tft_exog_columns(config)
+    params = _model_params(max_steps)
+    model = TFT(
+        h=M5_FORECAST_HORIZON,
+        futr_exog_list=futr_list,
+        stat_exog_list=list(stat_list),
+        loss=MSE(),
+        random_seed=seed,
+        alias=_MODEL_ALIAS,
+        # Salida limpia: sin barras de progreso ni logger de Lightning.
+        enable_progress_bar=False,
+        enable_model_summary=False,
+        logger=False,
+        **params,
+    )
+    return NeuralForecast(models=[model], freq=_FREQ)
+
+
+# ─── Entrenamiento ──────────────────────────────────────────────────────────────
+
+
+def fit(
+    config: str,
+    seed: int,
+    dev: bool = False,
+    max_steps: int | None = None,
+) -> tuple[object, dict]:
+    """Un solo `NeuralForecast.fit` sobre el panel de train, con holdout propio (H-15).
+
+    Args:
+        config: `"A"` o `"B"`.
+        seed: `random_seed` del modelo.
+        dev: si es `True`, usa el feature store de desarrollo (FOODS_3).
+        max_steps: cota de pasos; por defecto `TFT_PARAMS["max_steps"]`.
+
+    Returns:
+        `(nf, meta)`: el `NeuralForecast` ajustado y un diccionario con
+        `n_rows_train`, `n_series` (series del fit), `n_series_excluded_short`,
+        `train_start`, `train_end`, `panel_seconds`, `train_seconds`, `peak_ram_mb`, `gpu_peak_mb`,
+        `steps` y `stat_list`.
+
+    Raises:
+        TftError: si el panel de train contiene fechas posteriores a
+            `M5_TRAIN_END` (el holdout de early stopping dejaría de estar
+            dentro de train).
+    """
+    futr_list, _ = tft_data.tft_exog_columns(config)
+
+    t0 = time.perf_counter()
+    logger.info("  [%s/s%d] Construyendo panel de train (dev=%s)...", config, seed, dev)
+    panel = tft_data.build_panel("train", config, dev=dev)
+    train_start, train_end = panel["ds"].min(), panel["ds"].max()
+    if train_end > date.fromisoformat(M5_TRAIN_END):
+        raise TftError(
+            f"El panel de train llega a {train_end} > M5_TRAIN_END={M5_TRAIN_END}: "
+            "el holdout de early stopping caería en validación (H-15)."
+        )
+    tft_data.assert_contiguous_panel(panel)
+
+    # Vocabulario de `stat_exog` común a fit/predict: la validación 2015 SIN
+    # filtrar (D-17) contiene TODAS las series, incluidas las altas tardías.
+    identity = (
+        dataset.load_modeling_frame("val", config, dev=dev)
+        .select(*tft_data.IDENTITY_COLUMNS)
+        .unique()
+        .collect()
+    )
+    static_full, stat_list = tft_data.build_static_df(identity)
+
+    # `NeuralForecast.fit` exige que TODA serie conserve al menos 1 instante de
+    # entrenamiento tras reservar `val_size` y, para que ese instante sea una
+    # ventana utilizable, `h` días de objetivo: las series dadas de alta en los
+    # últimos `TFT_VAL_SIZE + h` días de train no pueden entrar al fit. Se
+    # excluyen SOLO del entrenamiento (siguen pronosticándose en `predict`: el
+    # modelo es global y usa `start_padding_enabled`).
+    min_days = TFT_VAL_SIZE + M5_FORECAST_HORIZON
+    lengths = panel.group_by("unique_id").agg(pl.len().alias("n"))
+    short_ids = lengths.filter(pl.col("n") < min_days).select("unique_id")
+    n_short = short_ids.height
+    if n_short:
+        logger.info(
+            "  [%s/s%d] %d serie(s) con < %d día(s) de train quedan fuera del fit "
+            "(altas de los últimos %d días de 2014).",
+            config,
+            seed,
+            n_short,
+            min_days,
+            min_days,
+        )
+        panel = panel.join(short_ids, on="unique_id", how="anti")
+    static_df = static_full.join(
+        panel.select("unique_id").unique(), on="unique_id", how="semi"
+    )
+    n_rows, n_series = panel.height, static_df.height
+    panel_seconds = time.perf_counter() - t0
+
+    nf = _build_neuralforecast(config, seed, stat_list, max_steps)
+    holdout = early_stopping_holdout_dates(train_end)
+    logger.info(
+        "  [%s/s%d] Entrenando TFT: %s fila(s), %d serie(s), %d futr_exog, "
+        "%d stat_exog | holdout early stopping %s..%s...",
+        config,
+        seed,
+        f"{n_rows:,}",
+        n_series,
+        len(futr_list),
+        len(stat_list),
+        holdout[0],
+        holdout[1],
+    )
+    _cuda_peak_mb(reset=True)
+    t1 = time.perf_counter()
+    nf.fit(df=panel, static_df=static_df, val_size=TFT_VAL_SIZE)
+    train_seconds = time.perf_counter() - t1
+    del panel
+    gc.collect()
+
+    trainer = getattr(nf.models[0], "trainer", None)
+    meta = {
+        "config": config,
+        "seed": seed,
+        "n_rows_train": n_rows,
+        "n_series": n_series,
+        "n_series_excluded_short": n_short,
+        "train_start": str(train_start),
+        "train_end": str(train_end),
+        "panel_seconds": panel_seconds,
+        "train_seconds": train_seconds,
+        "peak_ram_mb": _peak_ram_mb(),
+        "gpu_peak_mb": _cuda_peak_mb(),
+        "steps": getattr(trainer, "global_step", None),
+        "stat_list": stat_list,
+    }
+    logger.info(
+        "  ✓ [%s/s%d] fit completo: %.1fs (panel %.1fs) | pasos=%s | pico RAM≈%.0f MB",
+        config,
+        seed,
+        train_seconds,
+        panel_seconds,
+        meta["steps"],
+        meta["peak_ram_mb"],
+    )
+    return nf, meta
+
+
+# ─── Predicción ─────────────────────────────────────────────────────────────────
+
+
+def predict_windows(
+    nf: object,
+    config: str,
+    windows: Sequence[ForecastWindow],
+    dev: bool = False,
+    input_size: int | None = None,
+) -> pl.DataFrame:
+    """Pronóstico bottom-level del TFT para cada ventana, con el esquema de LightGBM.
+
+    Para cada ventana: `predict(df=historia hasta T inclusive, futr_df=
+    exógenas T+1..T+28, static_df)`. La historia es train (filtrado por
+    `is_active`) + validación 2015 (sin filtrar), recortada a las últimas
+    `input_size` fechas (ver `tft_data.window_inputs`). Las predicciones se
+    recortan a `>= 0`.
+
+    Args:
+        nf: `NeuralForecast` ajustado (de `fit` o cargado con
+            `NeuralForecast.load`).
+        config: `"A"` o `"B"`.
+        windows: ventanas a predecir (típicamente `splits.validation_windows()`).
+        dev: si es `True`, usa el feature store de desarrollo.
+        input_size: longitud de historia por predicción; por defecto el
+            `input_size` de `TFT_PARAMS`.
+
+    Returns:
+        `DataFrame` con `config`, `objective="mse"`, `origin_d` (Int32),
+        `item_id`, `store_id`, `state_id`, `cat_id`, `dept_id`, `date`,
+        `sales` (Int16) y `forecast` (Float64, `>= 0`).
+
+    Raises:
+        TftError: si `windows` está vacío o `nf` no devuelve la columna del TFT.
+    """
+    if not windows:
+        raise TftError("Se recibió una lista vacía de ventanas.")
+    input_size = int(input_size or TFT_PARAMS["input_size"])
+    futr_list, _ = tft_data.tft_exog_columns(config)
+
+    # Validación 2015 SIN filtrar (D-17): fuente de la historia reciente, de
+    # las exógenas del horizonte y del `sales` observado del reporte.
+    val_frame = dataset.load_modeling_frame("val", config, dev=dev).collect()
+    val_panel = tft_data.frame_to_panel(val_frame, futr_list)
+    identity = val_frame.select(
+        pl.concat_str([pl.col("item_id"), pl.lit("__"), pl.col("store_id")]).alias(
+            "unique_id"
+        ),
+        pl.col("date").alias("ds"),
+        *[pl.col(c) for c in tft_data.IDENTITY_COLUMNS],
+        pl.col("sales").cast(pl.Int16),
+    )
+    del val_frame
+
+    # Cola de train: solo lo necesario para la primera ventana.
+    first_origin = min(w.origin_date for w in windows)
+    cutoff = first_origin - timedelta(days=input_size - 1)
+    train_frame = (
+        dataset.load_modeling_frame("train", config, dev=dev)
+        .filter(pl.col("date") >= cutoff)
+        .collect()
+    )
+    train_tail = tft_data.frame_to_panel(train_frame, futr_list)
+    del train_frame
+    history = pl.concat([train_tail, val_panel]).sort(["unique_id", "ds"])
+    tft_data.assert_contiguous_panel(history)
+    del train_tail, val_panel
+    gc.collect()
+
+    # `val_frame` contiene todas las series: su jerarquía define el `static_df`.
+    static_full, _ = tft_data.build_static_df(
+        identity.select(*tft_data.IDENTITY_COLUMNS).unique(
+            subset=["item_id", "store_id"]
+        )
+    )
+
+    results: list[pl.DataFrame] = []
+    for window in windows:
+        df, futr_df = tft_data.window_inputs(
+            history, window.origin_date, window.horizon, input_size, futr_list
+        )
+        statics = static_full.join(
+            df.select("unique_id").unique(), on="unique_id", how="semi"
+        )
+        preds = nf.predict(df=df, static_df=statics, futr_df=futr_df)
+        if _MODEL_ALIAS not in preds.columns:
+            raise TftError(
+                f"`predict` no devolvió la columna {_MODEL_ALIAS!r}: {preds.columns}."
+            )
+        out = (
+            pl.DataFrame(preds)
+            .select(
+                "unique_id",
+                pl.col("ds"),
+                pl.col(_MODEL_ALIAS)
+                .cast(pl.Float64)
+                .fill_nan(0.0)
+                .clip(lower_bound=0.0)
+                .alias("forecast"),
+            )
+            .join(identity, on=["unique_id", "ds"], how="left")
+            .with_columns(
+                pl.lit(config).alias("config"),
+                pl.lit(_OBJECTIVE).alias("objective"),
+                pl.lit(window.origin_d, dtype=pl.Int32).alias("origin_d"),
+                pl.col("ds").alias("date"),
+            )
+            .select(_OUTPUT_COLUMNS)
+        )
+        results.append(out)
+        logger.info(
+            "  [%s] origen d=%d: %s fila(s)", config, window.origin_d, f"{out.height:,}"
+        )
+        del df, futr_df, preds
+
+    del history
+    gc.collect()
+    return pl.concat(results)
+
+
+# ─── Rutas ─────────────────────────────────────────────────────────────────────
+
+
+def artifact_paths(config: str, seed: int, dev: bool = False) -> tuple[Path, Path]:
+    """Directorio del modelo y parquet de pronósticos de un `(config, seed)`.
+
+    Dev y full NO comparten nombre (H-18): dev → `models/tft_{config}_s{seed}_dev`
+    y `forecasts_dev/`; full → `models/tft_{config}_s{seed}` y `forecasts/`.
+    Se resuelven en tiempo de llamada desde `MODELS_DIR`/`FORECASTS_DIR` para
+    que los tests puedan redirigirlos con `monkeypatch`.
+
+    Returns:
+        `(model_dir, forecasts_path)`.
+    """
+    suffix = "_dev" if dev else ""
+    forecasts_dir = FORECASTS_DIR.parent / "forecasts_dev" if dev else FORECASTS_DIR
+    return (
+        MODELS_DIR / f"tft_{config}_s{seed}{suffix}",
+        forecasts_dir / f"tft_{config}_s{seed}_val.parquet",
+    )
+
+
+def ensemble_path(config: str, dev: bool = False) -> Path:
+    """Parquet del pronóstico principal de la config. (media de semillas, D-26)."""
+    forecasts_dir = FORECASTS_DIR.parent / "forecasts_dev" if dev else FORECASTS_DIR
+    return forecasts_dir / f"tft_{config}_val.parquet"
+
+
+# ─── Experimento completo ──────────────────────────────────────────────────────
+
+
+def run_experiment(
+    config: str,
+    seed: int,
+    dev: bool = False,
+    max_steps: int | None = None,
+) -> dict:
+    """Fit + predicción de las 13 ventanas + WRMSSE + guardado + MLflow de un `(config, seed)`.
+
+    Siempre sobre `splits.validation_windows()` (nunca test, D-21).
+
+    Returns:
+        Diccionario con `config`, `seed`, `wrmsse`, `wrmsse_by_level`,
+        `n_rows_train`, `n_series`, `panel_seconds`, `train_seconds`,
+        `predict_seconds`, `peak_ram_mb`, `gpu_peak_mb`, `model_path` y
+        `forecasts_path`.
+
+    Raises:
+        TftError: si `verify_forecasts` falla sobre el pronóstico generado.
+    """
+    windows = splits.validation_windows()
+    logger.info(
+        "=== run_experiment TFT: config=%s | seed=%d | dev=%s ===", config, seed, dev
+    )
+    nf, meta = fit(config, seed, dev=dev, max_steps=max_steps)
+
+    t0 = time.perf_counter()
+    forecasts = predict_windows(nf, config, windows, dev=dev)
+    predict_seconds = time.perf_counter() - t0
+    if not baseline_lgbm.verify_forecasts(forecasts, windows):
+        raise TftError(
+            "Los forecasts generados no pasaron `verify_forecasts`; ver los "
+            "ERROR anteriores."
+        )
+    peak_ram_mb = max(meta["peak_ram_mb"], _peak_ram_mb())
+
+    evaluator = WrmsseEvaluator.from_artifact(scope="validation")
+    metrics = baseline_lgbm.evaluate(forecasts, evaluator)
+
+    model_dir, forecasts_path = artifact_paths(config, seed, dev=dev)
+    if model_dir.exists():
+        shutil.rmtree(model_dir)
+    model_dir.parent.mkdir(parents=True, exist_ok=True)
+    # `save_dataset=False`: el dataset de train (decenas de millones de filas)
+    # se reconstruye desde `features_final`; guardarlo solo duplicaría disco.
+    nf.save(path=str(model_dir), save_dataset=False, overwrite=True)
+    forecasts_path.parent.mkdir(parents=True, exist_ok=True)
+    forecasts.write_parquet(forecasts_path)
+
+    futr_list, _ = tft_data.tft_exog_columns(config)
+    with tracking.start_baseline_run(
+        name=f"tft_{config}_s{seed}", experiment=MLFLOW_EXPERIMENT_DL
+    ):
+        tracking.log_design(
+            config=config,
+            model="tft",
+            objective=_OBJECTIVE,
+            feature_columns=[*futr_list, *meta["stat_list"]],
+            train_start=meta["train_start"],
+            train_end=meta["train_end"],
+            n_rows=meta["n_rows_train"],
+        )
+        mlflow.log_params(
+            {
+                "tft_seed": seed,
+                "tft_val_size": TFT_VAL_SIZE,
+                "tft_n_series": meta["n_series"],
+                "tft_n_series_excluded_short": meta["n_series_excluded_short"],
+                "tft_dev": dev,
+                **{f"tft_{k}": v for k, v in _model_params(max_steps).items()},
+            }
+        )
+        tracking.log_wrmsse(metrics["wrmsse_by_level"], metrics["wrmsse"])
+        system_metrics = {
+            "train_seconds": meta["train_seconds"],
+            "panel_seconds": meta["panel_seconds"],
+            "predict_seconds": predict_seconds,
+            "peak_ram_mb": peak_ram_mb,
+        }
+        if meta["gpu_peak_mb"] is not None:
+            system_metrics["gpu_peak_mb"] = meta["gpu_peak_mb"]
+        if meta["steps"] is not None:
+            system_metrics["steps"] = float(meta["steps"])
+        mlflow.log_metrics(system_metrics)
+
+    logger.info(
+        "  ✓ run_experiment TFT completo: config=%s | seed=%d | WRMSSE=%.6f | "
+        "train=%.1fs | predict=%.1fs | pico RAM≈%.0f MB",
+        config,
+        seed,
+        metrics["wrmsse"],
+        meta["train_seconds"],
+        predict_seconds,
+        peak_ram_mb,
+    )
+    return {
+        "config": config,
+        "seed": seed,
+        "wrmsse": metrics["wrmsse"],
+        "wrmsse_by_level": metrics["wrmsse_by_level"],
+        "n_rows_train": meta["n_rows_train"],
+        "n_series": meta["n_series"],
+        "panel_seconds": meta["panel_seconds"],
+        "train_seconds": meta["train_seconds"],
+        "predict_seconds": predict_seconds,
+        "peak_ram_mb": peak_ram_mb,
+        "gpu_peak_mb": meta["gpu_peak_mb"],
+        "model_path": str(model_dir),
+        "forecasts_path": str(forecasts_path),
+    }
+
+
+# ─── Ensamble de semillas ──────────────────────────────────────────────────────
+
+
+def ensemble_seeds(
+    config: str, seeds: Sequence[int] = TFT_SEEDS, dev: bool = False
+) -> dict:
+    """Media del `forecast` de las semillas = pronóstico principal de la config. (D-26).
+
+    Lee `tft_{config}_s{seed}_val.parquet` de cada semilla, promedia el
+    `forecast` por `(origin_d, item_id, store_id, date)`, guarda el resultado
+    como `tft_{config}_val.parquet` (mismo esquema) y evalúa su WRMSSE. Evalúa
+    también cada semilla por separado para reportar la dispersión.
+
+    Returns:
+        `{"config", "seeds", "wrmsse", "wrmsse_by_level", "wrmsse_by_seed",
+        "wrmsse_seed_std", "forecasts_path"}`.
+
+    Raises:
+        TftError: si falta algún parquet de semilla, o si las semillas no
+            cubren exactamente las mismas filas.
+    """
+    seeds = list(seeds)
+    if not seeds:
+        raise TftError("`seeds` está vacío.")
+    frames = []
+    for seed in seeds:
+        _, path = artifact_paths(config, seed, dev=dev)
+        if not path.exists():
+            raise TftError(f"Falta el pronóstico de la semilla {seed}: {path}.")
+        frames.append(pl.read_parquet(path))
+
+    key_and_meta = [c for c in _OUTPUT_COLUMNS if c != "forecast"]
+    stacked = pl.concat(frames)
+    ensemble = stacked.group_by(
+        [c for c in key_and_meta if c not in ("config", "objective")]
+    ).agg(
+        pl.col("forecast").mean().alias("forecast"),
+        pl.len().alias("_n"),
+    )
+    if ensemble["_n"].min() != len(seeds) or ensemble["_n"].max() != len(seeds):
+        raise TftError(
+            "Las semillas no cubren las mismas filas (origin_d, item_id, "
+            "store_id, date); no se puede promediar."
+        )
+    ensemble = (
+        ensemble.drop("_n")
+        .with_columns(
+            pl.lit(config).alias("config"), pl.lit(_OBJECTIVE).alias("objective")
+        )
+        .select(_OUTPUT_COLUMNS)
+        .sort(["origin_d", "item_id", "store_id", "date"])
+    )
+
+    evaluator = WrmsseEvaluator.from_artifact(scope="validation")
+    metrics = baseline_lgbm.evaluate(ensemble, evaluator)
+    by_seed = {
+        seed: baseline_lgbm.evaluate(frame, evaluator)["wrmsse"]
+        for seed, frame in zip(seeds, frames)
+    }
+    values = list(by_seed.values())
+    mean = sum(values) / len(values)
+    std = (
+        (sum((v - mean) ** 2 for v in values) / (len(values) - 1)) ** 0.5
+        if len(values) > 1
+        else 0.0
+    )
+
+    out_path = ensemble_path(config, dev=dev)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    ensemble.write_parquet(out_path)
+
+    with tracking.start_baseline_run(
+        name=f"tft_{config}_ensemble", experiment=MLFLOW_EXPERIMENT_DL
+    ):
+        mlflow.log_params(
+            {
+                "config": config,
+                "model": "tft_ensemble",
+                "seeds": ",".join(map(str, seeds)),
+            }
+        )
+        tracking.log_wrmsse(metrics["wrmsse_by_level"], metrics["wrmsse"])
+        mlflow.log_metrics(
+            {f"wrmsse_seed_{s}": v for s, v in by_seed.items()}
+            | {"wrmsse_seed_std": std}
+        )
+    logger.info(
+        "  ✓ Ensamble TFT %s (semillas %s): WRMSSE=%.6f | por semilla=%s | std=%.6f",
+        config,
+        seeds,
+        metrics["wrmsse"],
+        {s: round(v, 6) for s, v in by_seed.items()},
+        std,
+    )
+    return {
+        "config": config,
+        "seeds": seeds,
+        "wrmsse": metrics["wrmsse"],
+        "wrmsse_by_level": metrics["wrmsse_by_level"],
+        "wrmsse_by_seed": by_seed,
+        "wrmsse_seed_std": std,
+        "forecasts_path": str(out_path),
+    }
+
+
+# ─── Resumen legible ────────────────────────────────────────────────────────────
+
+
+def print_summary(result: dict) -> None:
+    """Imprime el WRMSSE global y por nivel de un resultado de `run_experiment`."""
+    print(f"\n  TFT config={result['config']} | seed={result['seed']}")
+    print(f"    WRMSSE global: {result['wrmsse']:.6f}")
+    for level in sorted(result["wrmsse_by_level"]):
+        print(f"    L{level:2d}: {result['wrmsse_by_level'][level]:.6f}")
+    gpu = result["gpu_peak_mb"]
+    print(
+        f"    filas train={result['n_rows_train']:,} | series={result['n_series']:,} | "
+        f"panel={result['panel_seconds']:.1f}s | fit={result['train_seconds']:.1f}s | "
+        f"predict={result['predict_seconds']:.1f}s | pico RAM≈{result['peak_ram_mb']:.0f} MB"
+        + (f" | pico GPU≈{gpu:.0f} MB" if gpu is not None else "")
+    )
+
+
+# ─── CLI ────────────────────────────────────────────────────────────────────────
+
+
+def main() -> None:
+    """Entrena (o verifica) el TFT de una configuración A/B, o ensambla semillas."""
+    parser = argparse.ArgumentParser(
+        description="TFT directo a h=28, Config. A vs. B (Sprint S4)."
+    )
+    parser.add_argument("--config", choices=("A", "B"), default="A")
+    parser.add_argument("--seed", type=int, default=TFT_SEEDS[0])
+    parser.add_argument(
+        "--dev",
+        action="store_true",
+        help="usa el feature store de desarrollo (FOODS_3)",
+    )
+    parser.add_argument(
+        "--max-steps", type=int, default=None, help="acorta el entrenamiento (smoke)"
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="reentrena/reensambla aunque ya exista"
+    )
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="solo verifica que el artefacto existe y es cargable",
+    )
+    parser.add_argument(
+        "--ensemble", action="store_true", help="promedia las semillas de --seeds"
+    )
+    parser.add_argument(
+        "--seeds",
+        default=",".join(str(s) for s in TFT_SEEDS),
+        help="semillas separadas por coma para --ensemble",
+    )
+    args = parser.parse_args()
+
+    model_dir, forecasts_path = artifact_paths(args.config, args.seed, dev=args.dev)
+    target = ensemble_path(args.config, dev=args.dev) if args.ensemble else model_dir
+
+    if args.check_only:
+        if not target.exists():
+            logger.error("No existe el artefacto %s.", target)
+            sys.exit(1)
+        if not args.ensemble:
+            try:
+                from neuralforecast import NeuralForecast
+
+                NeuralForecast.load(path=str(model_dir))
+            except Exception as exc:  # noqa: BLE001
+                logger.error("El modelo %s no es cargable: %s", model_dir, exc)
+                sys.exit(1)
+        logger.info("  ✓ Artefacto íntegro: %s", target)
+        sys.exit(0)
+
+    if target.exists() and not args.force:
+        logger.info("%s ya existe. Usar --force para regenerar.", target)
+        sys.exit(0)
+
+    try:
+        if args.ensemble:
+            seeds = [int(s) for s in args.seeds.split(",") if s.strip()]
+            result = ensemble_seeds(args.config, seeds, dev=args.dev)
+            print(
+                f"\n  TFT {args.config} ensamble {seeds}: WRMSSE={result['wrmsse']:.6f}"
+            )
+            print(
+                f"    por semilla: {result['wrmsse_by_seed']} | std={result['wrmsse_seed_std']:.6f}"
+            )
+        else:
+            result = run_experiment(
+                args.config, args.seed, dev=args.dev, max_steps=args.max_steps
+            )
+            print_summary(result)
+    except (TftError, tft_data.TftDataError, dataset.DatasetError) as exc:
+        logger.error(str(exc))
+        sys.exit(1)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    if sys.platform == "win32":
+        # La consola de Windows suele usar cp1252, que no cubre los símbolos
+        # ✓/✗/⚠ que este módulo escribe en logs y en print_summary.
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    main()
