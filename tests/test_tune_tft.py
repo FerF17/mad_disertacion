@@ -35,7 +35,6 @@ _FIXED = {
     "learning_rate": 1e-3,
     "dropout": 0.1,
     "input_size": 112,
-    "windows_batch_size": 2048,
 }
 
 
@@ -92,7 +91,7 @@ class TestSearchSpace:
             assert 1e-4 <= p["learning_rate"] <= 3e-3
             assert 0.0 <= p["dropout"] <= 0.3
             assert p["input_size"] in (56, 112, 168)
-            assert p["windows_batch_size"] in (1024, 2048, 4096)
+            assert "windows_batch_size" not in p  # fijo en TFT_PARAMS (D-27)
             assert TFT_PARAMS["n_head"] == 4 and p["hidden_size"] % 4 == 0
 
 

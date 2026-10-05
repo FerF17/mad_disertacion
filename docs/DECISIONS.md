@@ -1458,14 +1458,22 @@ reglas de D-24.
   validaciones máximas 30 → 15 y tolerancia antes de parar 500 → 600 pasos.
   Peor caso por run de Config. B (3.000 pasos): ~47 → ~31 min; 6 runs finales
   ~3,1 h en serie.
-- **`windows_batch_size` no se toca a mano:** cambia la dinámica de
-  aprendizaje (ruido del gradiente), por lo que pasa al espacio de búsqueda de
-  Optuna (Fase 4) en lugar de fijarse por costo.
+- **`windows_batch_size` queda fijo en 1.024** (corregido el 2026-10-05).
+  La idea inicial era incluirlo en Optuna, porque cambia la dinámica de
+  aprendizaje. Pero el chequeo de la esquina más cara del espacio sobre la
+  Config. B en el M5 completo (`hidden_size=128`, `input_size=168`,
+  `windows_batch_size=4096`, `--fit-only`) dio **CUDA OOM con 121 GB en uso**.
+  La memoria escala ~ `windows_batch_size` × `hidden_size` × (`input_size` +
+  28): 4.096 o 2.048 con 128/168 no caben (~300 / ~160 GB estimados). Como
+  los ganadores de A se congelan para B (D-26), el espacio debe ser viable en
+  B, así que se priorizó la capacidad del modelo y se fijó el batch. Peor caso
+  restante (1.024/128/168): ~80 GB estimados en B, pendiente de medir.
 - **Paralelismo:** Optuna (Fase 4) con 4 workers, uno por GPU, sobre un
   almacenamiento compartido, y los runs finales repartidos entre las 4 GPUs.
 - **HPO de la Fase 4 (`src/models/tune_tft.py`):** 32 trials de
   `TFT_TUNE_MAX_STEPS = 1.500` pasos (hasta 7 validaciones con
-  `val_check_steps=200`, paciencia 3 activa) en FOODS_3 y Config. A: basta
+  `val_check_steps=200`, paciencia 3 activa) en FOODS_3 y Config. A, con 4
+  hiperparámetros (`hidden_size`, `learning_rate`, `dropout`, `input_size`): basta
   para ordenar configuraciones, no para converger, y 32 × ≤1.500 pasos repartidos
   en 4 GPU cabe en el presupuesto. `MedianPruner(n_startup_trials=5,
   n_warmup_steps=400)` sobre el `global_step`; TPE con semilla `42 + worker` y

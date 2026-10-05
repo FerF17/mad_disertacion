@@ -22,9 +22,11 @@ el mismo error sobre las mismas ventanas del holdout y el mismo scaler.
 Espacio de búsqueda (exacto)
 -----------------------------
 `hidden_size` ∈ {32, 64, 128}, `learning_rate` log-uniforme [1e-4, 3e-3],
-`dropout` uniforme [0, 0,3], `input_size` ∈ {56, 112, 168},
-`windows_batch_size` ∈ {1024, 2048, 4096}. `n_head` se queda en 4 (divide a los
-tres `hidden_size`); el resto sale de `TFT_PARAMS`. Cada trial usa
+`dropout` uniforme [0, 0,3], `input_size` ∈ {56, 112, 168}. `n_head` se queda
+en 4 (divide a los tres `hidden_size`); el resto sale de `TFT_PARAMS`.
+`windows_batch_size` queda fijo en 1.024: con 4.096 (o 2.048) junto a
+`hidden_size=128` e `input_size=168`, la Config. B (55 `futr_exog`) no cabe en
+la H200 (OOM medido a 121 GB), y los ganadores de A se congelan para B (D-27). Cada trial usa
 `TFT_TUNE_MAX_STEPS` pasos (1.500 → hasta 7 validaciones; la paciencia sigue
 activa).
 
@@ -114,15 +116,12 @@ class TuneError(RuntimeError):
 
 
 def suggest_params(trial: optuna.trial.BaseTrial) -> dict:
-    """Muestrea los 5 hiperparámetros tuneados (`TFT_TUNED_KEYS`) de un trial."""
+    """Muestrea los 4 hiperparámetros tuneados (`TFT_TUNED_KEYS`) de un trial."""
     return {
         "hidden_size": trial.suggest_categorical("hidden_size", [32, 64, 128]),
         "learning_rate": trial.suggest_float("learning_rate", 1e-4, 3e-3, log=True),
         "dropout": trial.suggest_float("dropout", 0.0, 0.3),
         "input_size": trial.suggest_categorical("input_size", [56, 112, 168]),
-        "windows_batch_size": trial.suggest_categorical(
-            "windows_batch_size", [1024, 2048, 4096]
-        ),
     }
 
 
@@ -359,7 +358,6 @@ def trials_frame(study: optuna.Study) -> pl.DataFrame:
         "param_learning_rate": pl.Float64,
         "param_dropout": pl.Float64,
         "param_input_size": pl.Int64,
-        "param_windows_batch_size": pl.Int64,
         "duration_seconds": pl.Float64,
         "last_step": pl.Int64,
     }
@@ -372,7 +370,7 @@ def write_best_params(
     dev: bool = True,
     max_steps: int = TFT_TUNE_MAX_STEPS,
 ) -> dict:
-    """Escribe el JSON con los 5 hiperparámetros ganadores + metadatos.
+    """Escribe el JSON con los 4 hiperparámetros ganadores + metadatos.
 
     Forma: `{"params": {5 claves}, "best_value", "best_trial_number",
     "n_complete", "n_pruned", "study_name", "date", "tft_tune_max_steps",

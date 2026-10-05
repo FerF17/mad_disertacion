@@ -440,7 +440,6 @@ TFT_TUNED_KEYS: tuple[str, ...] = (
     "learning_rate",
     "dropout",
     "input_size",
-    "windows_batch_size",
 )
 # Pasos por trial de tuning: con val_check_steps=200 son hasta 7 validaciones
 # (paciencia 3 sigue activa). Mucho menos que `TFT_PARAMS["max_steps"]`: basta

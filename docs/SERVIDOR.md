@@ -247,7 +247,7 @@ sí es un target para correr en local.
 trials de 1.500 pasos repartidos en 4 workers, uno por GPU, sobre un journal
 compartido de Optuna (`results/tuning/tft_A_dev.journal`). Espacio:
 `hidden_size` {32, 64, 128}, `learning_rate` log [1e-4, 3e-3], `dropout`
-[0, 0,3], `input_size` {56, 112, 168}, `windows_batch_size` {1024, 2048, 4096}.
+[0, 0,3], `input_size` {56, 112, 168}; `windows_batch_size` fijo en 1.024 (D-27).
 
 ```bash
 # 0) Una sola vez: el subset de desarrollo (FOODS_3) debe existir.

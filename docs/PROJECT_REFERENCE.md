@@ -1065,7 +1065,8 @@ inferencia grandes; peor caso ~31 min por run de B (D-27).
 `TFT_TUNE_MAX_STEPS=1.500` pasos en 4 workers (1 por GPU, `make tft-tune`),
 `JournalStorage` de archivo (`results/tuning/tft_A_dev.journal`), TPE +
 `MedianPruner`; espacio: `hidden_size`, `learning_rate`, `dropout`,
-`input_size`, `windows_batch_size`. Objetivo: mínimo `val_loss` del holdout
+`input_size` (`windows_batch_size` fijo en 1.024: con 4.096 la Config. B
+no cabe en la GPU, D-27). Objetivo: mínimo `val_loss` del holdout
 de early stopping (nov-dic 2014; las ventanas de 2015 no se usan).
 `make tft-tune-summary` escribe `results/tuning/tft_best_params.json` y
 `tft_trials.csv` más las figuras `tft_tuning_*.png`; `tft._model_params`

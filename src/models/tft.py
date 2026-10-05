@@ -44,7 +44,7 @@ Hiperparámetros fijos, idénticos en A y B (D-19)
 `_model_params()` no recibe `config`: es la salvaguarda estructural de que el
 único factor que varía entre brazos son las covariables (`futr_exog`).
 `assert_hyperparameters_are_config_invariant` hace el criterio ejecutable.
-`TFT_PARAMS` (`src/config.py`) se complementa con los 5 hiperparámetros que
+`TFT_PARAMS` (`src/config.py`) se complementa con los 4 hiperparámetros que
 tunea Optuna en la Fase 4 (`src/models/tune_tft.py`): si existe
 `results/tuning/tft_best_params.json`, `_model_params` los aplica por igual a A
 y B (ver `load_tuned_params`).
