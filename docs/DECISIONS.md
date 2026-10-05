@@ -699,6 +699,47 @@ resultados idénticos entre ejecuciones sin `deterministic=True`).
 
 ---
 
+## H-20 · Benchmark del TFT en la H200: la validación, no el entrenamiento, domina el coste
+
+**Sprint S4 (2026-10-05) · Hallazgo de cómputo — Fase 3**
+
+Tres corridas de `python -m src.models.tft --config B --seed 1 --max-steps
+300` sobre el M5 completo (25.837.315 filas de train, 29.107 series en el
+fit, 55 `futr_exog`, 23 `stat_exog`), con `val_check_steps=100` (3
+validaciones):
+
+| Corrida | Cambio | Fit | Predict (13 ventanas) | Pico GPU | Pico RAM |
+|---|---|---:|---:|---:|---:|
+| 1 | defaults de inferencia de `neuralforecast` | 401,8 s | 258,3 s | 22,3 GB | 36,6 GB |
+| 2 | `valid_batch_size=512`, `inference_windows_batch_size=4096`, TF32 | 284,0 s | 79,3 s | 29,2 GB | 37,6 GB |
+| 3 | = 2, con el cronómetro de validación corregido | 284,4 s | 79,2 s | 29,2 GB | 37,4 GB |
+
+- **Desglose (corrida 3):** 0,312 s/paso de entrenamiento puro; **~64 s por
+  validación** (190,8 s / 3), el **67% del fit**. Cada validación recorre
+  ~844k ventanas (29.107 series × 29 ventanas del holdout de 56 días) y
+  cuesta lo mismo que ~200 pasos de entrenamiento.
+- **Causa del coste de la corrida 1:** `neuralforecast` 3.2.1 usa por defecto
+  `valid_batch_size = batch_size` (32 series) e `inference_windows_batch_size
+  = windows_batch_size`: la validación recorría ~910 lotes muy chicos.
+  Ninguno de los dos cambia el modelo: el `val_loss` es una media ponderada
+  por número de ventanas (`on_validation_epoch_end`).
+- **Reproducibilidad:** las corridas 2 y 3 dieron el mismo WRMSSE (0,954549)
+  y el mismo mejor `val_loss` (5,7142): con la misma semilla, el TFT es
+  determinista en la H200. La diferencia 1 → 2 (1,0558 → 0,9545) se debe a
+  TF32, que cambia levemente la aritmética del entrenamiento y, a 300 pasos,
+  mueve mucho el resultado. Esos WRMSSE no tienen lectura de modelo (300
+  pasos).
+- **Bugs de instrumentación corregidos:** `pasos=None` (se leía
+  `trainer.global_step` tras el fit) y `validaciones=0` (`NeuralForecast.fit`
+  entrena un `deepcopy` del modelo; el callback leído era el original). Test
+  de regresión en `tests/test_tft.py`.
+- **El servidor tiene 4 GPUs** (`CUDA_VISIBLE_DEVICES: [0,1,2,3]`), todas
+  libres; el TFT usa una (`devices=1`).
+
+**Consecuencia:** D-27.
+
+---
+
 ## D-01 · La capa base del Feature Store no contiene features derivados
 
 **Sprint S1 · Decisión de arquitectura**
@@ -1402,6 +1443,32 @@ reportando además la dispersión por semilla.
 empaquetado (`models/*.ckpt`, pronósticos); memoria y tiempo de S4 se miden
 aparte (H-17). Cualquier variante de covariables derivada de H-16 sigue las
 reglas de D-24.
+
+---
+
+## D-27 · Ajustes de coste del TFT tras el benchmark (H-20)
+
+**Sprint S4 (2026-10-05) · Decisión de ingeniería**
+
+- **Inferencia:** `valid_batch_size=512` e `inference_windows_batch_size=4096`
+  en `TFT_PARAMS`. No cambian el modelo ni el `val_loss` (H-20).
+- **TF32** (`torch.set_float32_matmul_precision("high")`) en todos los runs:
+  se aplica por igual a A, B y todas las semillas, así que no sesga H₁.
+- **`val_check_steps` 100 → 200 y `early_stop_patience_steps` 5 → 3:**
+  validaciones máximas 30 → 15 y tolerancia antes de parar 500 → 600 pasos.
+  Peor caso por run de Config. B (3.000 pasos): ~47 → ~31 min; 6 runs finales
+  ~3,1 h en serie.
+- **`windows_batch_size` no se toca a mano:** cambia la dinámica de
+  aprendizaje (ruido del gradiente), por lo que pasa al espacio de búsqueda de
+  Optuna (Fase 4) en lugar de fijarse por costo.
+- **Paralelismo:** Optuna (Fase 4) con 4 workers, uno por GPU, sobre un
+  almacenamiento compartido, y los runs finales repartidos entre las 4 GPUs.
+
+**Alternativas descartadas:** `val_check_steps=300` con paciencia 2 (~26 min
+por run, pero el early stopping podría parar hasta 300 pasos lejos del
+óptimo); reducir el holdout a 28 días (una sola ventana por serie: validación
+29 veces más barata, pero con un `val_loss` concentrado en diciembre y mucho
+más ruidoso).
 
 ---
 

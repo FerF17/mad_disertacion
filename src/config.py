@@ -409,11 +409,13 @@ TFT_PARAMS: dict = {
     # validación de ~29.000 series.
     "valid_batch_size": 512,
     "inference_windows_batch_size": 4_096,
-    # Frecuencia de evaluación sobre el holdout de `TFT_VAL_SIZE`.
-    "val_check_steps": 100,
-    # 5 evaluaciones sin mejora (500 pasos) antes de parar: evita parar en un
+    # Frecuencia de evaluación sobre el holdout de `TFT_VAL_SIZE`. Cada
+    # validación del M5 completo cuesta ~64 s (≈200 pasos de train a 0,31
+    # s/paso, H200): con 100 se iba el 67% del fit en validar (D-27).
+    "val_check_steps": 200,
+    # 3 evaluaciones sin mejora (600 pasos) antes de parar: evita parar en un
     # mínimo local ruidoso (análogo a LGBM_EARLY_STOPPING_ROUNDS).
-    "early_stop_patience_steps": 5,
+    "early_stop_patience_steps": 3,
     "scaler_type": "robust",  # normaliza por ventana; robusto a picos de ventas
     # Series con historia más corta que `input_size` (altas de 2015) se rellenan.
     "start_padding_enabled": True,

@@ -1054,7 +1054,11 @@ ventanas de reporte (H-15).
 
 **Fase 3 — Benchmark de coste.** Depuración en `FOODS_3` en CPU local (pocas
 épocas); luego medir tiempo/época y memoria en la H200 antes de comprometer
-runs largos (las cifras de S1–S3 no aplican, H-17).
+runs largos (las cifras de S1–S3 no aplican, H-17). **Hecho (2026-10-05):**
+Config. B sobre el M5 completo, 0,312 s/paso y ~64 s por validación, picos
+de 29,2 GB de GPU y ~37,5 GB de RAM, determinista con la misma semilla
+(H-20). De ahí `val_check_steps=200`, paciencia 3, TF32 y lotes de
+inferencia grandes; peor caso ~31 min por run de B (D-27).
 
 **Fase 4 — HPO con Optuna (`src/models/tune_tft.py`).** En la H200 sobre
 `FOODS_3`, solo Config. A; los valores se congelan para B (D-26).
