@@ -290,6 +290,14 @@ class TestPaths:
         assert Path(run.result["forecasts_path"]).exists()
         assert run.result["n_series"] == len(_SERIES)
 
+    def test_fit_reports_steps_and_validation_timing(self, run):
+        # Regresión: `NeuralForecast.fit` entrena un deepcopy; el timer leído
+        # debe ser el del modelo ajustado (no el original, que queda en 0).
+        assert run.result["steps"] == _TINY_PARAMS["max_steps"]
+        assert run.result["n_validations"] >= 1
+        assert run.result["val_seconds"] > 0
+        assert run.result["best_val_step"] is not None
+
 
 # ─── (e) Ensamble de semillas ──────────────────────────────────────────────────
 
@@ -374,7 +382,7 @@ class TestHyperparameterInvariance:
 class TestTrainingSummary:
     def test_derives_steps_timings_and_best_validation(self):
         out = tft._training_summary(
-            train_traj=[(1, 0.9), (150, 0.5), (300, 0.4)],
+            train_traj=[(0, 0.9), (149, 0.5), (299, 0.4)],
             valid_traj=[(100, 0.8), (200, 0.6), (300, 0.7)],
             train_seconds=400.0,
             val_seconds=100.0,

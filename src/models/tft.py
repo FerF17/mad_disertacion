@@ -380,7 +380,10 @@ def _training_summary(
     """
     train_traj = list(train_traj or [])
     valid_traj = [(int(s), float(v)) for s, v in (valid_traj or [])]
-    steps = _last_step(train_traj)
+    # `train_trajectories` registra el `global_step` ANTES de incrementarlo
+    # (base 0): el nº de pasos es el último + 1.
+    last = _last_step(train_traj)
+    steps = last + 1 if last is not None else None
     if steps is None:
         steps = fallback_steps
     if n_validations is None:
@@ -509,6 +512,10 @@ def fit(
 
     model0 = nf.models[0]
     trainer = getattr(model0, "trainer", None)
+    # `NeuralForecast.fit` entrena un `deepcopy` del modelo: el callback que
+    # acumuló los tiempos es la copia que quedó en el modelo ajustado.
+    fitted_cbs = (getattr(model0, "trainer_kwargs", None) or {}).get("callbacks") or []
+    timer = next((cb for cb in fitted_cbs if type(cb) is type(timer)), timer)
     summary = _training_summary(
         getattr(model0, "train_trajectories", None),
         getattr(model0, "valid_trajectories", None),
@@ -829,6 +836,11 @@ def run_experiment(
         "predict_seconds": predict_seconds,
         "peak_ram_mb": peak_ram_mb,
         "gpu_peak_mb": meta["gpu_peak_mb"],
+        "steps": meta["steps"],
+        "n_validations": meta["n_validations"],
+        "val_seconds": meta["val_seconds"],
+        "sec_per_step": meta["sec_per_step"],
+        "best_val_step": meta["best_val_step"],
         "model_path": str(model_dir),
         "forecasts_path": str(forecasts_path),
     }
