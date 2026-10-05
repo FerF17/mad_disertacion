@@ -1467,7 +1467,15 @@ reglas de D-24.
   28): 4.096 o 2.048 con 128/168 no caben (~300 / ~160 GB estimados). Como
   los ganadores de A se congelan para B (D-26), el espacio debe ser viable en
   B, así que se priorizó la capacidad del modelo y se fijó el batch. Peor caso
-  restante (1.024/128/168): ~80 GB estimados en B, pendiente de medir.
+  restante (1.024/128/168) **medido en B: 82,9 GB de GPU, 0,92 s/paso y
+  ~139 s por validación** (peor caso de un run final de B: ~81 min).
+- **Sanity check de Lightning desactivado** (`num_sanity_val_steps=0`):
+  `neuralforecast` 3.2.1 no lo desactiva, y sus 2 lotes de validación entraban
+  en `valid_trajectories` como `(paso 0, val_loss parcial)`. En el chequeo de
+  la esquina aparecía como "mejor val_loss@paso 0", y habría contaminado el
+  objetivo de Optuna (mínimo de esa lista). `_training_summary` descarta
+  además cualquier entrada del paso 0. Las cifras de H-20 no cambian (el
+  mejor val_loss era el del paso 300).
 - **Paralelismo:** Optuna (Fase 4) con 4 workers, uno por GPU, sobre un
   almacenamiento compartido, y los runs finales repartidos entre las 4 GPUs.
 - **HPO de la Fase 4 (`src/models/tune_tft.py`):** 32 trials de

@@ -304,6 +304,16 @@ class TestPaths:
         assert run.result["n_validations"] >= 1
         assert run.result["val_seconds"] > 0
         assert run.result["best_val_step"] is not None
+        # Sin sanity check: ninguna validación en el paso 0.
+        assert run.result["best_val_step"] > 0
+
+    def test_training_summary_drops_sanity_check_entry(self):
+        out = tft._training_summary(
+            [(0, 1.0), (199, 0.5)], [(0, 0.1), (200, 0.6)], 10.0, 2.0
+        )
+        assert out["best_val_step"] == 200
+        assert out["best_val_loss"] == pytest.approx(0.6)
+        assert out["valid_trajectory"] == [(200, 0.6)]
 
 
 # ─── (e) Ensamble de semillas ──────────────────────────────────────────────────

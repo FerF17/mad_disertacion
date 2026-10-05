@@ -385,6 +385,10 @@ def _build_neuralforecast(
         devices=1,
         enable_model_summary=False,
         logger=False,
+        # Sin sanity check de Lightning: sus 2 batches de validación entran en
+        # `valid_trajectories` como (paso 0, val_loss parcial) y contaminarían
+        # el mejor val_loss (y el objetivo de Optuna) con un valor no comparable.
+        num_sanity_val_steps=0,
         # neuralforecast añade su EarlyStopping a esta misma lista.
         callbacks=[timer, *(extra_callbacks or [])],
         **params,
@@ -427,7 +431,9 @@ def _training_summary(
         y `valid_trajectory`.
     """
     train_traj = list(train_traj or [])
-    valid_traj = [(int(s), float(v)) for s, v in (valid_traj or [])]
+    # Defensa: una entrada en el paso 0 solo puede venir de un sanity check
+    # (val_loss sobre 2 batches, no comparable); nunca es una validación real.
+    valid_traj = [(int(s), float(v)) for s, v in (valid_traj or []) if int(s) > 0]
     # `train_trajectories` registra el `global_step` ANTES de incrementarlo
     # (base 0): el nº de pasos es el último + 1.
     last = _last_step(train_traj)
