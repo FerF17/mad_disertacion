@@ -1061,7 +1061,15 @@ de 29,2 GB de GPU y ~37,5 GB de RAM, determinista con la misma semilla
 inferencia grandes; peor caso ~31 min por run de B (D-27).
 
 **Fase 4 — HPO con Optuna (`src/models/tune_tft.py`).** En la H200 sobre
-`FOODS_3`, solo Config. A; los valores se congelan para B (D-26).
+`FOODS_3`, solo Config. A; los valores se congelan para B (D-26). 32 trials de
+`TFT_TUNE_MAX_STEPS=1.500` pasos en 4 workers (1 por GPU, `make tft-tune`),
+`JournalStorage` de archivo (`results/tuning/tft_A_dev.journal`), TPE +
+`MedianPruner`; espacio: `hidden_size`, `learning_rate`, `dropout`,
+`input_size`, `windows_batch_size`. Objetivo: mínimo `val_loss` del holdout
+de early stopping (nov-dic 2014; las ventanas de 2015 no se usan).
+`make tft-tune-summary` escribe `results/tuning/tft_best_params.json` y
+`tft_trials.csv` más las figuras `tft_tuning_*.png`; `tft._model_params`
+aplica ese JSON, si existe, a A y B por igual (D-27, `docs/SERVIDOR.md`).
 
 **Fase 5 — Runs finales en el servidor.** TFT A y B × 3 semillas sobre el M5
 completo; **[GATE CRÍTICO]** en validación; luego evaluación conjunta única

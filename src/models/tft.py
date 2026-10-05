@@ -44,7 +44,10 @@ Hiperparámetros fijos, idénticos en A y B (D-19)
 `_model_params()` no recibe `config`: es la salvaguarda estructural de que el
 único factor que varía entre brazos son las covariables (`futr_exog`).
 `assert_hyperparameters_are_config_invariant` hace el criterio ejecutable.
-`TFT_PARAMS` (`src/config.py`) será sustituido por Optuna en la Fase 4.
+`TFT_PARAMS` (`src/config.py`) se complementa con los 5 hiperparámetros que
+tunea Optuna en la Fase 4 (`src/models/tune_tft.py`): si existe
+`results/tuning/tft_best_params.json`, `_model_params` los aplica por igual a A
+y B (ver `load_tuned_params`).
 
 Semillas (D-26)
 ----------------
@@ -68,13 +71,14 @@ from __future__ import annotations
 
 import argparse
 import gc
+import json
 import logging
 import shutil
 import sys
 import time
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Mapping, NamedTuple, Sequence
 
 import mlflow
 import polars as pl
@@ -88,6 +92,8 @@ from src.config import (
     MODELS_DIR,
     TFT_PARAMS,
     TFT_SEEDS,
+    TFT_TUNED_KEYS,
+    TFT_TUNED_PARAMS_PATH,
     TFT_VAL_SIZE,
 )
 from src.evaluation import tracking
@@ -131,18 +137,52 @@ class TftError(RuntimeError):
 # ─── Hiperparámetros: función pura, nunca de `config` ─────────────────────────
 
 
-def _model_params(max_steps: int | None = None) -> dict:
+# Los valores tuneados se anuncian una sola vez por proceso (INFO).
+_tuned_params_logged = False
+
+
+def load_tuned_params(path: Path | None = None) -> dict:
+    """Lee los hiperparámetros tuneados de Optuna (Fase 4), o `{}` si no existen.
+
+    El JSON tiene la forma `{"params": {...}, ...metadatos}` (lo escribe
+    `tune_tft.write_best_params`). Solo se devuelven las claves de
+    `TFT_TUNED_KEYS`: nada más puede colarse desde el archivo. La ruta se
+    resuelve en tiempo de llamada para que los tests puedan redirigirla.
+    """
+    path = Path(path) if path is not None else Path(TFT_TUNED_PARAMS_PATH)
+    if not path.exists():
+        return {}
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    raw = payload.get("params", {})
+    return {k: raw[k] for k in TFT_TUNED_KEYS if k in raw}
+
+
+def _model_params(
+    max_steps: int | None = None, overrides: Mapping | None = None
+) -> dict:
     """Hiperparámetros del TFT, IDÉNTICOS en A y B (ver docstring del módulo).
 
     Deliberadamente no recibe `config`. `TFT_PARAMS` se copia (nunca se
-    muta). `max_steps` solo existe para acortar smokes/tests; si se pasa,
-    sustituye al de `TFT_PARAMS` y `val_check_steps`/paciencia se mantienen
-    (`neuralforecast` recorta `val_check_steps` a `max_steps`).
+    muta). Precedencia (de menor a mayor): `TFT_PARAMS` < valores tuneados de
+    `results/tuning/tft_best_params.json` (solo `TFT_TUNED_KEYS`, si el archivo
+    existe) < `overrides` < `max_steps`. `max_steps` solo existe para acortar
+    smokes/tests; `val_check_steps`/paciencia se mantienen (`neuralforecast`
+    recorta `val_check_steps` a `max_steps`). `overrides` lo usa el tuning
+    (`tune_tft.py`) para probar candidatos; nunca depende de la configuración.
 
     Returns:
         Diccionario con los hiperparámetros de `TFT_PARAMS` (sin la pérdida).
     """
+    global _tuned_params_logged
     params = dict(TFT_PARAMS)
+    tuned = load_tuned_params()
+    if tuned:
+        params.update(tuned)
+        if not _tuned_params_logged:
+            logger.info("  Hiperparámetros tuneados aplicados (Optuna): %s", tuned)
+            _tuned_params_logged = True
+    if overrides:
+        params.update(overrides)
     if max_steps is not None:
         params["max_steps"] = int(max_steps)
     return params
@@ -299,12 +339,20 @@ def _build_neuralforecast(
     seed: int,
     stat_list: Sequence[str],
     max_steps: int | None = None,
+    overrides: Mapping | None = None,
+    extra_callbacks: Sequence | None = None,
 ):
     """Instancia `NeuralForecast([TFT])` con los params fijos y las exógenas de `config`.
 
     Los imports de `neuralforecast` viven aquí dentro: la librería arrastra
     torch/lightning y solo hace falta al construir el modelo (no al usar los
     helpers de este módulo en tests de esquema).
+
+    Args:
+        overrides: hiperparámetros que sustituyen a `TFT_PARAMS` (ver
+            `_model_params`).
+        extra_callbacks: callbacks de Lightning adicionales (p. ej. el de poda
+            de Optuna). `NeuralForecast.fit` los copia con `deepcopy`.
 
     Returns:
         `(nf, timer)`: el `NeuralForecast` y el callback que mide el tiempo de
@@ -321,7 +369,7 @@ def _build_neuralforecast(
 
     timer = _make_validation_timer()
     futr_list, _ = tft_data.tft_exog_columns(config)
-    params = _model_params(max_steps)
+    params = _model_params(max_steps, overrides)
     model = TFT(
         h=M5_FORECAST_HORIZON,
         futr_exog_list=futr_list,
@@ -338,7 +386,7 @@ def _build_neuralforecast(
         enable_model_summary=False,
         logger=False,
         # neuralforecast añade su EarlyStopping a esta misma lista.
-        callbacks=[timer],
+        callbacks=[timer, *(extra_callbacks or [])],
         **params,
     )
     return NeuralForecast(models=[model], freq=_FREQ), timer
@@ -414,35 +462,35 @@ def _training_summary(
 # ─── Entrenamiento ──────────────────────────────────────────────────────────────
 
 
-def fit(
-    config: str,
-    seed: int,
-    dev: bool = False,
-    max_steps: int | None = None,
-) -> tuple[object, dict]:
-    """Un solo `NeuralForecast.fit` sobre el panel de train, con holdout propio (H-15).
+class TrainPanel(NamedTuple):
+    """Panel de train ya preparado (reutilizable entre fits, p. ej. en el tuning)."""
 
-    Args:
-        config: `"A"` o `"B"`.
-        seed: `random_seed` del modelo.
-        dev: si es `True`, usa el feature store de desarrollo (FOODS_3).
-        max_steps: cota de pasos; por defecto `TFT_PARAMS["max_steps"]`.
+    panel: pl.DataFrame
+    static_df: pl.DataFrame
+    stat_list: list[str]
+    train_start: date
+    train_end: date
+    n_rows: int
+    n_series: int
+    n_short: int
+    panel_seconds: float
 
-    Returns:
-        `(nf, meta)`: el `NeuralForecast` ajustado y un diccionario con
-        `n_rows_train`, `n_series` (series del fit), `n_series_excluded_short`,
-        `train_start`, `train_end`, `panel_seconds`, `train_seconds`, `peak_ram_mb`, `gpu_peak_mb`,
-        `steps` y `stat_list`.
+
+def prepare_train_panel(config: str, dev: bool = False, label: str = "") -> TrainPanel:
+    """Construye el panel de train, el `static_df` y el vocabulario de `stat_exog`.
+
+    Es la parte costosa y determinista de `fit` (no depende de la semilla ni de
+    los hiperparámetros), separada para que el tuning la construya UNA vez por
+    worker y la reutilice en todos los trials.
 
     Raises:
         TftError: si el panel de train contiene fechas posteriores a
             `M5_TRAIN_END` (el holdout de early stopping dejaría de estar
             dentro de train).
     """
-    futr_list, _ = tft_data.tft_exog_columns(config)
-
+    tag = f"[{config}{label}]"
     t0 = time.perf_counter()
-    logger.info("  [%s/s%d] Construyendo panel de train (dev=%s)...", config, seed, dev)
+    logger.info("  %s Construyendo panel de train (dev=%s)...", tag, dev)
     panel = tft_data.build_panel("train", config, dev=dev)
     train_start, train_end = panel["ds"].min(), panel["ds"].max()
     if train_end > date.fromisoformat(M5_TRAIN_END):
@@ -474,10 +522,9 @@ def fit(
     n_short = short_ids.height
     if n_short:
         logger.info(
-            "  [%s/s%d] %d serie(s) con < %d día(s) de train quedan fuera del fit "
+            "  %s %d serie(s) con < %d día(s) de train quedan fuera del fit "
             "(altas de los últimos %d días de 2014).",
-            config,
-            seed,
+            tag,
             n_short,
             min_days,
             min_days,
@@ -486,28 +533,57 @@ def fit(
     static_df = static_full.join(
         panel.select("unique_id").unique(), on="unique_id", how="semi"
     )
-    n_rows, n_series = panel.height, static_df.height
-    panel_seconds = time.perf_counter() - t0
+    return TrainPanel(
+        panel=panel,
+        static_df=static_df,
+        stat_list=stat_list,
+        train_start=train_start,
+        train_end=train_end,
+        n_rows=panel.height,
+        n_series=static_df.height,
+        n_short=n_short,
+        panel_seconds=time.perf_counter() - t0,
+    )
 
-    nf, timer = _build_neuralforecast(config, seed, stat_list, max_steps)
-    holdout = early_stopping_holdout_dates(train_end)
+
+def fit_on_panel(
+    prepared: TrainPanel,
+    config: str,
+    seed: int,
+    max_steps: int | None = None,
+    overrides: Mapping | None = None,
+    extra_callbacks: Sequence | None = None,
+) -> tuple[object, dict]:
+    """`NeuralForecast.fit` sobre un panel ya preparado (ver `fit` para `meta`).
+
+    No modifica ni libera `prepared`: el llamador decide cuándo soltarlo.
+    """
+    futr_list, _ = tft_data.tft_exog_columns(config)
+    nf, timer = _build_neuralforecast(
+        config,
+        seed,
+        prepared.stat_list,
+        max_steps,
+        overrides=overrides,
+        extra_callbacks=extra_callbacks,
+    )
+    holdout = early_stopping_holdout_dates(prepared.train_end)
     logger.info(
         "  [%s/s%d] Entrenando TFT: %s fila(s), %d serie(s), %d futr_exog, "
         "%d stat_exog | holdout early stopping %s..%s...",
         config,
         seed,
-        f"{n_rows:,}",
-        n_series,
+        f"{prepared.n_rows:,}",
+        prepared.n_series,
         len(futr_list),
-        len(stat_list),
+        len(prepared.stat_list),
         holdout[0],
         holdout[1],
     )
     _cuda_peak_mb(reset=True)
     t1 = time.perf_counter()
-    nf.fit(df=panel, static_df=static_df, val_size=TFT_VAL_SIZE)
+    nf.fit(df=prepared.panel, static_df=prepared.static_df, val_size=TFT_VAL_SIZE)
     train_seconds = time.perf_counter() - t1
-    del panel
     gc.collect()
 
     model0 = nf.models[0]
@@ -527,16 +603,16 @@ def fit(
     meta = {
         "config": config,
         "seed": seed,
-        "n_rows_train": n_rows,
-        "n_series": n_series,
-        "n_series_excluded_short": n_short,
-        "train_start": str(train_start),
-        "train_end": str(train_end),
-        "panel_seconds": panel_seconds,
+        "n_rows_train": prepared.n_rows,
+        "n_series": prepared.n_series,
+        "n_series_excluded_short": prepared.n_short,
+        "train_start": str(prepared.train_start),
+        "train_end": str(prepared.train_end),
+        "panel_seconds": prepared.panel_seconds,
         "train_seconds": train_seconds,
         "peak_ram_mb": _peak_ram_mb(),
         "gpu_peak_mb": _cuda_peak_mb(),
-        "stat_list": stat_list,
+        "stat_list": prepared.stat_list,
         **summary,
     }
 
@@ -550,7 +626,7 @@ def fit(
         config,
         seed,
         train_seconds,
-        panel_seconds,
+        prepared.panel_seconds,
         meta["steps"],
         meta["n_validations"],
         _fmt(meta["val_seconds"], ".1f"),
@@ -560,6 +636,49 @@ def fit(
         meta["peak_ram_mb"],
         _fmt(meta["gpu_peak_mb"], ".0f"),
     )
+    return nf, meta
+
+
+def fit(
+    config: str,
+    seed: int,
+    dev: bool = False,
+    max_steps: int | None = None,
+    overrides: Mapping | None = None,
+    extra_callbacks: Sequence | None = None,
+) -> tuple[object, dict]:
+    """Un solo `NeuralForecast.fit` sobre el panel de train, con holdout propio (H-15).
+
+    Args:
+        config: `"A"` o `"B"`.
+        seed: `random_seed` del modelo.
+        dev: si es `True`, usa el feature store de desarrollo (FOODS_3).
+        max_steps: cota de pasos; por defecto `TFT_PARAMS["max_steps"]`.
+        overrides: hiperparámetros que sustituyen a `TFT_PARAMS` (tuning).
+        extra_callbacks: callbacks de Lightning adicionales (tuning).
+
+    Returns:
+        `(nf, meta)`: el `NeuralForecast` ajustado y un diccionario con
+        `n_rows_train`, `n_series` (series del fit), `n_series_excluded_short`,
+        `train_start`, `train_end`, `panel_seconds`, `train_seconds`, `peak_ram_mb`, `gpu_peak_mb`,
+        `steps` y `stat_list`.
+
+    Raises:
+        TftError: si el panel de train contiene fechas posteriores a
+            `M5_TRAIN_END` (el holdout de early stopping dejaría de estar
+            dentro de train).
+    """
+    prepared = prepare_train_panel(config, dev=dev, label=f"/s{seed}")
+    nf, meta = fit_on_panel(
+        prepared,
+        config,
+        seed,
+        max_steps=max_steps,
+        overrides=overrides,
+        extra_callbacks=extra_callbacks,
+    )
+    del prepared
+    gc.collect()
     return nf, meta
 
 
@@ -1003,7 +1122,40 @@ def main() -> None:
         default=",".join(str(s) for s in TFT_SEEDS),
         help="semillas separadas por coma para --ensemble",
     )
+    parser.add_argument(
+        "--fit-only",
+        action="store_true",
+        help="benchmark: solo el fit (sin predict ni artefactos); reporta s/paso y pico GPU",
+    )
+    parser.add_argument(
+        "--params",
+        default=None,
+        help='JSON de hiperparámetros que sustituyen a TFT_PARAMS (solo con --fit-only), '
+        'p. ej. \'{"hidden_size": 128}\'',
+    )
     args = parser.parse_args()
+
+    if args.params and not args.fit_only:
+        parser.error("--params solo se admite con --fit-only (no altera runs oficiales).")
+    if args.fit_only:
+        # Mide coste/memoria de una combinación de hiperparámetros (p. ej. la
+        # esquina más cara del espacio de Optuna sobre la Config. B) sin
+        # escribir modelos ni pronósticos que `make tft` daría por hechos.
+        overrides = json.loads(args.params) if args.params else None
+        _, meta = fit(
+            args.config,
+            args.seed,
+            dev=args.dev,
+            max_steps=args.max_steps,
+            overrides=overrides,
+        )
+        print(
+            f"\n  TFT fit-only config={args.config} | params={overrides or {}} | "
+            f"pasos={meta['steps']} | s/paso={meta['sec_per_step']} | "
+            f"val total={meta['val_seconds']} s | pico GPU≈{meta['gpu_peak_mb']} MB | "
+            f"pico RAM≈{meta['peak_ram_mb']:.0f} MB"
+        )
+        sys.exit(0)
 
     model_dir, forecasts_path = artifact_paths(args.config, args.seed, dev=args.dev)
     target = ensemble_path(args.config, dev=args.dev) if args.ensemble else model_dir

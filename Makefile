@@ -10,7 +10,8 @@ SRC_DIRS       = src tests
 
 .PHONY: all setup update-env test test-cov lint format clean \
         check-env data data-m5 data-fred data-check mlflow-ui help \
-        server-setup server-run server-pack import-results \n        tft-dev tft tft-check
+        server-setup server-run server-pack import-results \
+        tft-dev tft tft-check tft-tune tft-tune-summary
 
 # ─── Ayuda ────────────────────────────────────────────────────────────────────
 help:
@@ -56,6 +57,8 @@ help:
 	@echo "  make tft-dev        TFT A y B, semilla 1, en dev (FOODS_3; TFT_MAX_STEPS=N opcional)"
 	@echo "  make tft            TFT A y B x TFT_SEEDS + ensamble (full; para el servidor)"
 	@echo "  make tft-check      Verifica los artefactos TFT (A y B, semillas y ensamble)"
+	@echo "  make tft-tune       HPO del TFT con Optuna (Fase 4; servidor, N_GPUS=4 workers)"
+	@echo "  make tft-tune-summary Resume el estudio: JSON de mejores params, CSV y figuras"
 	@echo ""
 	@echo "  Servidor universitario"
 	@echo "  ─────────────────────────────────────────────────────────"
@@ -287,6 +290,20 @@ tft:
 tft-check:
 	@echo "  → Verificando los artefactos TFT..."
 	@for c in A B; do 		for s in $(TFT_SEEDS); do 			python -m src.models.tft --config $$c --seed $$s --check-only || exit 1; 		done; 		python -m src.models.tft --config $$c --ensemble --check-only || exit 1; 	done
+
+# HPO con Optuna (Fase 4): FOODS_3, solo Config. A, 32 trials en 4 workers (1 por
+# GPU). Requiere `make etl-m5-dev feature-store-dev features-dev`. Los ganadores
+# quedan en results/tuning/tft_best_params.json y `tft`/`tft-dev` los aplican
+# solos (A y B por igual).
+N_GPUS ?= 4
+
+tft-tune:
+	@echo "  → HPO del TFT con Optuna ($(N_GPUS) worker(s), FOODS_3, Config. A)..."
+	@N_GPUS=$(N_GPUS) bash scripts/server/tune_tft.sh
+
+tft-tune-summary:
+	@echo "  → Resumiendo el estudio de Optuna del TFT..."
+	@python -m src.models.tune_tft --summarize
 
 # ─── Servidor universitario ───────────────────────────────────────────────────
 # Ver docs/SERVIDOR.md para la guía completa.

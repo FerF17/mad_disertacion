@@ -420,3 +420,35 @@ TFT_PARAMS: dict = {
     # Series con historia más corta que `input_size` (altas de 2015) se rellenan.
     "start_padding_enabled": True,
 }
+
+# ─── HPO del TFT con Optuna (Sprint S4, Fase 4) ──────────────────────────────
+# Solo Config. A sobre el subset FOODS_3; los ganadores se congelan para A y B
+# (D-26). `src/models/tune_tft.py` escribe `TFT_TUNED_PARAMS_PATH` y
+# `tft._model_params` lo lee si existe (solo las claves de `TFT_TUNED_KEYS`).
+TFT_TUNING_DIR: Path = RESULTS_DIR / "tuning"
+TFT_TUNING_STUDY_NAME: str = "tft_A_dev"
+# Journal de archivo en vez de SQLite: 4 workers (uno por GPU) escriben a la
+# vez y SQLite sobre un FS compartido/NFS se bloquea (D-27).
+TFT_TUNING_JOURNAL_PATH: Path = TFT_TUNING_DIR / "tft_A_dev.journal"
+TFT_TUNED_PARAMS_PATH: Path = TFT_TUNING_DIR / "tft_best_params.json"
+TFT_TUNING_TRIALS_PATH: Path = TFT_TUNING_DIR / "tft_trials.csv"
+TFT_TUNING_HISTORY_FIG: Path = FIGURES_DIR / "tft_tuning_history.png"
+TFT_TUNING_IMPORTANCE_FIG: Path = FIGURES_DIR / "tft_tuning_param_importances.png"
+# Los únicos hiperparámetros que tunea Optuna (el resto sigue en `TFT_PARAMS`).
+TFT_TUNED_KEYS: tuple[str, ...] = (
+    "hidden_size",
+    "learning_rate",
+    "dropout",
+    "input_size",
+    "windows_batch_size",
+)
+# Pasos por trial de tuning: con val_check_steps=200 son hasta 7 validaciones
+# (paciencia 3 sigue activa). Mucho menos que `TFT_PARAMS["max_steps"]`: basta
+# para ordenar configuraciones, no para converger (D-27).
+TFT_TUNE_MAX_STEPS: int = 1_500
+TFT_TUNE_N_TRIALS: int = 32  # presupuesto total (suma de los 4 workers)
+TFT_TUNE_N_WORKERS: int = 4  # uno por GPU
+# MedianPruner: sin podar los 5 primeros trials ni antes del paso global 400
+# (2 validaciones), para que el valor mediano sea comparable.
+TFT_TUNE_PRUNER_STARTUP_TRIALS: int = 5
+TFT_TUNE_PRUNER_WARMUP_STEPS: int = 400

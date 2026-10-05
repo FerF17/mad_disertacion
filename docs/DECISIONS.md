@@ -1463,6 +1463,16 @@ reglas de D-24.
   Optuna (Fase 4) en lugar de fijarse por costo.
 - **Paralelismo:** Optuna (Fase 4) con 4 workers, uno por GPU, sobre un
   almacenamiento compartido, y los runs finales repartidos entre las 4 GPUs.
+- **HPO de la Fase 4 (`src/models/tune_tft.py`):** 32 trials de
+  `TFT_TUNE_MAX_STEPS = 1.500` pasos (hasta 7 validaciones con
+  `val_check_steps=200`, paciencia 3 activa) en FOODS_3 y Config. A: basta
+  para ordenar configuraciones, no para converger, y 32 × ≤1.500 pasos repartidos
+  en 4 GPU cabe en el presupuesto. `MedianPruner(n_startup_trials=5,
+  n_warmup_steps=400)` sobre el `global_step`; TPE con semilla `42 + worker` y
+  `constant_liar`. Almacenamiento: `JournalStorage` de archivo, no SQLite,
+  porque escriben 4 procesos a la vez (SQLite se bloquea en FS compartidos).
+  El objetivo es el mínimo `val_loss` del holdout de 56 días (escala original
+  de ventas, comparable entre trials); las ventanas de 2015 no se tocan.
 
 **Alternativas descartadas:** `val_check_steps=300` con paciencia 2 (~26 min
 por run, pero el early stopping podría parar hasta 300 pasos lejos del

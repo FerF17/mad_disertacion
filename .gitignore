@@ -75,6 +75,11 @@ results/*
 !results/shap_baseline_lgbm.csv
 # Resultado del bootstrap pareado (D-25): se commitea, es evidencia del [GATE].
 !results/bootstrap_lgbm_val.json
+# Resultado del HPO del TFT (Fase 4): el journal de Optuna NO se versiona.
+!results/tuning/
+results/tuning/*
+!results/tuning/tft_best_params.json
+!results/tuning/tft_trials.csv
 figures/*
 !figures/.gitkeep
 

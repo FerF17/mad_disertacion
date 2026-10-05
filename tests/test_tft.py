@@ -50,6 +50,13 @@ _TINY_PARAMS: dict = {
     "early_stop_patience_steps": 2,
 }
 
+@pytest.fixture(autouse=True)
+def _no_real_tuned_file(monkeypatch, tmp_path_factory):
+    """Un `results/tuning/tft_best_params.json` real no debe alterar estos tests."""
+    absent = tmp_path_factory.mktemp("tuned") / "ausente.json"
+    monkeypatch.setattr(tft, "TFT_TUNED_PARAMS_PATH", absent)
+
+
 _SERIES = [
     ("I1", "S1", "CA", "FOODS", "FOODS_1"),
     ("I1", "S2", "TX", "FOODS", "FOODS_1"),

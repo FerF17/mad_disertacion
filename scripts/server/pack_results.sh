@@ -39,6 +39,8 @@ FILES=(
     "results/shap_baseline_lgbm.csv"
     "results/wrmsse_weights.parquet"
     "results/data_quality_report.html"
+    "figures/tft_tuning_history.png"
+    "figures/tft_tuning_param_importances.png"
 )
 
 # ─── Archivos macro_*.json / macro_*.csv (comodín, pueden ser varios) ────────
@@ -73,7 +75,7 @@ done
 # `data/processed/forecasts` (H-18): pronósticos por serie del run full, que el
 # bootstrap pareado (D-25) necesita. Los de `--dev` viven en `forecasts_dev/`
 # y no se empaquetan. ~80-90 MB por run LightGBM.
-for d in "logs" "models" "data/processed/forecasts"; do
+for d in "logs" "models" "data/processed/forecasts" "results/tuning"; do
     if [[ -d "$d" ]]; then
         mkdir -p "$STAGE_DIR/$d"
         cp -r "$d"/. "$STAGE_DIR/$d"/ 2>/dev/null || true

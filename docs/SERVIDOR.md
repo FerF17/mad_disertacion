@@ -240,6 +240,43 @@ hace falta bash en Windows, anteponer Git Bash al PATH en PowerShell:
 `$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH`. `make import-results`
 sí es un target para correr en local.
 
+### Fase 4 — HPO del TFT con Optuna (4 GPU)
+
+`src/models/tune_tft.py` busca hiperparámetros del TFT sobre FOODS_3
+(`dev=True`), solo Config. A (los ganadores se congelan para A y B, D-26): 32
+trials de 1.500 pasos repartidos en 4 workers, uno por GPU, sobre un journal
+compartido de Optuna (`results/tuning/tft_A_dev.journal`). Espacio:
+`hidden_size` {32, 64, 128}, `learning_rate` log [1e-4, 3e-3], `dropout`
+[0, 0,3], `input_size` {56, 112, 168}, `windows_batch_size` {1024, 2048, 4096}.
+
+```bash
+# 0) Una sola vez: el subset de desarrollo (FOODS_3) debe existir.
+make etl-m5-dev feature-store-dev features-dev
+
+# 1) HPO: 4 workers (CUDA_VISIBLE_DEVICES=0..3) + resumen automático.
+tmux new -s tft_tune
+make tft-tune                 # = bash scripts/server/tune_tft.sh ; N_GPUS=2 make tft-tune
+# Logs: logs/tft_tune_worker{0..3}.log
+
+# 2) Solo el resumen (JSON de mejores parámetros, CSV de trials y figuras).
+make tft-tune-summary
+```
+
+Es seguro relanzar: el journal se reanuda y los workers salen si ya hay 32
+trials terminados. Salidas: `results/tuning/tft_best_params.json` (los 5
+hiperparámetros + metadatos), `results/tuning/tft_trials.csv`,
+`figures/tft_tuning_history.png` y `figures/tft_tuning_param_importances.png`
+(`make server-pack` las incluye). Con ese JSON presente, `src.models.tft`
+(`make tft`, `make tft-dev`) aplica los valores tuneados por igual a A y B y lo
+anuncia en el log. Smoke local en CPU (sin tocar el journal real):
+
+```bash
+python -m src.models.tune_tft --worker --worker-id 0 --n-trials-total 2 \
+    --max-steps 20 --journal-path /tmp/smoke.journal --study-name smoke
+python -m src.models.tune_tft --summarize --journal-path /tmp/smoke.journal \
+    --study-name smoke --output-dir /tmp/smoke_out
+```
+
 ## S4 (TFT) — pendiente
 
 La etapa `tft` aún **no existe** en `scripts/server/run_pipeline.sh` (solo
