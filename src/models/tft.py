@@ -243,6 +243,57 @@ def _cuda_peak_mb(reset: bool = False) -> float | None:
 # ─── Construcción del modelo ───────────────────────────────────────────────────
 
 
+def _make_validation_timer():
+    """Crea un callback de Lightning que mide el tiempo total en validación.
+
+    El import de `pytorch_lightning` es perezoso (ver `_build_neuralforecast`).
+    El callback expone `n_validations` y `val_seconds`; todo está envuelto en
+    `try/except` para que la instrumentación nunca rompa el entrenamiento.
+    """
+    import pytorch_lightning as pl_lightning
+
+    class _ValidationTimer(pl_lightning.Callback):
+        def __init__(self) -> None:
+            super().__init__()
+            self.n_validations = 0
+            self.val_seconds = 0.0
+            self._t_start: float | None = None
+
+        @staticmethod
+        def _sync() -> None:
+            try:
+                import torch
+
+                if torch.cuda.is_available():
+                    torch.cuda.synchronize()
+            except Exception:  # noqa: BLE001
+                pass
+
+        def on_validation_start(self, trainer, pl_module) -> None:  # noqa: ARG002
+            try:
+                # El sanity check de Lightning (2 batches) no es una validación
+                # real del early stopping: no se cuenta.
+                if getattr(trainer, "sanity_checking", False):
+                    self._t_start = None
+                    return
+                self._sync()
+                self._t_start = time.perf_counter()
+            except Exception:  # noqa: BLE001
+                self._t_start = None
+
+        def on_validation_end(self, trainer, pl_module) -> None:  # noqa: ARG002
+            try:
+                if self._t_start is not None:
+                    self._sync()
+                    self.val_seconds += time.perf_counter() - self._t_start
+                    self.n_validations += 1
+                    self._t_start = None
+            except Exception:  # noqa: BLE001
+                pass
+
+    return _ValidationTimer()
+
+
 def _build_neuralforecast(
     config: str,
     seed: int,
@@ -254,11 +305,21 @@ def _build_neuralforecast(
     Los imports de `neuralforecast` viven aquí dentro: la librería arrastra
     torch/lightning y solo hace falta al construir el modelo (no al usar los
     helpers de este módulo en tests de esquema).
+
+    Returns:
+        `(nf, timer)`: el `NeuralForecast` y el callback que mide el tiempo de
+        validación (`n_validations`, `val_seconds`).
     """
+    import torch
     from neuralforecast import NeuralForecast
     from neuralforecast.losses.pytorch import MSE
     from neuralforecast.models import TFT
 
+    # TF32 en Tensor Cores: se aplica por igual a todas las configs y semillas;
+    # el cambio numérico es mínimo.
+    torch.set_float32_matmul_precision("high")
+
+    timer = _make_validation_timer()
     futr_list, _ = tft_data.tft_exog_columns(config)
     params = _model_params(max_steps)
     model = TFT(
@@ -276,9 +337,75 @@ def _build_neuralforecast(
         devices=1,
         enable_model_summary=False,
         logger=False,
+        # neuralforecast añade su EarlyStopping a esta misma lista.
+        callbacks=[timer],
         **params,
     )
-    return NeuralForecast(models=[model], freq=_FREQ)
+    return NeuralForecast(models=[model], freq=_FREQ), timer
+
+
+def _last_step(trajectory: Sequence) -> int | None:
+    """Último `global_step` de una trayectoria `[(paso, valor), ...]`, o `None`."""
+    try:
+        return int(trajectory[-1][0]) if len(trajectory) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _training_summary(
+    train_traj: Sequence | None,
+    valid_traj: Sequence | None,
+    train_seconds: float,
+    val_seconds: float | None,
+    n_validations: int | None = None,
+    fallback_steps: int | None = None,
+) -> dict:
+    """Deriva pasos, tiempos por paso y mejor validación de las trayectorias.
+
+    Función pura (sin torch) y de mejor esfuerzo: nunca lanza si faltan datos.
+
+    Args:
+        train_traj: `[(global_step, loss), ...]` (`train_trajectories`).
+        valid_traj: `[(global_step, val_loss), ...]` (`valid_trajectories`).
+        train_seconds: tiempo total del `fit`.
+        val_seconds: tiempo acumulado en validación (`None` si no se midió).
+        n_validations: validaciones contadas por el callback; si es `None` se
+            usa `len(valid_traj)`.
+        fallback_steps: `trainer.global_step` si `train_traj` está vacía.
+
+    Returns:
+        Diccionario con `steps`, `n_validations`, `val_seconds`,
+        `train_loop_seconds`, `sec_per_step`, `best_val_step`, `best_val_loss`
+        y `valid_trajectory`.
+    """
+    train_traj = list(train_traj or [])
+    valid_traj = [(int(s), float(v)) for s, v in (valid_traj or [])]
+    steps = _last_step(train_traj)
+    if steps is None:
+        steps = fallback_steps
+    if n_validations is None:
+        n_validations = len(valid_traj)
+    train_loop_seconds = (
+        train_seconds - val_seconds if val_seconds is not None else None
+    )
+    sec_per_step = (
+        train_loop_seconds / steps
+        if train_loop_seconds is not None and steps and steps > 0
+        else None
+    )
+    best_val_step, best_val_loss = None, None
+    if valid_traj:
+        best_val_step, best_val_loss = min(valid_traj, key=lambda sv: sv[1])
+    return {
+        "steps": steps,
+        "n_validations": n_validations,
+        "val_seconds": val_seconds,
+        "train_loop_seconds": train_loop_seconds,
+        "sec_per_step": sec_per_step,
+        "best_val_step": best_val_step,
+        "best_val_loss": best_val_loss,
+        "valid_trajectory": valid_traj,
+    }
 
 
 # ─── Entrenamiento ──────────────────────────────────────────────────────────────
@@ -359,7 +486,7 @@ def fit(
     n_rows, n_series = panel.height, static_df.height
     panel_seconds = time.perf_counter() - t0
 
-    nf = _build_neuralforecast(config, seed, stat_list, max_steps)
+    nf, timer = _build_neuralforecast(config, seed, stat_list, max_steps)
     holdout = early_stopping_holdout_dates(train_end)
     logger.info(
         "  [%s/s%d] Entrenando TFT: %s fila(s), %d serie(s), %d futr_exog, "
@@ -380,7 +507,16 @@ def fit(
     del panel
     gc.collect()
 
-    trainer = getattr(nf.models[0], "trainer", None)
+    model0 = nf.models[0]
+    trainer = getattr(model0, "trainer", None)
+    summary = _training_summary(
+        getattr(model0, "train_trajectories", None),
+        getattr(model0, "valid_trajectories", None),
+        train_seconds,
+        getattr(timer, "val_seconds", None),
+        n_validations=getattr(timer, "n_validations", None),
+        fallback_steps=getattr(trainer, "global_step", None),
+    )
     meta = {
         "config": config,
         "seed": seed,
@@ -393,17 +529,29 @@ def fit(
         "train_seconds": train_seconds,
         "peak_ram_mb": _peak_ram_mb(),
         "gpu_peak_mb": _cuda_peak_mb(),
-        "steps": getattr(trainer, "global_step", None),
         "stat_list": stat_list,
+        **summary,
     }
+
+    def _fmt(value, spec: str) -> str:
+        return "n/d" if value is None else format(value, spec)
+
     logger.info(
-        "  ✓ [%s/s%d] fit completo: %.1fs (panel %.1fs) | pasos=%s | pico RAM≈%.0f MB",
+        "  ✓ [%s/s%d] fit completo: %.1fs (panel %.1fs) | pasos=%s | "
+        "validaciones=%s | val total=%ss | %s s/paso (train loop) | "
+        "mejor val_loss=%s@paso %s | pico RAM≈%.0f MB | pico GPU≈%s MB",
         config,
         seed,
         train_seconds,
         panel_seconds,
         meta["steps"],
+        meta["n_validations"],
+        _fmt(meta["val_seconds"], ".1f"),
+        _fmt(meta["sec_per_step"], ".3f"),
+        _fmt(meta["best_val_loss"], ".4f"),
+        meta["best_val_step"],
         meta["peak_ram_mb"],
+        _fmt(meta["gpu_peak_mb"], ".0f"),
     )
     return nf, meta
 
@@ -639,17 +787,33 @@ def run_experiment(
         }
         if meta["gpu_peak_mb"] is not None:
             system_metrics["gpu_peak_mb"] = meta["gpu_peak_mb"]
-        if meta["steps"] is not None:
-            system_metrics["steps"] = float(meta["steps"])
+        for key in (
+            "steps",
+            "n_validations",
+            "val_seconds",
+            "train_loop_seconds",
+            "sec_per_step",
+            "best_val_step",
+            "best_val_loss",
+        ):
+            if meta.get(key) is not None:
+                system_metrics[key] = float(meta[key])
         mlflow.log_metrics(system_metrics)
+        # Curva de validación: un punto por chequeo, con el global_step como paso.
+        for step, val_loss in meta.get("valid_trajectory") or []:
+            mlflow.log_metric("val_loss", val_loss, step=step)
 
+    sec_per_step = meta.get("sec_per_step")
+    val_seconds = meta.get("val_seconds")
     logger.info(
         "  ✓ run_experiment TFT completo: config=%s | seed=%d | WRMSSE=%.6f | "
-        "train=%.1fs | predict=%.1fs | pico RAM≈%.0f MB",
+        "train=%.1fs | val total=%ss | %s s/paso | predict=%.1fs | pico RAM≈%.0f MB",
         config,
         seed,
         metrics["wrmsse"],
         meta["train_seconds"],
+        "n/d" if val_seconds is None else f"{val_seconds:.1f}",
+        "n/d" if sec_per_step is None else f"{sec_per_step:.3f}",
         predict_seconds,
         peak_ram_mb,
     )

@@ -403,6 +403,12 @@ TFT_PARAMS: dict = {
     "max_steps": 3_000,
     "batch_size": 32,  # series por batch
     "windows_batch_size": 1_024,  # ventanas muestreadas por paso
+    # Solo INFERENCIA (validación/predict): no cambian el modelo ajustado ni el
+    # val_loss (media ponderada por nº de ventanas). Los defaults de
+    # neuralforecast (32 series / 1.024 ventanas) subutilizan la GPU en la
+    # validación de ~29.000 series.
+    "valid_batch_size": 512,
+    "inference_windows_batch_size": 4_096,
     # Frecuencia de evaluación sobre el holdout de `TFT_VAL_SIZE`.
     "val_check_steps": 100,
     # 5 evaluaciones sin mejora (500 pasos) antes de parar: evita parar en un

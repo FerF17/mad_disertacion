@@ -119,7 +119,9 @@ def _patch_environment(monkeypatch, tmp_path: Path, train_last: date | None = No
         tft,
         "mlflow",
         SimpleNamespace(
-            log_params=lambda *a, **k: None, log_metrics=lambda *a, **k: None
+            log_params=lambda *a, **k: None,
+            log_metrics=lambda *a, **k: None,
+            log_metric=lambda *a, **k: None,
         ),
     )
 
@@ -359,6 +361,48 @@ class TestHyperparameterInvariance:
         assert TFT_PARAMS["input_size"] == 4 * M5_FORECAST_HORIZON
         assert TFT_PARAMS["early_stop_patience_steps"] > 0
         assert TFT_PARAMS["start_padding_enabled"] is True
+
+    def test_inference_batch_sizes_are_in_params_and_config_invariant(self):
+        assert TFT_PARAMS["valid_batch_size"] == 512
+        assert TFT_PARAMS["inference_windows_batch_size"] == 4_096
+        a, b = tft._model_params(), tft._model_params()
+        assert a["valid_batch_size"] == b["valid_batch_size"] == 512
+        assert a["inference_windows_batch_size"] == 4_096
+        tft.assert_hyperparameters_are_config_invariant({"A": a, "B": b})
+
+
+class TestTrainingSummary:
+    def test_derives_steps_timings_and_best_validation(self):
+        out = tft._training_summary(
+            train_traj=[(1, 0.9), (150, 0.5), (300, 0.4)],
+            valid_traj=[(100, 0.8), (200, 0.6), (300, 0.7)],
+            train_seconds=400.0,
+            val_seconds=100.0,
+        )
+        assert out["steps"] == 300
+        assert out["n_validations"] == 3
+        assert out["train_loop_seconds"] == pytest.approx(300.0)
+        assert out["sec_per_step"] == pytest.approx(1.0)
+        assert (out["best_val_step"], out["best_val_loss"]) == (200, 0.6)
+        assert out["valid_trajectory"] == [(100, 0.8), (200, 0.6), (300, 0.7)]
+
+    def test_empty_trajectories_fall_back_and_never_raise(self):
+        out = tft._training_summary([], [], 10.0, None, fallback_steps=None)
+        assert out["steps"] is None
+        assert out["n_validations"] == 0
+        assert out["sec_per_step"] is None
+        assert out["train_loop_seconds"] is None
+        assert out["best_val_step"] is None and out["best_val_loss"] is None
+        assert out["valid_trajectory"] == []
+
+    def test_none_inputs_and_fallback_steps(self):
+        out = tft._training_summary(None, None, 10.0, 2.0, fallback_steps=40)
+        assert out["steps"] == 40
+        assert out["sec_per_step"] == pytest.approx(8.0 / 40)
+
+    def test_zero_steps_gives_no_sec_per_step(self):
+        out = tft._training_summary([], [], 10.0, 2.0, fallback_steps=0)
+        assert out["sec_per_step"] is None
 
 
 # ─── (g) Holdout de early stopping dentro de train ─────────────────────────────
