@@ -52,7 +52,10 @@ Cada run entrena con una `random_seed`; `ensemble_seeds` promedia el
 `forecast` de las semillas en el pronóstico principal de la configuración
 (`tft_{config}_val.parquet`) y devuelve además el WRMSSE por semilla para
 reportar la dispersión. La GPU se usa automáticamente si existe
-(`accelerator` sin fijar); el determinismo bit a bit no está garantizado en GPU.
+(`accelerator="auto"`), pero siempre con `devices=1`: neuralforecast usa por
+defecto `devices=-1` (todas las GPU => DDP), y el TFT tiene parámetros sin
+gradiente en el loss, lo que hace fallar DDP. El determinismo bit a bit no está
+garantizado en GPU.
 
 Uso desde CLI:
     python -m src.models.tft --config A --seed 1 --dev --max-steps 50
@@ -267,6 +270,10 @@ def _build_neuralforecast(
         alias=_MODEL_ALIAS,
         # Salida limpia: sin barras de progreso ni logger de Lightning.
         enable_progress_bar=False,
+        # Una sola GPU: el default de neuralforecast (devices=-1) lanza DDP en
+        # todas las GPU del servidor y falla por parámetros sin uso en el TFT.
+        accelerator="auto",
+        devices=1,
         enable_model_summary=False,
         logger=False,
         **params,
