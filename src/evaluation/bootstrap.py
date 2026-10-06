@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 import sys
 import time
 from datetime import datetime
@@ -230,6 +231,23 @@ def _wrmsse_from_contributions(contrib: dict[int, pl.DataFrame]) -> float:
     )
 
 
+def wrmsse_by_level_from_contributions(
+    contrib: dict[int, pl.DataFrame],
+) -> dict[int, float]:
+    """WRMSSE por nivel (Σ_i w_i·RMSSE_i) a partir de las contribuciones por serie."""
+    return {
+        int(level): float(np.sum(f["weight"].to_numpy() * f["rmsse"].to_numpy()))
+        for level, f in sorted(contrib.items())
+    }
+
+
+def load_contributions(
+    path: Path, evaluator: WrmsseEvaluator, cache: dict | None = None
+) -> tuple[dict[int, pl.DataFrame], dict, float]:
+    """Versión pública de `_load_contributions` (la usan `run_dl` y otros orquestadores)."""
+    return _load_contributions(path, evaluator, cache)
+
+
 def _load_contributions(
     path: Path, evaluator: WrmsseEvaluator, cache: dict | None
 ) -> tuple[dict[int, pl.DataFrame], dict, float]:
@@ -242,6 +260,7 @@ def _load_contributions(
         "config": str(frame["config"][0]),
         "objective": str(frame["objective"][0]),
         "file": Path(path).name,
+        "label": Path(path).stem,
     }
     t0 = time.time()
     contrib = evaluator.evaluate_series(frame)
@@ -305,10 +324,10 @@ def _check_against_baseline(
         )
         return expected
     raise BootstrapError(
-            f"{meta['file']}: WRMSSE recalculado {wrmsse_value:.12f} != "
-            f"{expected:.12f} de {baseline_path}. ¿Pronósticos de otro run "
-            "(dev vs full)?"
-        )
+        f"{meta['file']}: WRMSSE recalculado {wrmsse_value:.12f} != "
+        f"{expected:.12f} de {baseline_path}. ¿Pronósticos de otro run "
+        "(dev vs full)?"
+    )
 
 
 def compare(
@@ -348,6 +367,8 @@ def compare(
         "b": f"{meta_b['config']}/{meta_b['objective']}",
         "file_a": meta_a["file"],
         "file_b": meta_b["file"],
+        "label_a": meta_a["label"],
+        "label_b": meta_b["label"],
         "wrmsse_a": wr_a,
         "wrmsse_b": wr_b,
         "delta_obs": boot["delta_obs"],
@@ -369,9 +390,15 @@ def compare(
 # ─── CLI ────────────────────────────────────────────────────────────────────────
 
 
-def _print_table(comparisons: list[dict]) -> None:
+def _print_table(comparisons: list[dict], use_labels: bool = False) -> None:
+    """Tabla resumen; con `use_labels` rotula por nombre de archivo (modo --files)."""
+    width = max(
+        [18]
+        + [len(c["label_a"]) + 2 for c in comparisons if use_labels]
+        + [len(c["label_b"]) + 2 for c in comparisons if use_labels]
+    )
     header = (
-        f"{'A':<18}{'B':<18}{'WRMSSE_A':>10}{'WRMSSE_B':>10}{'delta':>10}"
+        f"{'A':<{width}}{'B':<{width}}{'WRMSSE_A':>10}{'WRMSSE_B':>10}{'delta':>10}"
         f"{'%':>8}{'IC95%':>22}{'p(1c)':>8}{'dz':>8}  sig"
     )
     print(header)
@@ -379,11 +406,31 @@ def _print_table(comparisons: list[dict]) -> None:
     for c in comparisons:
         ic = f"[{c['ci_low']:+.5f},{c['ci_high']:+.5f}]"
         print(
-            f"{c['a']:<18}{c['b']:<18}{c['wrmsse_a']:>10.5f}{c['wrmsse_b']:>10.5f}"
+            f"{c['label_a' if use_labels else 'a']:<{width}}"
+            f"{c['label_b' if use_labels else 'b']:<{width}}{c['wrmsse_a']:>10.5f}{c['wrmsse_b']:>10.5f}"
             f"{c['delta_obs']:>+10.5f}{c['delta_rel_pct']:>+8.2f}{ic:>22}"
             f"{c['p_value_one_sided']:>8.4f}{c['cohen_dz']:>+8.3f}  "
             f"{'✓' if c['significant'] else '✗'}"
         )
+
+
+def build_payload(comparisons: list[dict], scope: str, n_boot: int, seed: int) -> dict:
+    """Payload JSON común (bootstrap.py y orquestadores como `run_dl`)."""
+    return {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "git_commit": git_commit_hash(),
+        "scope": scope,
+        "n_boot": n_boot,
+        "seed": seed,
+        "method": _METHOD,
+        "comparisons": comparisons,
+    }
+
+
+def _resolve_file(name: str, forecasts_dir: Path) -> Path:
+    """Ruta absoluta tal cual; relativa se resuelve contra `forecasts_dir`."""
+    path = Path(name.strip())
+    return path if path.is_absolute() else forecasts_dir / path
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -392,10 +439,24 @@ def main(argv: list[str] | None = None) -> None:
         description="Bootstrap pareado del WRMSSE entre configs LightGBM (D-25)."
     )
     parser.add_argument("--forecasts-dir", type=Path, default=DEFAULT_FORECASTS_DIR)
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
         "--pairs",
-        default=DEFAULT_PAIRS,
-        help="pares 'A_tweedie:B_tweedie,...' (archivo = lgbm_{par}_val.parquet)",
+        default=None,
+        help="pares 'A_tweedie:B_tweedie,...' (archivo = lgbm_{par}_val.parquet); "
+        f"por defecto '{DEFAULT_PAIRS}'",
+    )
+    group.add_argument(
+        "--files",
+        default=None,
+        help="pares de parquet 'izq.parquet:der.parquet,...' (relativos a "
+        "--forecasts-dir o absolutos); desactiva la verificación contra "
+        "baseline_results.csv",
+    )
+    parser.add_argument(
+        "--no-baseline-check",
+        action="store_true",
+        help="no verifica el WRMSSE recalculado contra baseline_results.csv",
     )
     parser.add_argument("--n-boot", type=int, default=1000)
     parser.add_argument("--seed", type=int, default=RANDOM_SEED)
@@ -413,16 +474,45 @@ def main(argv: list[str] | None = None) -> None:
     cache: dict = {}
     allow = frozenset(k.strip() for k in args.allow_mismatch.split(",") if k.strip())
     comparisons = []
-    try:
-        for pair in args.pairs.split(","):
+    if args.files:
+        # Un ":" precedido de una letra suelta es la unidad de disco de Windows
+        # (C:\...), no el separador del par.
+        pairs = [
+            tuple(re.split(r"(?<!\b[A-Za-z]):", p))
+            for p in args.files.split(",")
+            if p.strip()
+        ]
+        if any(len(p) != 2 for p in pairs):
+            parser.error("--files espera 'izq.parquet:der.parquet,...'")
+        file_pairs = [
+            (
+                _resolve_file(left, args.forecasts_dir),
+                _resolve_file(right, args.forecasts_dir),
+            )
+            for left, right in pairs
+        ]
+        baseline_path = None
+    else:
+        file_pairs = []
+        for pair in (args.pairs or DEFAULT_PAIRS).split(","):
             left, right = pair.strip().split(":")
-            comparisons.append(
-                compare(
+            file_pairs.append(
+                (
                     args.forecasts_dir / f"lgbm_{left}_val.parquet",
                     args.forecasts_dir / f"lgbm_{right}_val.parquet",
+                )
+            )
+        baseline_path = None if args.no_baseline_check else BASELINE_RESULTS_PATH
+    try:
+        for path_a, path_b in file_pairs:
+            comparisons.append(
+                compare(
+                    path_a,
+                    path_b,
                     evaluator,
                     n_boot=args.n_boot,
                     seed=args.seed,
+                    baseline_path=baseline_path,
                     cache=cache,
                     allow_mismatch=allow,
                 )
@@ -431,18 +521,10 @@ def main(argv: list[str] | None = None) -> None:
         logger.error(str(exc))
         sys.exit(1)
 
-    payload = {
-        "generated_at": datetime.now().isoformat(timespec="seconds"),
-        "git_commit": git_commit_hash(),
-        "scope": args.scope,
-        "n_boot": args.n_boot,
-        "seed": args.seed,
-        "method": _METHOD,
-        "comparisons": comparisons,
-    }
+    payload = build_payload(comparisons, args.scope, args.n_boot, args.seed)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(payload, indent=2, ensure_ascii=False), "utf-8")
-    _print_table(comparisons)
+    _print_table(comparisons, use_labels=bool(args.files))
     logger.info("Resultado guardado en %s", args.out)
 
 

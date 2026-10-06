@@ -5,7 +5,13 @@
 #
 # Uso:
 #   bash scripts/server/pack_results.sh [--no-mlruns]
+#   PACK_MODELS=0 bash scripts/server/pack_results.sh   # sin models/ (más liviano)
 #   make server-pack
+#
+# PACK_MODELS=1 (por defecto) incluye models/ (boosters LightGBM y checkpoints
+# de los TFT: models/tft_*, del orden de varios GB con 6 runs x val/test; los
+# pronósticos y resultados no dependen de ellos). Usar PACK_MODELS=0 si el
+# tarball resulta demasiado grande para scp.
 #
 # Genera server_results_<host>_<timestamp>.tar.gz en la raíz del repo.
 # Archivos faltantes se omiten con una advertencia (no se aborta el empaquetado).
@@ -16,6 +22,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
 INCLUDE_MLRUNS=1
+PACK_MODELS="${PACK_MODELS:-1}"
 for arg in "$@"; do
     case "$arg" in
         --no-mlruns) INCLUDE_MLRUNS=0 ;;
@@ -41,11 +48,15 @@ FILES=(
     "results/data_quality_report.html"
     "figures/tft_tuning_history.png"
     "figures/tft_tuning_param_importances.png"
+    "results/dl_results.csv"
+    "results/tft_gate_val.json"
+    "results/test_results.csv"
+    "results/baseline_results_test.csv"
 )
 
 # ─── Archivos macro_*.json / macro_*.csv (comodín, pueden ser varios) ────────
 shopt -s nullglob
-MACRO_FILES=(results/macro_*.json results/macro_*.csv)
+MACRO_FILES=(results/macro_*.json results/macro_*.csv results/bootstrap_tft_*.json)
 shopt -u nullglob
 
 MANIFEST_COPY=""
@@ -75,7 +86,14 @@ done
 # `data/processed/forecasts` (H-18): pronósticos por serie del run full, que el
 # bootstrap pareado (D-25) necesita. Los de `--dev` viven en `forecasts_dev/`
 # y no se empaquetan. ~80-90 MB por run LightGBM.
-for d in "logs" "models" "data/processed/forecasts" "results/tuning"; do
+# Los forecasts tft_*.parquet y *_test.parquet viven en esa misma carpeta.
+PACK_DIRS=("logs" "data/processed/forecasts" "results/tuning")
+if [[ "$PACK_MODELS" -eq 1 ]]; then
+    PACK_DIRS+=("models")
+else
+    echo "  → PACK_MODELS=0: se omite models/ (incl. models/tft_*)."
+fi
+for d in "${PACK_DIRS[@]}"; do
     if [[ -d "$d" ]]; then
         mkdir -p "$STAGE_DIR/$d"
         cp -r "$d"/. "$STAGE_DIR/$d"/ 2>/dev/null || true

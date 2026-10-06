@@ -11,7 +11,7 @@ SRC_DIRS       = src tests
 .PHONY: all setup update-env test test-cov lint format clean \
         check-env data data-m5 data-fred data-check mlflow-ui help \
         server-setup server-run server-pack import-results \
-        tft-dev tft tft-check tft-tune tft-tune-summary
+        tft-dev tft tft-serial tft-gate tft-test tft-check tft-test-check tft-tune tft-tune-summary
 
 # ─── Ayuda ────────────────────────────────────────────────────────────────────
 help:
@@ -55,8 +55,12 @@ help:
 	@echo "  make baselines-all  Pipeline de modelos baseline completo (S3)"
 	@echo "  make bootstrap-lgbm Bootstrap pareado A vs B/C (D-25; FORECASTS=data/processed/forecasts)"
 	@echo "  make tft-dev        TFT A y B, semilla 1, en dev (FOODS_3; TFT_MAX_STEPS=N opcional)"
-	@echo "  make tft            TFT A y B x TFT_SEEDS + ensamble (full; para el servidor)"
-	@echo "  make tft-check      Verifica los artefactos TFT (A y B, semillas y ensamble)"
+	@echo "  make tft            TFT A y B x TFT_SEEDS en paralelo (1/GPU) + ensamble + gate (servidor; N_GPUS, MAX_PARALLEL, FORCE)"
+	@echo "  make tft-serial     Igual pero en serie y sin gate (local, 1 GPU)"
+	@echo "  make tft-gate       [GATE CRITICO] y bootstrap TFT vs LightGBM en validacion"
+	@echo "  make tft-test       TFT en test (D-21, solo tras revisar el gate) + baselines + informe"
+	@echo "  make tft-check      Verifica los artefactos TFT de validacion (A y B, semillas y ensamble)"
+	@echo "  make tft-test-check Verifica los artefactos TFT de test"
 	@echo "  make tft-tune       HPO del TFT con Optuna (Fase 4; servidor, N_GPUS=4 workers)"
 	@echo "  make tft-tune-summary Resume el estudio: JSON de mejores params, CSV y figuras"
 	@echo ""
@@ -283,13 +287,34 @@ tft-dev:
 	@echo "  → TFT en modo desarrollo (FOODS_3, semilla 1, A y B)..."
 	@for c in A B; do 		python -m src.models.tft --config $$c --seed 1 --dev $(TFT_STEPS_ARG) || exit 1; 	done
 
+# Paralelismo del run final: 1 proceso por GPU y, por la RAM del contenedor
+# (128 GB, ~37,5 GB por proceso), 3 procesos en val aunque haya 4 GPU y 2 en
+# test (panel ~33% mayor). Vacío = el default por split de run_tft.sh.
+MAX_PARALLEL ?=
+
 tft:
-	@echo "  → TFT completo: A y B x semillas [$(TFT_SEEDS)] + ensamble..."
+	@echo "  → TFT completo (cola paralela, N_GPUS=$(N_GPUS), MAX_PARALLEL=$(MAX_PARALLEL), semillas [$(TFT_SEEDS)])..."
+	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) SEEDS="$(TFT_SEEDS)" bash scripts/server/run_tft.sh val
+
+tft-test:
+	@echo "  → TFT en TEST (D-21; N_GPUS=$(N_GPUS), MAX_PARALLEL=$(MAX_PARALLEL))..."
+	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) SEEDS="$(TFT_SEEDS)" bash scripts/server/run_tft.sh test
+
+tft-gate:
+	@echo "  → [GATE CRITICO] y bootstrap TFT vs LightGBM en validación..."
+	@python -m src.models.run_dl gate
+
+tft-serial:
+	@echo "  → TFT completo en serie: A y B x semillas [$(TFT_SEEDS)] + ensamble..."
 	@for c in A B; do 		for s in $(TFT_SEEDS); do 			python -m src.models.tft --config $$c --seed $$s || exit 1; 		done; 		python -m src.models.tft --config $$c --ensemble --seeds $(TFT_SEEDS_CSV) || exit 1; 	done
 
 tft-check:
 	@echo "  → Verificando los artefactos TFT..."
 	@for c in A B; do 		for s in $(TFT_SEEDS); do 			python -m src.models.tft --config $$c --seed $$s --check-only || exit 1; 		done; 		python -m src.models.tft --config $$c --ensemble --check-only || exit 1; 	done
+
+tft-test-check:
+	@echo "  → Verificando los artefactos TFT de test..."
+	@for c in A B; do 		for s in $(TFT_SEEDS); do 			python -m src.models.tft --config $$c --seed $$s --split test --allow-test --check-only || exit 1; 		done; 		python -m src.models.tft --config $$c --ensemble --split test --allow-test --check-only || exit 1; 	done
 
 # HPO con Optuna (Fase 4): FOODS_3, solo Config. A, 32 trials en 4 workers (1 por
 # GPU). Requiere `make etl-m5-dev feature-store-dev features-dev`. Los ganadores

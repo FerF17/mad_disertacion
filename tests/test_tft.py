@@ -14,7 +14,9 @@ columnas de diferencia; (b) el `df` de cada predicción no contiene `ds > T`;
 (c) el pronóstico cumple `verify_forecasts`, el esquema exacto y `>= 0`;
 (d) dev y full no comparten rutas; (e) `ensemble_seeds` es la media de las
 semillas; (f) invariancia de hiperparámetros entre A y B; (g) el holdout de
-early stopping cae dentro de train, no en 2015.
+early stopping cae dentro de train, no en 2015; (h) split `test` (D-21): nombres
+de artefactos, guardia `--allow-test`, límite de `train_end` por split y que el
+split `val` no cambie.
 """
 
 from __future__ import annotations
@@ -30,7 +32,9 @@ import pytest
 
 from src.config import (
     M5_FORECAST_HORIZON,
+    M5_TEST_START,
     M5_TRAIN_END,
+    M5_VAL_END,
     M5_VAL_START,
     TFT_PARAMS,
     TFT_VAL_SIZE,
@@ -104,12 +108,18 @@ def _synthetic_frame(first: date, last: date, config: str = "A") -> pl.DataFrame
 def _patch_environment(monkeypatch, tmp_path: Path, train_last: date | None = None):
     """Frames sintéticos, params minúsculos y rutas/MLflow/WRMSSE bajo `tmp_path`."""
     train = _synthetic_frame(date(2014, 8, 1), train_last or date(2014, 12, 31))
-    val = _synthetic_frame(date(2015, 1, 1), date(2015, 3, 31))
+    val = _synthetic_frame(date(2015, 1, 1), date(2015, 12, 31))
+    test = _synthetic_frame(date(2016, 1, 1), date(2016, 3, 31))
+    # Reajuste del split test: train + 2015 contiguos hasta M5_VAL_END.
+    refit = _synthetic_frame(date(2015, 8, 1), date(2015, 12, 31))
 
     def _fake_load(split, config, dev=False):
-        return (train if split == "train" else val).lazy()
+        return {"train": train, "val": val, "test": test}[split].lazy()
 
     monkeypatch.setattr(dataset, "load_modeling_frame", _fake_load)
+    monkeypatch.setattr(
+        baseline_lgbm, "load_refit_frame", lambda config, dev=False: refit.lazy()
+    )
     monkeypatch.setattr(tft, "TFT_PARAMS", dict(_TINY_PARAMS))
     monkeypatch.setattr(tft, "MODELS_DIR", tmp_path / "models")
     monkeypatch.setattr(tft, "FORECASTS_DIR", tmp_path / "forecasts")
@@ -447,3 +457,159 @@ class TestEarlyStoppingHoldout:
         _patch_environment(monkeypatch, tmp_path, train_last=date(2015, 1, 10))
         with pytest.raises(tft.TftError, match="M5_TRAIN_END"):
             tft.fit("A", seed=1)
+
+
+# ─── (h) Split test: evaluación única (D-21) ────────────────────────────────────
+
+
+def _test_windows() -> list[ForecastWindow]:
+    return [_make_window(date(2016, 1, 2)), _make_window(date(2016, 1, 30))]
+
+
+@pytest.fixture(scope="module")
+def run_test_split(tmp_path_factory):
+    """Un `run_experiment(split="test")` real (config A, seed 1) sobre datos sintéticos."""
+    tmp_path = tmp_path_factory.mktemp("tft_test")
+    recorded: list[tuple[pl.DataFrame, pl.DataFrame, date]] = []
+    scopes: list[str] = []
+    original = tft_data.window_inputs
+
+    def _recording(history, origin_date, horizon, input_size, futr_list):
+        df, futr_df = original(history, origin_date, horizon, input_size, futr_list)
+        recorded.append((df, futr_df, origin_date))
+        return df, futr_df
+
+    def _from_artifact(cls, scope="validation"):
+        scopes.append(scope)
+        return _StubEvaluator()
+
+    with pytest.MonkeyPatch.context() as mp:
+        _patch_environment(mp, tmp_path)
+        mp.setattr(tft_data, "window_inputs", _recording)
+        mp.setattr(splits, "test_windows", _test_windows)
+        mp.setattr(tft.WrmsseEvaluator, "from_artifact", classmethod(_from_artifact))
+        result = tft.run_experiment("A", seed=1, split="test", allow_test=True)
+        tft.ensemble_seeds("A", [1], split="test", allow_test=True)
+    return SimpleNamespace(
+        result=result,
+        recorded=recorded,
+        scopes=scopes,
+        forecasts=pl.read_parquet(result["forecasts_path"]),
+        tmp_path=tmp_path,
+    )
+
+
+class TestTestSplit:
+    def test_artifact_names_by_split(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(tft, "MODELS_DIR", tmp_path / "models")
+        monkeypatch.setattr(tft, "FORECASTS_DIR", tmp_path / "forecasts")
+        m, f = tft.artifact_paths("B", 2, split="test")
+        assert m == tmp_path / "models" / "tft_B_s2_test"
+        assert f == tmp_path / "forecasts" / "tft_B_s2_test.parquet"
+        md, fd = tft.artifact_paths("B", 2, dev=True, split="test")
+        assert md.name == "tft_B_s2_test_dev"
+        assert fd == tmp_path / "forecasts_dev" / "tft_B_s2_test.parquet"
+        assert tft.ensemble_path("B", split="test") == (
+            tmp_path / "forecasts" / "tft_B_test.parquet"
+        )
+        assert tft.ensemble_path("B", dev=True, split="test").parent.name == (
+            "forecasts_dev"
+        )
+
+    def test_val_names_are_unchanged(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(tft, "MODELS_DIR", tmp_path / "models")
+        monkeypatch.setattr(tft, "FORECASTS_DIR", tmp_path / "forecasts")
+        assert tft.artifact_paths("A", 1) == (
+            tmp_path / "models" / "tft_A_s1",
+            tmp_path / "forecasts" / "tft_A_s1_val.parquet",
+        )
+        assert tft.artifact_paths("A", 1, dev=True)[0].name == "tft_A_s1_dev"
+        assert tft.ensemble_path("A") == tmp_path / "forecasts" / "tft_A_val.parquet"
+
+    def test_invalid_split_raises(self):
+        with pytest.raises(tft.TftError, match="split"):
+            tft.artifact_paths("A", 1, split="train")
+
+    def test_test_requires_allow_test(self, monkeypatch, tmp_path):
+        _patch_environment(monkeypatch, tmp_path)
+        with pytest.raises(tft.TftError, match="allow_test"):
+            tft.run_experiment("A", seed=1, split="test")
+        with pytest.raises(tft.TftError, match="allow_test"):
+            tft.ensemble_seeds("A", [1], split="test")
+
+    def test_cli_test_split_requires_allow_test(self, monkeypatch):
+        monkeypatch.setattr("sys.argv", ["tft", "--split", "test"])
+        with pytest.raises(SystemExit) as exc:
+            tft.main()
+        assert exc.value.code == 2
+
+    def test_cli_check_only_accepts_test_split_with_allow_test(
+        self, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(tft, "MODELS_DIR", tmp_path / "models")
+        monkeypatch.setattr(tft, "FORECASTS_DIR", tmp_path / "forecasts")
+        monkeypatch.setattr(
+            "sys.argv", ["tft", "--split", "test", "--allow-test", "--check-only"]
+        )
+        with pytest.raises(SystemExit) as exc:
+            tft.main()
+        assert exc.value.code == 1  # no existe el artefacto, pero pasó la guardia
+
+    def test_train_end_limit_depends_on_split(self):
+        assert tft.train_end_limit("val") == date.fromisoformat(M5_TRAIN_END)
+        assert tft.train_end_limit("test") == date.fromisoformat(M5_VAL_END)
+        tft.assert_train_end_allowed(date(2014, 12, 31), "val")
+        tft.assert_train_end_allowed(date(2015, 12, 31), "test")
+        with pytest.raises(tft.TftError, match="M5_TRAIN_END"):
+            tft.assert_train_end_allowed(date(2015, 1, 1), "val")
+        # M5_VAL_END es el día anterior a M5_TEST_START: pasarse del límite del
+        # split test equivale a meter datos de test en train.
+        with pytest.raises(tft.TftError, match="M5_TEST_START"):
+            tft.assert_train_end_allowed(date.fromisoformat(M5_TEST_START), "test")
+        with pytest.raises(tft.TftError, match="M5_TEST_START"):
+            tft.assert_train_end_allowed(date.fromisoformat(M5_TEST_START), "val")
+
+    def test_test_panel_ends_at_val_end_and_holdout_is_inside_2015(
+        self, monkeypatch, tmp_path
+    ):
+        _patch_environment(monkeypatch, tmp_path)
+        prepared = tft.prepare_train_panel("A", split="test")
+        assert prepared.train_end == date.fromisoformat(M5_VAL_END)
+        start, end = tft.early_stopping_holdout_dates(prepared.train_end)
+        assert (end - start).days + 1 == TFT_VAL_SIZE
+        assert start > date(2015, 1, 1) and end == prepared.train_end
+
+    def test_test_panel_rejects_data_after_val_end(self, monkeypatch, tmp_path):
+        _patch_environment(monkeypatch, tmp_path)
+        leaky = _synthetic_frame(date(2015, 8, 1), date(2016, 1, 5))
+        monkeypatch.setattr(
+            baseline_lgbm, "load_refit_frame", lambda config, dev=False: leaky.lazy()
+        )
+        with pytest.raises(tft.TftError, match="M5_TEST_START"):
+            tft.prepare_train_panel("A", split="test")
+
+    def test_val_panel_still_rejects_2015(self, monkeypatch, tmp_path):
+        _patch_environment(monkeypatch, tmp_path, train_last=date(2015, 1, 10))
+        with pytest.raises(tft.TftError, match="M5_TRAIN_END"):
+            tft.prepare_train_panel("A", split="val")
+
+    def test_test_run_writes_test_artifacts_and_evaluates_test_scope(
+        self, run_test_split
+    ):
+        res = run_test_split
+        assert res.result["split"] == "test"
+        assert Path(res.result["model_path"]).name == "tft_A_s1_test"
+        assert Path(res.result["forecasts_path"]).name == "tft_A_s1_test.parquet"
+        assert (res.tmp_path / "forecasts" / "tft_A_test.parquet").exists()
+        assert res.scopes == ["test", "test"]
+        assert set(res.forecasts["origin_d"].unique()) == {
+            w.origin_d for w in _test_windows()
+        }
+
+    def test_test_history_has_real_y_up_to_origin_and_no_future(self, run_test_split):
+        assert len(run_test_split.recorded) == 2
+        for df, futr_df, origin_date in run_test_split.recorded:
+            assert df["ds"].max() == origin_date  # y real hasta el origen (2016)
+            assert futr_df["ds"].min() == origin_date + timedelta(days=1)
+            assert futr_df["ds"].n_unique() == M5_FORECAST_HORIZON
+            assert "y" not in futr_df.columns

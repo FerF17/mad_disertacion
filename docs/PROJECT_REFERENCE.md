@@ -1023,9 +1023,10 @@ qué modelo la evalúa: WRMSSE(TFT_B) < WRMSSE(TFT_A).
 
 ### Plan concreto de S4 (propuesta, pendiente de validación del director)
 
-**Estado de partida (2026-10-04):** H-18 y H-19 resueltos; bootstrap pareado
-de LightGBM ejecutado (D-25); GPU del servidor confirmada (NVIDIA H200,
-141 GB HBM3e; R03 mitigado). Siguen vigentes la revisión cruzada de R07
+**Estado de partida (2026-10-04; Fases 1–4 terminadas a 2026-10-05):** H-18 y
+H-19 resueltos; bootstrap pareado de LightGBM ejecutado (D-25); GPU del
+servidor confirmada (NVIDIA H200, 141 GB HBM3e; R03 mitigado). Falta
+ejecutar la Fase 5 (implementada, D-28) en el servidor. Siguen vigentes la revisión cruzada de R07
 (D-02, D-12, D-15), H-11 y el re-baseline del cronograma S3–S8 — ver
 `docs/INFORME_AVANCE_DIRECTOR.md` §5–§7.
 
@@ -1071,20 +1072,50 @@ de early stopping (nov-dic 2014; las ventanas de 2015 no se usan).
 `make tft-tune-summary` escribe `results/tuning/tft_best_params.json` y
 `tft_trials.csv` más las figuras `tft_tuning_*.png`; `tft._model_params`
 aplica ese JSON, si existe, a A y B por igual (D-27, `docs/SERVIDOR.md`).
+**Hecho (2026-10-05):** 35 trials (21 COMPLETE, 14 PRUNED, 0 FAIL; el exceso
+sobre 32 es inocuo) en ~25 min de pared y 1,43 GPU-h. Ganador (trial 34):
+`hidden_size=128`, `learning_rate=5,59e-4`, `dropout=0,042`, `input_size=168`
+(`val_loss=13,2123`; media de los completos 13,514, desviación estándar
+0,194). Importancias fANOVA: `input_size` 0,70, `learning_rate` 0,13,
+`dropout` 0,13, `hidden_size` 0,04. El ganador cae en el máximo de las
+rejillas de `hidden_size` e `input_size` (la esquina más cara), pero no se
+amplía el espacio: 256 no cabe en la H200 con la Config. B y la ganancia de
+`input_size` ya es menor que el ruido (~0,2). Coste con los ganadores:
+0,92 s/paso, 82,9 GB de GPU, ≈81 min en el peor caso por run de B (H-21).
 
-**Fase 5 — Runs finales en el servidor.** TFT A y B × 3 semillas sobre el M5
-completo; **[GATE CRÍTICO]** en validación; luego evaluación conjunta única
-en test 2016 (D-21): TFT_A, TFT_B, LightGBM A/B (reentrenados hasta
-2015-12-31) y SeasonalNaive, con `scope="test"`. H₁ = bootstrap pareado
-TFT_A vs TFT_B en test (`src/evaluation/bootstrap.py`, ya implementado).
+**Fase 5 — Runs finales en el servidor (implementada 2026-10-05, pendiente de
+ejecución en el servidor; ver D-28).**
 
-**Infraestructura.** Nueva etapa `tft` en `scripts/server/run_pipeline.sh` y
-targets make `tft-dev`, `tft-tune`, `tft`, `tft-check`; `src/models/run_dl.py`
-como orquestador (`results/dl_results.csv`). En el servidor: reinstalar torch
+a. **Validación** (`make tft` = `run_pipeline.sh tft` = `scripts/server/run_tft.sh
+   val`): cola B s1–s3 y luego A s1–s3, 1 proceso por GPU con
+   `CUDA_VISIBLE_DEVICES`, ensambles `--ensemble`, check-only y `run_dl gate`.
+   Paralelismo limitado por la RAM del contenedor (128 GB): `MAX_PARALLEL`=3
+   en val (~37,5 GB/proceso) y 2 en test (~50 GB/proceso estimados), no 4 GPU.
+b. **[GATE CRÍTICO]:** WRMSSE_val(ens. B) < WRMSSE_val(ens. A) sobre las 13
+   ventanas de 2015; escribe `results/dl_results.csv`,
+   `results/tft_gate_val.json` y `results/bootstrap_tft_val.json`. Sale con 0
+   aunque NO CUMPLA (tratamiento D-24, pendiente de validación del director);
+   el test no se lanza solo.
+c. **Test único 2016 (D-21)** (`make tft-test`; `all` no lo incluye): TFT
+   reajustado hasta 2015-12-31, 5 `test_windows()`, `--allow-test`; LightGBM
+   A/B reentrenados sin early stopping con los árboles del booster de
+   validación; SeasonalNaive. Centinela `results/test_results.csv` (se
+   necesita `--force`/`FORCE=1` para repetir). H₁ en
+   `results/bootstrap_tft_test.json`.
+d. **Coste:** val ≈ ≤3 h de pared (2 tandas), test ≈ ≤4,2 h (3 tandas), cota
+   con el peor caso de B (H-21). **Pendiente:** smoke del TFT en test en el
+   servidor antes de la cola (`--max-steps 5`, ver `docs/SERVIDOR.md`).
+
+**Infraestructura.** Etapas `tft` y `tft-test` en
+`scripts/server/run_pipeline.sh` y targets make `tft-dev`, `tft-tune`, `tft`,
+`tft-test`, `tft-check`; `src/models/run_dl.py` como orquestador
+(`results/dl_results.csv`) y `src/models/run_test_baselines.py` para los
+baselines en test. En el servidor: reinstalar torch
 con CUDA según `environment.yml` (`setup_env.sh` imprime el comando si
 detecta GPU) y verificar `torch.cuda.is_available()` (esperado:
-`True NVIDIA H200`). `pack_results.sh` ya empaqueta
-`data/processed/forecasts/` (H-18); falta añadir `models/*.ckpt`. Cualquier
+`True NVIDIA H200`). `pack_results.sh` empaqueta
+`data/processed/forecasts/` (H-18) y los modelos/pronósticos TFT
+(`PACK_MODELS=0` los omite). Cualquier
 cambio de covariables (p. ej. solo `_yoy`) se declara antes de ver
 resultados de TFT y se justifica por H-16 (D-24).
 
@@ -1137,7 +1168,14 @@ resultados de TFT y se justifica por H-16 (D-24).
 | `fc98e70` | S2 | `feat(S2)`: capa gold `features_final/` completa — `src/features/` (temporal, registry, calendar, flags, scaling, macro_selection, build_features, catalog), 336 tests, Makefile, notebooks 02/03, docs |
 | `1ea18d3` | S3 | `feat(S3)`: WRMSSE (`src/evaluation/`) y modelos baseline (`src/models/`), `wrmsse_weights.parquet` |
 | `e718a2f` | S3 (scope) | `refactor(scope)`: ajuste de alcance — D-22 (retiro de Census), D-23 (S3 a `SeasonalNaive` + LightGBM, S4 a TFT A vs B), H-14, `docs/SERVIDOR.md`, `scripts/server/` |
-| `d4121df` | S3 | `feat(S3)`: resultados baseline del servidor universitario (`baseline_results.csv`, `baseline_metrics.json`, `shap_baseline_lgbm.csv`) (**HEAD a la fecha de esta actualización**) |
+| `d4121df` | S3 | `feat(S3)`: resultados baseline del servidor universitario (`baseline_results.csv`, `baseline_metrics.json`, `shap_baseline_lgbm.csv`) |
+| `c054615` | S3 | `feat(S3)`: bootstrap pareado del WRMSSE (D-25) y corrección de H-18/H-19 |
+| `579cf9c` | S3 | `docs(S3)`: resultado del run completo, bootstrap, H-15..H-19, D-24..D-26 y plan de S4 |
+| `73ccb35` | S4 | `feat(S4)`: dataset y entrenamiento del TFT Config. A/B (Fases 1–2, D-26) |
+| `c3303d4` | S4 | `docs(S4)`: benchmark del TFT en la H200 (H-20) y ajustes de coste (D-27); precedido por `b2f4fbc` y `51ccdbd` (lotes de inferencia, TF32, timer de validación) |
+| `a92dfb0`, `f50b694`, `6f0b0fb` | S4 | Fase 4: `tune_tft.py` (Optuna, 4 workers, journal) y modo `--fit-only`; `windows_batch_size` fijo en 1.024 (D-27); sanity check de Lightning desactivado |
+| `8caf1b1` | S4 | `results(S4)`: HPO del TFT (Fase 4) — mejores parámetros, trials y figuras (H-21) |
+| `8086407` | — | `fix(build)`: `setuptools.build_meta` como build-backend (**HEAD a la fecha de esta actualización**) |
 
 **Cierre de S2 (2026-09-13):** el fix de Census (H-05) y el resto de S2 quedaron
 en dos commits separados, tal como preveía el plan de sprint
@@ -1166,10 +1204,11 @@ S3 sobre el M5 (`results/baseline_results.csv`, `baseline_metrics.json`,
 hallazgos H-15 a H-18 y decisiones propuestas D-24 a D-26 en `DECISIONS.md`
 (pendientes de validación del director). Ver §11.
 
-**Pendiente de commit (cambios del 3 y 4-oct-2026, sobre `d4121df`):**
-bootstrap pareado (`src/evaluation/bootstrap.py`, `tests/test_bootstrap.py`,
-`results/bootstrap_lgbm_val.json`, target `bootstrap-lgbm`; D-25), resolución
-de H-18 (`artifact_paths`, empaquetado de `forecasts/`, reorganización
-dev/full) y de H-19 (`--shap-only`, `LGBM_PARAMS` determinista), y la
-actualización de `README.md`, `docs/` y `scripts/`. Aún no hay commit que los
-recoja.
+**S4 (4 y 5-oct-2026):** el bootstrap pareado, la resolución de H-18/H-19 y
+la actualización de `docs/` y `scripts/` del 3 y 4-oct quedaron recogidos en
+`c054615` y `579cf9c`. Los commits de S4 cubren las Fases 1–4 (TFT, benchmark
+H-20, HPO H-21). **Pendiente de commit (5-oct):** implementación de la Fase 5 (D-28:
+`run_tft.sh`, `run_dl.py`, `run_test_baselines.py`, cambios en `tft.py`,
+`baseline_lgbm.py`, `bootstrap.py`, `config.py`, `Makefile`, `run_pipeline.sh`,
+`pack_results.sh`, tests) y su documentación; 638 tests pasan, cobertura
+83,28%.

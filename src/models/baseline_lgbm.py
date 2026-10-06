@@ -123,6 +123,8 @@ import psutil
 import shap
 
 from src.config import (
+    FEATURES_FINAL_DEV_DIR,
+    FEATURES_FINAL_DIR,
     FORECASTS_DIR,
     LGBM_EARLY_STOPPING_ROUNDS,
     LGBM_NUM_BOOST_ROUND,
@@ -134,12 +136,15 @@ from src.config import (
     M5_TEST_START,
     M5_VAL_END,
     M5_VAL_START,
+    MODEL_TRAIN_START_EFFECTIVE,
     MODELS_DIR,
     RANDOM_SEED,
     SHAP_BASELINE_PATH,
 )
 from src.evaluation import tracking
 from src.evaluation.metrics import WrmsseEvaluator
+from src.features.build_features import load_features_final
+from src.features.scaling import macro_columns
 from src.models import dataset, splits
 from src.models.splits import ForecastWindow
 
@@ -415,6 +420,49 @@ def _peak_memory_mb() -> float:
         return float(peak if peak is not None else mem.rss) / (1024**2)
     except Exception:  # noqa: BLE001 — la instrumentación nunca debe romper el flujo
         return float("nan")
+
+
+def load_refit_frame(config: str, dev: bool = False) -> pl.LazyFrame:
+    """Frame de reajuste para la evaluación en test: train + validación 2015 (D-21).
+
+    Equivale a `dataset.load_modeling_frame("train", config)` pero extendido hasta
+    `M5_VAL_END` (2015-12-31): mismo rezago macro de H-09, mismo arranque
+    (`MODEL_TRAIN_START_EFFECTIVE`) y MISMO filtro `is_active == 1` (D-17) sobre
+    todo el rango, de modo que 2015 se trata como parte de train y no como
+    validación sin filtrar. Nunca contiene fechas `>= M5_TEST_START`. Lo comparten
+    LightGBM (`run_test_baselines`) y el TFT (`tft.prepare_train_panel`,
+    `split="test"`); vive aquí porque `dataset.py` no expone un split de
+    reajuste y duplicar el ensamblado en dos módulos invitaría a divergir.
+
+    Raises:
+        DatasetError: si quedan nulos macro en la ventana, o si la configuración
+            pide columnas que el artefacto no tiene.
+    """
+    base_dir = FEATURES_FINAL_DEV_DIR if dev else FEATURES_FINAL_DIR
+    start_date = date.fromisoformat(MODEL_TRAIN_START_EFFECTIVE)
+    end_date = date.fromisoformat(M5_VAL_END)
+    feature_columns = dataset.resolve_feature_columns(config)
+
+    # 2011 como margen del rezago macro, igual que `_SPLIT_YEARS["train"]`.
+    lazy = load_features_final(
+        years=list(range(2011, end_date.year + 1)), base_dir=base_dir
+    )
+    lazy = dataset.apply_macro_model_lag(lazy)
+    lazy = lazy.filter(
+        (pl.col("date") >= start_date) & (pl.col("date") <= end_date)
+    ).filter(pl.col("is_active") == 1)
+
+    names = lazy.collect_schema().names()
+    relevant_macro = [c for c in feature_columns if c in macro_columns(names)]
+    dataset._assert_no_macro_nulls_in_window(lazy, start_date, end_date, relevant_macro)
+    missing = [c for c in feature_columns if c not in names]
+    if missing:
+        raise dataset.DatasetError(
+            f"La configuración {config!r} pide {len(missing)} columna(s) que no "
+            f"existen en el artefacto: {missing}."
+        )
+    keep = list(dict.fromkeys([*feature_columns, *dataset._KEY_AND_TARGET_COLUMNS]))
+    return lazy.select([c for c in keep if c in names])
 
 
 # ─── Entrenamiento ──────────────────────────────────────────────────────────────

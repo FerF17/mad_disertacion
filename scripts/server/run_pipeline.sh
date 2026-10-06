@@ -3,8 +3,14 @@
 # run_pipeline.sh — Ejecuta el pipeline del proyecto en el servidor universitario.
 #
 # Uso:
-#   bash scripts/server/run_pipeline.sh [all|data|features|baselines|check]
+#   bash scripts/server/run_pipeline.sh [all|data|features|baselines|tft|tft-test|check]
 #   make server-run STAGE=all
+#
+# `all` = data + features + baselines + tft (validación, S4) + empaquetado.
+# `all` NO incluye `tft-test`: el test (D-21) se abre solo por decisión humana
+# tras revisar el [GATE CRÍTICO] (results/tft_gate_val.json):
+#   bash scripts/server/run_pipeline.sh tft-test      (o make tft-test)
+# `tft` y `tft-test` aceptan N_GPUS, MAX_PARALLEL, SEEDS y FORCE (ver run_tft.sh).
 #
 # Cada etapa mapea a targets de make ya existentes. Los targets son
 # idempotentes (verifican artefactos existentes antes de recomputar), así que
@@ -81,15 +87,15 @@ stage_baselines() {
     run_stage "baselines" make baselines-all baselines-check
 }
 
-# ------------------------------------------------------------------------
-# Placeholder para S4 (Deep Learning — TFT Config A vs B). Aún no
-# implementado en src/. Cuando exista el target de make correspondiente
-# (por ejemplo `make tft-all`), descomentar y usar aquí:
-#
-# stage_tft() {
-#     run_stage "tft" make tft-all
-# }
-# ------------------------------------------------------------------------
+# S4 — Temporal Fusion Transformer (Config. A vs B). Cola de runs en paralelo
+# (1 por GPU, MAX_PARALLEL=3 por la RAM del contenedor) en run_tft.sh.
+stage_tft() {
+    run_stage "tft" bash scripts/server/run_tft.sh val
+}
+
+stage_tft_test() {
+    run_stage "tft-test" bash scripts/server/run_tft.sh test
+}
 
 stage_check() {
     run_stage "check" make etl-check features-check baselines-check
@@ -100,7 +106,7 @@ case "$STAGE" in
         stage_data
         stage_features
         stage_baselines
-        # stage_tft   # habilitar cuando S4 esté implementado
+        stage_tft
         bash "$REPO_ROOT/scripts/server/pack_results.sh"
         ;;
     data)
@@ -113,11 +119,19 @@ case "$STAGE" in
         stage_baselines
         bash "$REPO_ROOT/scripts/server/pack_results.sh"
         ;;
+    tft)
+        stage_tft
+        bash "$REPO_ROOT/scripts/server/pack_results.sh"
+        ;;
+    tft-test)
+        stage_tft_test
+        bash "$REPO_ROOT/scripts/server/pack_results.sh"
+        ;;
     check)
         stage_check
         ;;
     *)
-        echo "Uso: $0 [all|data|features|baselines|check]"
+        echo "Uso: $0 [all|data|features|baselines|tft|tft-test|check]"
         exit 1
         ;;
 esac

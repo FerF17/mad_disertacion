@@ -16,6 +16,7 @@ concreta de equivocarse:
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -237,3 +238,90 @@ class TestCompare:
                 baseline_path=csv,
                 allow_mismatch=frozenset({"B/tweedie"}),
             )
+
+
+class TestCli:
+    """CLI: modo `--pairs` (retrocompatible) y modo `--files` (genérico)."""
+
+    @pytest.fixture
+    def cli(self, setup, tmp_path, monkeypatch):
+        from src.evaluation import bootstrap as bs
+
+        evaluator, base = setup
+        monkeypatch.setattr(
+            bs.WrmsseEvaluator, "from_artifact", lambda scope="validation": evaluator
+        )
+        for name, off, c in [
+            ("lgbm_A_tweedie_val", 2.0, "A"),
+            ("lgbm_B_tweedie_val", 1.0, "B"),
+        ]:
+            _write_forecast(
+                tmp_path / f"{name}.parquet", _with_forecast(base, off), c, "tweedie"
+            )
+        wr = {
+            c: evaluator.evaluate(_with_forecast(base, off))["wrmsse"]
+            for c, off in (("A", 2.0), ("B", 1.0))
+        }
+        csv = tmp_path / "baseline_results.csv"
+        _baseline_csv(csv, [("A", "tweedie", wr["A"]), ("B", "tweedie", wr["B"])])
+        monkeypatch.setattr(bs, "BASELINE_RESULTS_PATH", csv)
+        return bs, tmp_path
+
+    def _run(self, bs, tmp_path, *extra):
+        out = tmp_path / "out.json"
+        argv = ["--forecasts-dir", str(tmp_path), "--n-boot", "50"]
+        bs.main([*argv, "--out", str(out), *extra])
+        return json.loads(out.read_text("utf-8"))
+
+    def test_pairs_mode_unchanged_and_checks_baseline(self, cli):
+        bs, tmp_path = cli
+        payload = self._run(bs, tmp_path, "--pairs", "A_tweedie:B_tweedie")
+        comp = payload["comparisons"][0]
+        assert (comp["a"], comp["b"]) == ("A/tweedie", "B/tweedie")
+        assert comp["file_a"] == "lgbm_A_tweedie_val.parquet"
+        assert comp["label_a"] == "lgbm_A_tweedie_val"
+        assert payload["scope"] == "validation"
+        # Un CSV que no coincide sigue abortando en modo --pairs...
+        csv = tmp_path / "baseline_results.csv"
+        _baseline_csv(csv, [("A", "tweedie", 9.0), ("B", "tweedie", 9.0)])
+        with pytest.raises(SystemExit):
+            self._run(bs, tmp_path, "--pairs", "A_tweedie:B_tweedie")
+        # ...salvo con --no-baseline-check.
+        self._run(bs, tmp_path, "--pairs", "A_tweedie:B_tweedie", "--no-baseline-check")
+
+    def test_files_mode_skips_baseline_check(self, cli):
+        bs, tmp_path = cli
+        _baseline_csv(tmp_path / "baseline_results.csv", [("A", "tweedie", 9.0)])
+        absolute_b = str(tmp_path / "lgbm_B_tweedie_val.parquet")
+        payload = self._run(
+            bs,
+            tmp_path,
+            "--files",
+            f"lgbm_A_tweedie_val.parquet:{absolute_b}",
+            "--scope",
+            "test",
+        )
+        comp = payload["comparisons"][0]
+        assert comp["label_b"] == "lgbm_B_tweedie_val"
+        assert comp["delta_obs"] < 0
+        assert payload["scope"] == "test"
+
+    def test_pairs_and_files_are_mutually_exclusive(self, cli):
+        bs, tmp_path = cli
+        with pytest.raises(SystemExit):
+            self._run(bs, tmp_path, "--pairs", "A:B", "--files", "a:b")
+
+    def test_files_missing_file_exits_nonzero(self, cli):
+        bs, tmp_path = cli
+        with pytest.raises(SystemExit) as exc:
+            self._run(bs, tmp_path, "--files", "x.parquet:y.parquet")
+        assert exc.value.code != 0
+
+    def test_windows_absolute_paths_are_not_split_at_drive(self):
+        import re
+
+        text = "C:\\a\\l.parquet:D:\\b\\r.parquet"
+        assert re.split(r"(?<!\b[A-Za-z]):", text) == [
+            "C:\\a\\l.parquet",
+            "D:\\b\\r.parquet",
+        ]

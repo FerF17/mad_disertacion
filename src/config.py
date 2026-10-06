@@ -451,3 +451,13 @@ TFT_TUNE_N_WORKERS: int = 4  # uno por GPU
 # (2 validaciones), para que el valor mediano sea comparable.
 TFT_TUNE_PRUNER_STARTUP_TRIALS: int = 5
 TFT_TUNE_PRUNER_WARMUP_STEPS: int = 400
+
+# ─── Orquestador DL: [GATE] de S4 y evaluación única en test (Fase 5) ────────
+# `src/models/run_dl.py`. En `--dev` los outputs llevan sufijo `_dev` para no
+# pisar los del M5 completo (H-18).
+DL_RESULTS_PATH: Path = RESULTS_DIR / "dl_results.csv"
+TFT_GATE_VAL_PATH: Path = RESULTS_DIR / "tft_gate_val.json"
+BOOTSTRAP_TFT_VAL_PATH: Path = RESULTS_DIR / "bootstrap_tft_val.json"
+BOOTSTRAP_TFT_TEST_PATH: Path = RESULTS_DIR / "bootstrap_tft_test.json"
+# Centinela de D-21: su existencia indica que el test 2016 ya se evaluó.
+TEST_RESULTS_PATH: Path = RESULTS_DIR / "test_results.csv"

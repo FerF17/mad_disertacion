@@ -12,7 +12,7 @@ tiempos y memoria medidos.
   de ~50-52 GB (y el requisito de ≥64 GB) quedó superada por la medición —
   ver H-17 en `docs/DECISIONS.md`.
 - **16 cores** (o los que estén disponibles — el statsforecast usa `n_jobs`).
-- **GPU: solo necesaria para S4** (TFT Config A vs B, aún no implementado).
+- **GPU: solo necesaria para S4** (TFT Config A vs B; Fases 1–4 hechas; Fase 5 implementada, pendiente de ejecución).
   **Confirmada (2026-10-04): NVIDIA H200, 141 GB HBM3e** (R03 mitigado). El
   pipeline de datos y los baselines S1-S3 corren en CPU.
 - conda o mamba instalado.
@@ -213,7 +213,7 @@ remuestrea series, no ventanas). Esa palanca existe en `src/models/splits.py`
 (`validation_windows`) — no se implementa aquí, solo se deja constancia.
 
 **`nvidia-smi` no encontrado / GPU no detectada** — normal para S1-S3 (no
-necesitan GPU). Solo importa para S4 (TFT), aún no implementado.
+necesitan GPU). Solo importa para S4 (TFT).
 
 **`.env` incompleto** — `setup_env.sh` avisa si faltan `FRED_API_KEY`,
 `KAGGLE_USERNAME` o `KAGGLE_KEY`. Copiar el `.env` real desde local (paso 2).
@@ -241,6 +241,11 @@ hace falta bash en Windows, anteponer Git Bash al PATH en PowerShell:
 sí es un target para correr en local.
 
 ### Fase 4 — HPO del TFT con Optuna (4 GPU)
+
+> **Estado (2026-10-05):** la Fase 4 ya corrió (35 trials, ~25 min, ganador
+> 128 / 5,59e-4 / 0,042 / 168; ver H-21 en `docs/DECISIONS.md`) y sus salidas
+> están en `results/tuning/`. No hace falta relanzar `make tft-tune` salvo
+> que se quiera repetir el estudio. La Fase 5 (runs finales) está implementada y pendiente de ejecución (ver más abajo).
 
 `src/models/tune_tft.py` busca hiperparámetros del TFT sobre FOODS_3
 (`dev=True`), solo Config. A (los ganadores se congelan para A y B, D-26): 32
@@ -277,22 +282,57 @@ python -m src.models.tune_tft --summarize --journal-path /tmp/smoke.journal \
     --study-name smoke --output-dir /tmp/smoke_out
 ```
 
-## S4 (TFT) — pendiente
+## S4 (TFT) — Fase 5: runs finales, gate y test único
 
-La etapa `tft` aún **no existe** en `scripts/server/run_pipeline.sh` (solo
-`all|data|features|baselines|check`). Requisitos previstos (ver D-26 en
-`docs/DECISIONS.md`):
+Implementada el 2026-10-05 (D-28 en `docs/DECISIONS.md`), **pendiente de
+ejecución en el servidor**. Requisitos: GPU CUDA con `torch` reinstalado con
+soporte CUDA (comando que imprime `setup_env.sh` / `environment.yml`) y
+`nvidia-smi` funcional (NVIDIA H200, R03 mitigado). Verificación (esperado:
+`True NVIDIA H200`):
 
-- GPU CUDA, con `torch` reinstalado con soporte CUDA según el comando que
-  imprime `setup_env.sh` / `environment.yml`, y `nvidia-smi` funcional (la
-  GPU del servidor, una NVIDIA H200, quedó confirmada el 2026-10-04: R03
-  mitigado).
-- Verificación tras reinstalar torch (esperado: `True NVIDIA H200`):
+```bash
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
 
-  ```bash
-  python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
-  ```
+Cada run usa ~83 GB de GPU (1 por H200) y ~37,5 GB de RAM (~50 GB en test,
+panel hasta 2015). El contenedor tiene 128 GB de RAM exactos, así que el
+paralelismo por defecto es `MAX_PARALLEL=3` en val y 2 en test, aunque haya 4
+GPU; no subirlo a 4. Coste: val ≈ ≤3 h de pared (2 tandas); test ≈ ≤4,2 h
+(3 tandas).
 
-- Empaquetar también los checkpoints `models/*.ckpt` y los pronósticos por
-  serie (ya incluidos desde H-18) en `pack_results.sh`.
-- Memoria y tiempo de S4 se medirán aparte: las cifras de S1-S3 no aplican.
+Secuencia operativa:
+
+```bash
+# 1) Actualizar y verificar recursos.
+git pull
+free -g          # ~128 GB totales; nvidia-smi: 4 x H200 libres
+
+# 2) (Opcional, recomendado) smoke de test del TFT antes de la cola; luego
+#    borrar sus artefactos (o relanzar el test con FORCE=1 / --force).
+python -m src.models.tft --config B --seed 1 --split test --allow-test --max-steps 5
+
+# 3) Validación: cola B s1-3 y A s1-3, ensambles, check-only y gate.
+tmux new -s tft
+make tft         # o: bash scripts/server/run_pipeline.sh tft
+                 # DRY_RUN=1 make tft  -> solo imprime/simula la cola
+
+# 4) Revisar el gate y el pico de RAM real (el test no se lanza solo).
+cat results/tft_gate_val.json
+grep "pico RAM" logs/tft_val_*.log
+
+# 5) Test único (D-21). MAX_PARALLEL=3 solo si el pico de RAM medido lo permite.
+make tft-test    # o: bash scripts/server/run_pipeline.sh tft-test
+                 # MAX_PARALLEL=3 make tft-test
+
+# 6) Empaquetar (PACK_MODELS=0 si no se quieren los modelos).
+bash scripts/server/pack_results.sh
+```
+
+Notas: `DRY_RUN=1` también funciona con `tft-test` para probar la cola sin
+python ni chequeos de conda/torch/RAM. Si el gate NO CUMPLE, se trata como en
+D-24 (*null finding*) y se sigue a test sin cambiar covariables, pendiente de
+validación del director. `make tft-test` y `run_tft.sh test` se niegan a
+correr si existe `results/test_results.csv` (centinela D-21) salvo con
+`FORCE=1`. Salidas: `results/dl_results.csv`, `tft_gate_val.json`,
+`bootstrap_tft_val.json`, `baseline_results_test.csv`, `test_results.csv`,
+`bootstrap_tft_test.json` y `data/processed/forecasts/*_test.parquet`.

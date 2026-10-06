@@ -740,6 +740,77 @@ validaciones):
 
 ---
 
+## H-21 · HPO del TFT (Fase 4): el ganador cae en la esquina más cara del espacio; solo `input_size` importa
+
+**Sprint S4 (2026-10-05) · Hallazgo — Fase 4**
+
+Corrida del 2026-10-05 en el servidor universitario: 4 workers (1 por H200)
+sobre FOODS_3, Config. A, estudio `tft_A_dev`, TPE + `MedianPruner(
+n_startup_trials=5, n_warmup_steps=400)`, ≤1.500 pasos por trial. ~25 min de
+pared (fits entre las 02:33 y las 02:57) y 1,43 GPU-h sumando los trials.
+
+- **Trials: 35, no 32.** 21 COMPLETE, 14 PRUNED, 0 FAIL. El exceso de 3 se
+  debe a que `MaxTrialsCallback` cuenta trials terminados y los otros workers
+  ya tenían un trial en curso cuando se alcanzó el tope; es inocuo. Podas: 11
+  en el paso 400 y 3 en el 1.200.
+- **Ganador (trial 34):** `hidden_size=128`, `learning_rate=5,59e-4`,
+  `dropout=0,042`, `input_size=168`; `val_loss=13,2123` (mejor validación en
+  el paso 1.200 de 1.500). Valores en `results/tuning/tft_best_params.json`.
+- **Dispersión del `val_loss` de los 21 completos:** media 13,514, desviación
+  estándar 0,194, mediana 13,491, rango 13,212–13,884 (IQR 13,398–13,606).
+- **Por `input_size` (completos):** 56 → media 13,782 (n=4); 112 → 13,553
+  (n=2); 168 → 13,438 (n=15). **Por `hidden_size`:** 32 → 13,657 (n=3); 64 →
+  13,543 (n=9); 128 → 13,438 (n=9).
+- **Top-3:** trial 34 (13,212), trial 16 (13,231; 128 / 4,57e-4 / 0,047 /
+  168) y trial 24 (13,311; 128 / 4,91e-4 / 0,026 / 168). TPE concentró la
+  búsqueda: 14 de 35 trials en 128/168.
+- **Importancias (fANOVA,** `figures/tft_tuning_param_importances.png`**):**
+  `input_size` 0,70; `learning_rate` 0,13; `dropout` 0,13; `hidden_size`
+  0,04.
+- **Ruido del objetivo.** El trial 14 (128 / 5,50e-4 / 0,040 / 168,
+  prácticamente el mismo punto que el 34) dio 13,422 frente a 13,212: con la
+  misma semilla, cambios mínimos de hiperparámetros mueven el `val_loss` ~0,2,
+  del orden de la desviación estándar de todo el estudio. El orden dentro de
+  la región ganadora (128/168, lr ≈ 4,5–5,6e-4, dropout < 0,05) no es
+  resoluble con 1 semilla; la región sí es robusta. El pruner también es
+  ruidoso: 6 trials 128/168 se podaron en el paso 400 (los modelos grandes
+  arrancan más lento).
+- **Bordes del espacio — decisión: NO se amplía.** `hidden_size=128` e
+  `input_size=168` son el máximo de sus rejillas; `learning_rate` y `dropout`
+  son interiores (dropout cerca del límite inferior 0).
+  - `hidden_size`: importancia 0,04, y 256 no cabe en la H200 para la
+    Config. B (la memoria escala ~ `windows_batch_size` × `hidden_size` ×
+    (`input_size` + 28); 128/168 ya usa 82,9 GB, D-27).
+  - `input_size`: es el único parámetro relevante, pero la ganancia es
+    decreciente (56→112: −0,23; 112→168: −0,11, ya por debajo del ruido
+    ~0,2), y 224 se estima en ~107 GB y ~1,2 s/paso en B (+28% de coste por
+    run). El borde de 168 es un borde de viabilidad del diseño (los valores
+    de A se congelan para B, D-26), no arbitrario; se declara como limitación
+    en el Cap. 3/4.
+- **Coste de los runs finales con los ganadores.** Es la esquina más cara
+  medida en D-27 (Config. B sobre el M5 completo): 0,92 s/paso, ~139 s por
+  validación, 82,9 GB de GPU, ~37,5 GB de RAM por proceso (H-20). Peor caso
+  por run de B (3.000 pasos, 15 validaciones): 46 min de entrenamiento + 35
+  min de validación ≈ 81 min, más ~3 min de predicción de 13 ventanas
+  (estimado escalando los 79 s de H-20 por 139/64). La Config. A (15
+  `futr_exog` frente a 55) cuesta menos; se usa B como cota. Frente a los
+  defaults (64/112: 0,31 s/paso, 29 GB) el run es ~3× más caro. Cabe una sola
+  run de 83 GB por GPU (no caben 2 por H200). 6 runs de validación (A, B × 3
+  semillas) en 4 GPU: 2 tandas ≈ ≤3 h de pared, ≤9 GPU-h; el reajuste para
+  test (otros 6 runs) cuesta lo mismo, así que el total de S4 es ≤ ~6 h de
+  pared y ≤ ~18 GPU-h. Con 4 procesos simultáneos la RAM del host necesita
+  ~150 GB: verificar `free -g` en el servidor antes de lanzar. Con 128 GB de
+  RAM en el contenedor, la Fase 5 usa 3 procesos en val y 2 en test (D-28).
+- **Observación.** El ganador alcanza su mejor `val_loss` en el paso
+  1.200–1.400 de 1.500, es decir, aún mejoraba; en el M5 completo
+  `max_steps=3.000` con early stopping (paciencia 3) decide.
+
+**Consecuencia:** los valores de `results/tuning/tft_best_params.json` se
+congelan para A y B (D-26); `tft._model_params` ya los aplica. Siguiente:
+Fase 5 (implementada, ver D-28).
+
+---
+
 ## D-01 · La capa base del Feature Store no contiene features derivados
 
 **Sprint S1 · Decisión de arquitectura**
@@ -1457,7 +1528,8 @@ reglas de D-24.
 - **`val_check_steps` 100 → 200 y `early_stop_patience_steps` 5 → 3:**
   validaciones máximas 30 → 15 y tolerancia antes de parar 500 → 600 pasos.
   Peor caso por run de Config. B (3.000 pasos): ~47 → ~31 min; 6 runs finales
-  ~3,1 h en serie.
+  ~3,1 h en serie. *(Cifras con los defaults 64/112; superadas por los
+  ganadores del HPO, 128/168: ~81 min por run de B — ver H-21.)*
 - **`windows_batch_size` queda fijo en 1.024** (corregido el 2026-10-05).
   La idea inicial era incluirlo en Optuna, porque cambia la dinámica de
   aprendizaje. Pero el chequeo de la esquina más cara del espacio sobre la
@@ -1495,6 +1567,56 @@ por run, pero el early stopping podría parar hasta 300 pasos lejos del
 óptimo); reducir el holdout a 28 días (una sola ventana por serie: validación
 29 veces más barata, pero con un `val_loss` concentrado en diciembre y mucho
 más ruidoso).
+
+---
+
+## D-28 · Implementación de la Fase 5 de S4 (runs finales, gate y test único)
+
+**Sprint S4 (2026-10-05) · Decisión de ingeniería — aprobada por el usuario**
+
+- **Etapas.** `make tft` / `bash scripts/server/run_pipeline.sh tft` ejecuta
+  `run_tft.sh val`: cola B s1–s3 y luego A s1–s3, 1 proceso por GPU
+  (`CUDA_VISIBLE_DEVICES`), ensamble `--ensemble` por configuración,
+  check-only y `run_dl gate`. `make tft-test` / `run_pipeline.sh tft-test`
+  ejecuta `run_tft.sh test`. La etapa `all` incluye `tft`, pero **no**
+  `tft-test`: el test nunca se lanza solo.
+- **Paralelismo limitado por la RAM del contenedor (128 GB exactos), no por
+  las GPU.** val: 3 procesos (~37,5 GB c/u, H-20). test: 2 procesos (el panel
+  de train hasta 2015 es ~33% mayor, ~50 GB estimados por proceso; 3
+  procesos, ~150 GB, no caben). Con 4 procesos simultáneos val también
+  haría OOM del contenedor. Ajustable con `MAX_PARALLEL` tras ver el
+  `pico RAM` real en `logs/tft_val_*.log`. Coste de pared: val 2 tandas ≈
+  ≤3 h; test 3 tandas ≈ ≤4,2 h (cota con el peor caso de B, H-21).
+- **[GATE CRÍTICO].** `run_dl gate` escribe `results/dl_results.csv` (WRMSSE
+  total y L1–L12, por semilla y por ensamble), `results/tft_gate_val.json` y
+  `results/bootstrap_tft_val.json`. Criterio estricto: WRMSSE(ens. B) <
+  WRMSSE(ens. A). Sale con código 0 aunque NO CUMPLA; si NO CUMPLE se trata
+  como en D-24 (*null finding*, se sigue a test sin cambiar covariables),
+  pendiente de validación del director. El test no se lanza solo.
+- **Test único (D-21).** TFT reajustado con train hasta 2015-12-31 y early
+  stopping en los últimos 56 días de 2015 (mismo protocolo desplazado), 5
+  `test_windows()`, `scope="test"` y flag `--allow-test` obligatorio.
+  LightGBM A/B × {tweedie, regression} se reentrena hasta 2015-12-31 **sin**
+  early stopping, con `num_boost_round` = árboles del booster de validación
+  guardado (A tweedie 136, A regression 331, B tweedie 133, B regression
+  312); no se reescala por el año extra (limitación a declarar).
+  SeasonalNaive se evalúa en test (config "n/a"). Salidas:
+  `forecasts/*_test.parquet`, `results/baseline_results_test.csv`,
+  `results/test_results.csv` y `results/bootstrap_tft_test.json` (H₁).
+- **Centinela de test.** `run_dl test-report` y `run_tft.sh test` se niegan
+  a correr si existe `results/test_results.csv` sin `--force` / `FORCE=1`. El
+  CSV se escribe al final, para no marcar el test como consumido si algo
+  falla antes.
+- **`src/evaluation/bootstrap.py`:** nuevos `--files` y `--no-baseline-check`
+  (rutas arbitrarias para el contraste TFT_A vs TFT_B); retrocompatible con
+  `make bootstrap-lgbm`.
+- **Riesgos y pendientes.** (i) El smoke real del TFT en test no se ejecutó
+  en local (CPU demasiado lenta): antes de la cola en el servidor correr
+  `python -m src.models.tft --config B --seed 1 --split test --allow-test
+  --max-steps 5` y borrar sus artefactos (o usar `--force` después).
+  (ii) `baseline_lgbm.load_refit_frame` duplica parte de
+  `dataset.load_modeling_frame`: mantener sincronizados. (iii) El IC del
+  bootstrap es optimista por la dependencia jerárquica (D-25).
 
 ---
 

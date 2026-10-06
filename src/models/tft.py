@@ -60,11 +60,24 @@ defecto `devices=-1` (todas las GPU => DDP), y el TFT tiene parámetros sin
 gradiente en el loss, lo que hace fallar DDP. El determinismo bit a bit no está
 garantizado en GPU.
 
+Evaluación única en test 2016 (D-21, Fase 5)
+---------------------------------------------
+`split="test"` (CLI `--split test`, exige `--allow-test`) reajusta el TFT con el
+MISMO protocolo desplazado un año: train = `MODEL_TRAIN_START_EFFECTIVE..
+M5_VAL_END` (2015-12-31, filtro `is_active` sobre todo el rango, D-17;
+`baseline_lgbm.load_refit_frame`), holdout de early stopping = últimos
+`TFT_VAL_SIZE` días de 2015, hiperparámetros idénticos a los del split `val`
+(nada se vuelve a tunear con test). Predice las 5 `splits.test_windows()` con
+la historia real (sin filtrar) hasta cada origen y evalúa con
+`WrmsseEvaluator.from_artifact(scope="test")`. Los artefactos llevan sufijo
+`_test` y nunca pisan los de validación. El split `val` queda exactamente igual.
+
 Uso desde CLI:
     python -m src.models.tft --config A --seed 1 --dev --max-steps 50
     python -m src.models.tft --config B --seed 2
     python -m src.models.tft --config A --ensemble --seeds 1,2,3
     python -m src.models.tft --config A --seed 1 --dev --check-only
+    python -m src.models.tft --config A --seed 1 --split test --allow-test
 """
 
 from __future__ import annotations
@@ -87,7 +100,9 @@ import psutil
 from src.config import (
     FORECASTS_DIR,
     M5_FORECAST_HORIZON,
+    M5_TEST_START,
     M5_TRAIN_END,
+    M5_VAL_END,
     MLFLOW_EXPERIMENT_DL,
     MODELS_DIR,
     TFT_PARAMS,
@@ -114,6 +129,7 @@ _OBJECTIVE = "mse"
 _MODEL_ALIAS = "TFT"
 # Frecuencia como offset de polars ("1d"): los paneles son polars, no pandas ("D").
 _FREQ = "1d"
+_VALID_SPLITS: tuple[str, ...] = ("val", "test")
 _KEY_COLUMNS: tuple[str, ...] = ("origin_d", "item_id", "store_id", "date")
 _OUTPUT_COLUMNS: tuple[str, ...] = (
     "config",
@@ -132,6 +148,85 @@ _OUTPUT_COLUMNS: tuple[str, ...] = (
 
 class TftError(RuntimeError):
     """Error del TFT: configuración inválida, panel fuera de train, forecasts inválidos."""
+
+
+# ─── Split: validación (HPO/gate) vs. test (evaluación única, D-21) ──────────
+
+
+def _check_split(split: str) -> str:
+    """Devuelve `split` si es `"val"`/`"test"`; `TftError` en otro caso."""
+    if split not in _VALID_SPLITS:
+        raise TftError(f"split={split!r} inválido; debe ser uno de {_VALID_SPLITS}.")
+    return split
+
+
+def train_end_limit(split: str = "val") -> date:
+    """Último día que puede tener el train de un split.
+
+    `val` → `M5_TRAIN_END` (2014-12-31); `test` → `M5_VAL_END` (2015-12-31). En
+    ningún caso se admite `>= M5_TEST_START`.
+    """
+    _check_split(split)
+    return date.fromisoformat(M5_VAL_END if split == "test" else M5_TRAIN_END)
+
+
+def assert_train_end_allowed(train_end: date, split: str = "val") -> None:
+    """Falla si el panel de train de `split` llega más allá de su límite.
+
+    Raises:
+        TftError: si `train_end > train_end_limit(split)` (el holdout de early
+            stopping dejaría de estar dentro de train, H-15) o si
+            `train_end >= M5_TEST_START` (datos de test en train).
+    """
+    limit = train_end_limit(split)
+    if train_end >= date.fromisoformat(M5_TEST_START):
+        raise TftError(
+            f"El panel de train llega a {train_end} >= M5_TEST_START={M5_TEST_START}: "
+            "datos de test en train."
+        )
+    if train_end > limit:
+        raise TftError(
+            f"El panel de train (split={split}) llega a {train_end} > "
+            f"{'M5_VAL_END' if split == 'test' else 'M5_TRAIN_END'}={limit}: "
+            "el holdout de early stopping caería fuera de train (H-15)."
+        )
+
+
+def _assert_test_access(split: str, allow_test: bool, caller: str) -> None:
+    """Bloquea `split="test"` sin `allow_test=True` y avisa ruidosamente si se permite.
+
+    Igual que `baseline_lgbm._assert_test_access_is_explicit` (D-21): el test se
+    toca una sola vez, a propósito.
+
+    Raises:
+        TftError: si `split="test"` y `allow_test=False`.
+    """
+    _check_split(split)
+    if split != "test":
+        return
+    if not allow_test:
+        raise TftError(
+            f"{caller}: se solicitó split='test' sin allow_test=True. D-21: el "
+            "test set se evalúa una sola vez; pasar allow_test=True (CLI "
+            "--allow-test) explícitamente."
+        )
+    logger.warning(
+        "  ⚠⚠⚠ %s: evaluando sobre el TEST SET (split='test', allow_test=True). "
+        "Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.",
+        caller,
+    )
+
+
+def _windows_for(split: str) -> list[ForecastWindow]:
+    """`validation_windows()` (13) o `test_windows()` (5) según `split`."""
+    if _check_split(split) == "test":
+        return splits.test_windows()
+    return splits.validation_windows()
+
+
+def _scope_for(split: str) -> str:
+    """Scope de `WrmsseEvaluator.from_artifact` de un split."""
+    return "test" if _check_split(split) == "test" else "validation"
 
 
 # ─── Hiperparámetros: función pura, nunca de `config` ─────────────────────────
@@ -224,7 +319,8 @@ def early_stopping_holdout_dates(
     """Primer y último día del holdout de early stopping (H-15).
 
     Son los últimos `val_size` días de train: caen siempre dentro de train
-    (`<= M5_TRAIN_END`), nunca en 2015.
+    (`<= M5_TRAIN_END` en el split `val`, nunca en 2015; `<= M5_VAL_END` en el
+    split `test`, nunca en 2016).
 
     Args:
         train_end: último día de train; por defecto `M5_TRAIN_END`.
@@ -482,34 +578,46 @@ class TrainPanel(NamedTuple):
     panel_seconds: float
 
 
-def prepare_train_panel(config: str, dev: bool = False, label: str = "") -> TrainPanel:
+def prepare_train_panel(
+    config: str, dev: bool = False, label: str = "", split: str = "val"
+) -> TrainPanel:
     """Construye el panel de train, el `static_df` y el vocabulario de `stat_exog`.
 
     Es la parte costosa y determinista de `fit` (no depende de la semilla ni de
     los hiperparámetros), separada para que el tuning la construya UNA vez por
     worker y la reutilice en todos los trials.
 
+    Args:
+        split: `"val"` (train hasta `M5_TRAIN_END`) o `"test"` (reajuste hasta
+            `M5_VAL_END` con `baseline_lgbm.load_refit_frame`; D-21).
+
     Raises:
-        TftError: si el panel de train contiene fechas posteriores a
-            `M5_TRAIN_END` (el holdout de early stopping dejaría de estar
-            dentro de train).
+        TftError: si el panel de train contiene fechas posteriores al límite
+            del split (`train_end_limit`): el holdout de early stopping dejaría
+            de estar dentro de train (H-15).
     """
+    _check_split(split)
     tag = f"[{config}{label}]"
     t0 = time.perf_counter()
-    logger.info("  %s Construyendo panel de train (dev=%s)...", tag, dev)
-    panel = tft_data.build_panel("train", config, dev=dev)
+    logger.info(
+        "  %s Construyendo panel de train (split=%s, dev=%s)...", tag, split, dev
+    )
+    if split == "test":
+        futr_list, _ = tft_data.tft_exog_columns(config)
+        frame = baseline_lgbm.load_refit_frame(config, dev=dev).collect()
+        panel = tft_data.frame_to_panel(frame, futr_list)
+        del frame
+    else:
+        panel = tft_data.build_panel("train", config, dev=dev)
     train_start, train_end = panel["ds"].min(), panel["ds"].max()
-    if train_end > date.fromisoformat(M5_TRAIN_END):
-        raise TftError(
-            f"El panel de train llega a {train_end} > M5_TRAIN_END={M5_TRAIN_END}: "
-            "el holdout de early stopping caería en validación (H-15)."
-        )
+    assert_train_end_allowed(train_end, split)
     tft_data.assert_contiguous_panel(panel)
 
-    # Vocabulario de `stat_exog` común a fit/predict: la validación 2015 SIN
-    # filtrar (D-17) contiene TODAS las series, incluidas las altas tardías.
+    # Vocabulario de `stat_exog` común a fit/predict: el frame del split de
+    # evaluación SIN filtrar (D-17) contiene TODAS las series, incluidas las
+    # altas tardías (val 2015 en `val`; test 2016 en `test`).
     identity = (
-        dataset.load_modeling_frame("val", config, dev=dev)
+        dataset.load_modeling_frame(split, config, dev=dev)
         .select(*tft_data.IDENTITY_COLUMNS)
         .unique()
         .collect()
@@ -529,7 +637,7 @@ def prepare_train_panel(config: str, dev: bool = False, label: str = "") -> Trai
     if n_short:
         logger.info(
             "  %s %d serie(s) con < %d día(s) de train quedan fuera del fit "
-            "(altas de los últimos %d días de 2014).",
+            "(altas de los últimos %d días de train).",
             tag,
             n_short,
             min_days,
@@ -652,6 +760,7 @@ def fit(
     max_steps: int | None = None,
     overrides: Mapping | None = None,
     extra_callbacks: Sequence | None = None,
+    split: str = "val",
 ) -> tuple[object, dict]:
     """Un solo `NeuralForecast.fit` sobre el panel de train, con holdout propio (H-15).
 
@@ -662,6 +771,8 @@ def fit(
         max_steps: cota de pasos; por defecto `TFT_PARAMS["max_steps"]`.
         overrides: hiperparámetros que sustituyen a `TFT_PARAMS` (tuning).
         extra_callbacks: callbacks de Lightning adicionales (tuning).
+        split: `"val"` (default) o `"test"` (reajuste hasta `M5_VAL_END`; el
+            llamador es responsable de la guardia `--allow-test`).
 
     Returns:
         `(nf, meta)`: el `NeuralForecast` ajustado y un diccionario con
@@ -670,11 +781,11 @@ def fit(
         `steps` y `stat_list`.
 
     Raises:
-        TftError: si el panel de train contiene fechas posteriores a
-            `M5_TRAIN_END` (el holdout de early stopping dejaría de estar
-            dentro de train).
+        TftError: si el panel de train contiene fechas posteriores al límite
+            del split (el holdout de early stopping dejaría de estar dentro
+            de train).
     """
-    prepared = prepare_train_panel(config, dev=dev, label=f"/s{seed}")
+    prepared = prepare_train_panel(config, dev=dev, label=f"/s{seed}", split=split)
     nf, meta = fit_on_panel(
         prepared,
         config,
@@ -697,6 +808,7 @@ def predict_windows(
     windows: Sequence[ForecastWindow],
     dev: bool = False,
     input_size: int | None = None,
+    split: str = "val",
 ) -> pl.DataFrame:
     """Pronóstico bottom-level del TFT para cada ventana, con el esquema de LightGBM.
 
@@ -704,7 +816,11 @@ def predict_windows(
     exógenas T+1..T+28, static_df)`. La historia es train (filtrado por
     `is_active`) + validación 2015 (sin filtrar), recortada a las últimas
     `input_size` fechas (ver `tft_data.window_inputs`). Las predicciones se
-    recortan a `>= 0`.
+    recortan a `>= 0`. Con `split="test"` la historia es 2015 + 2016 (sin
+    filtrar) más la cola de train solo si la ventana de entrada la alcanza,
+    siempre recortada al origen de cada ventana: ningún `y` posterior al origen
+    entra al `df` (`assert_no_future_in_history`) y las exógenas del horizonte
+    salen del frame de test.
 
     Args:
         nf: `NeuralForecast` ajustado (de `fit` o cargado con
@@ -714,6 +830,7 @@ def predict_windows(
         dev: si es `True`, usa el feature store de desarrollo.
         input_size: longitud de historia por predicción; por defecto el
             `input_size` de `TFT_PARAMS`.
+        split: `"val"` (default; `windows` de validación) o `"test"`.
 
     Returns:
         `DataFrame` con `config`, `objective="mse"`, `origin_d` (Int32),
@@ -728,36 +845,47 @@ def predict_windows(
     input_size = int(input_size or TFT_PARAMS["input_size"])
     futr_list, _ = tft_data.tft_exog_columns(config)
 
-    # Validación 2015 SIN filtrar (D-17): fuente de la historia reciente, de
-    # las exógenas del horizonte y del `sales` observado del reporte.
-    val_frame = dataset.load_modeling_frame("val", config, dev=dev).collect()
-    val_panel = tft_data.frame_to_panel(val_frame, futr_list)
-    identity = val_frame.select(
-        pl.concat_str([pl.col("item_id"), pl.lit("__"), pl.col("store_id")]).alias(
-            "unique_id"
-        ),
-        pl.col("date").alias("ds"),
-        *[pl.col(c) for c in tft_data.IDENTITY_COLUMNS],
-        pl.col("sales").cast(pl.Int16),
-    )
-    del val_frame
+    _check_split(split)
+    # Splits SIN filtrar (D-17): fuente de la historia reciente, de las
+    # exógenas del horizonte y del `sales` observado del reporte. En test la
+    # historia necesita además 2015 (val), contiguo a 2016.
+    history_splits = ("val",) if split == "val" else ("val", "test")
+    panels: list[pl.DataFrame] = []
+    identity = None
+    for sp in history_splits:
+        sp_frame = dataset.load_modeling_frame(sp, config, dev=dev).collect()
+        panels.append(tft_data.frame_to_panel(sp_frame, futr_list))
+        if sp == split:
+            # El frame del split evaluado contiene todas las series.
+            identity = sp_frame.select(
+                pl.concat_str(
+                    [pl.col("item_id"), pl.lit("__"), pl.col("store_id")]
+                ).alias("unique_id"),
+                pl.col("date").alias("ds"),
+                *[pl.col(c) for c in tft_data.IDENTITY_COLUMNS],
+                pl.col("sales").cast(pl.Int16),
+            )
+        del sp_frame
 
-    # Cola de train: solo lo necesario para la primera ventana.
+    # Cola de train: solo lo necesario para la primera ventana (en test suele
+    # no hacer falta: la entrada de la primera ventana ya cae dentro de 2015).
     first_origin = min(w.origin_date for w in windows)
     cutoff = first_origin - timedelta(days=input_size - 1)
-    train_frame = (
-        dataset.load_modeling_frame("train", config, dev=dev)
-        .filter(pl.col("date") >= cutoff)
-        .collect()
-    )
-    train_tail = tft_data.frame_to_panel(train_frame, futr_list)
-    del train_frame
-    history = pl.concat([train_tail, val_panel]).sort(["unique_id", "ds"])
+    if cutoff <= train_end_limit("val"):
+        train_frame = (
+            dataset.load_modeling_frame("train", config, dev=dev)
+            .filter(pl.col("date") >= cutoff)
+            .collect()
+        )
+        panels.insert(0, tft_data.frame_to_panel(train_frame, futr_list))
+        del train_frame
+    history = pl.concat(panels).sort(["unique_id", "ds"])
     tft_data.assert_contiguous_panel(history)
-    del train_tail, val_panel
+    del panels
     gc.collect()
 
-    # `val_frame` contiene todas las series: su jerarquía define el `static_df`.
+    # `identity` (split evaluado) contiene todas las series: su jerarquía
+    # define el `static_df`.
     static_full, _ = tft_data.build_static_df(
         identity.select(*tft_data.IDENTITY_COLUMNS).unique(
             subset=["item_id", "store_id"]
@@ -811,29 +939,36 @@ def predict_windows(
 # ─── Rutas ─────────────────────────────────────────────────────────────────────
 
 
-def artifact_paths(config: str, seed: int, dev: bool = False) -> tuple[Path, Path]:
+def artifact_paths(
+    config: str, seed: int, dev: bool = False, split: str = "val"
+) -> tuple[Path, Path]:
     """Directorio del modelo y parquet de pronósticos de un `(config, seed)`.
 
     Dev y full NO comparten nombre (H-18): dev → `models/tft_{config}_s{seed}_dev`
     y `forecasts_dev/`; full → `models/tft_{config}_s{seed}` y `forecasts/`.
     Se resuelven en tiempo de llamada desde `MODELS_DIR`/`FORECASTS_DIR` para
-    que los tests puedan redirigirlos con `monkeypatch`.
+    que los tests puedan redirigirlos con `monkeypatch`. Con
+    `split="test"` (D-21): `models/tft_{config}_s{seed}_test[_dev]` y
+    `forecasts/tft_{config}_s{seed}_test.parquet`.
 
     Returns:
         `(model_dir, forecasts_path)`.
     """
+    _check_split(split)
     suffix = "_dev" if dev else ""
+    model_split = "_test" if split == "test" else ""
     forecasts_dir = FORECASTS_DIR.parent / "forecasts_dev" if dev else FORECASTS_DIR
     return (
-        MODELS_DIR / f"tft_{config}_s{seed}{suffix}",
-        forecasts_dir / f"tft_{config}_s{seed}_val.parquet",
+        MODELS_DIR / f"tft_{config}_s{seed}{model_split}{suffix}",
+        forecasts_dir / f"tft_{config}_s{seed}_{split}.parquet",
     )
 
 
-def ensemble_path(config: str, dev: bool = False) -> Path:
+def ensemble_path(config: str, dev: bool = False, split: str = "val") -> Path:
     """Parquet del pronóstico principal de la config. (media de semillas, D-26)."""
+    _check_split(split)
     forecasts_dir = FORECASTS_DIR.parent / "forecasts_dev" if dev else FORECASTS_DIR
-    return forecasts_dir / f"tft_{config}_val.parquet"
+    return forecasts_dir / f"tft_{config}_{split}.parquet"
 
 
 # ─── Experimento completo ──────────────────────────────────────────────────────
@@ -844,10 +979,14 @@ def run_experiment(
     seed: int,
     dev: bool = False,
     max_steps: int | None = None,
+    split: str = "val",
+    allow_test: bool = False,
 ) -> dict:
-    """Fit + predicción de las 13 ventanas + WRMSSE + guardado + MLflow de un `(config, seed)`.
+    """Fit + predicción de las ventanas + WRMSSE + guardado + MLflow de un `(config, seed)`.
 
-    Siempre sobre `splits.validation_windows()` (nunca test, D-21).
+    Por defecto sobre `splits.validation_windows()` (13). `split="test"` reajusta
+    hasta `M5_VAL_END`, predice `splits.test_windows()` (5) y evalúa con
+    `scope="test"`; exige `allow_test=True` (D-21).
 
     Returns:
         Diccionario con `config`, `seed`, `wrmsse`, `wrmsse_by_level`,
@@ -856,16 +995,22 @@ def run_experiment(
         `forecasts_path`.
 
     Raises:
-        TftError: si `verify_forecasts` falla sobre el pronóstico generado.
+        TftError: si `verify_forecasts` falla sobre el pronóstico generado, o si
+            `split="test"` sin `allow_test=True`.
     """
-    windows = splits.validation_windows()
+    _assert_test_access(split, allow_test, "run_experiment")
+    windows = _windows_for(split)
     logger.info(
-        "=== run_experiment TFT: config=%s | seed=%d | dev=%s ===", config, seed, dev
+        "=== run_experiment TFT: config=%s | seed=%d | split=%s | dev=%s ===",
+        config,
+        seed,
+        split,
+        dev,
     )
-    nf, meta = fit(config, seed, dev=dev, max_steps=max_steps)
+    nf, meta = fit(config, seed, dev=dev, max_steps=max_steps, split=split)
 
     t0 = time.perf_counter()
-    forecasts = predict_windows(nf, config, windows, dev=dev)
+    forecasts = predict_windows(nf, config, windows, dev=dev, split=split)
     predict_seconds = time.perf_counter() - t0
     if not baseline_lgbm.verify_forecasts(forecasts, windows):
         raise TftError(
@@ -874,10 +1019,10 @@ def run_experiment(
         )
     peak_ram_mb = max(meta["peak_ram_mb"], _peak_ram_mb())
 
-    evaluator = WrmsseEvaluator.from_artifact(scope="validation")
+    evaluator = WrmsseEvaluator.from_artifact(scope=_scope_for(split))
     metrics = baseline_lgbm.evaluate(forecasts, evaluator)
 
-    model_dir, forecasts_path = artifact_paths(config, seed, dev=dev)
+    model_dir, forecasts_path = artifact_paths(config, seed, dev=dev, split=split)
     if model_dir.exists():
         shutil.rmtree(model_dir)
     model_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -889,7 +1034,8 @@ def run_experiment(
 
     futr_list, _ = tft_data.tft_exog_columns(config)
     with tracking.start_baseline_run(
-        name=f"tft_{config}_s{seed}", experiment=MLFLOW_EXPERIMENT_DL
+        name=f"tft_{config}_s{seed}" + ("_test" if split == "test" else ""),
+        experiment=MLFLOW_EXPERIMENT_DL,
     ):
         tracking.log_design(
             config=config,
@@ -907,6 +1053,7 @@ def run_experiment(
                 "tft_n_series": meta["n_series"],
                 "tft_n_series_excluded_short": meta["n_series_excluded_short"],
                 "tft_dev": dev,
+                "tft_split": split,
                 **{f"tft_{k}": v for k, v in _model_params(max_steps).items()},
             }
         )
@@ -966,6 +1113,7 @@ def run_experiment(
         "val_seconds": meta["val_seconds"],
         "sec_per_step": meta["sec_per_step"],
         "best_val_step": meta["best_val_step"],
+        "split": split,
         "model_path": str(model_dir),
         "forecasts_path": str(forecasts_path),
     }
@@ -975,29 +1123,36 @@ def run_experiment(
 
 
 def ensemble_seeds(
-    config: str, seeds: Sequence[int] = TFT_SEEDS, dev: bool = False
+    config: str,
+    seeds: Sequence[int] = TFT_SEEDS,
+    dev: bool = False,
+    split: str = "val",
+    allow_test: bool = False,
 ) -> dict:
     """Media del `forecast` de las semillas = pronóstico principal de la config. (D-26).
 
-    Lee `tft_{config}_s{seed}_val.parquet` de cada semilla, promedia el
+    Lee `tft_{config}_s{seed}_{split}.parquet` de cada semilla, promedia el
     `forecast` por `(origin_d, item_id, store_id, date)`, guarda el resultado
-    como `tft_{config}_val.parquet` (mismo esquema) y evalúa su WRMSSE. Evalúa
-    también cada semilla por separado para reportar la dispersión.
+    como `tft_{config}_{split}.parquet` (mismo esquema) y evalúa su WRMSSE
+    (`scope` según `split`). Evalúa también cada semilla por separado para
+    reportar la dispersión. `split="test"` exige `allow_test=True` (D-21).
 
     Returns:
         `{"config", "seeds", "wrmsse", "wrmsse_by_level", "wrmsse_by_seed",
         "wrmsse_seed_std", "forecasts_path"}`.
 
     Raises:
-        TftError: si falta algún parquet de semilla, o si las semillas no
-            cubren exactamente las mismas filas.
+        TftError: si falta algún parquet de semilla, si las semillas no
+            cubren exactamente las mismas filas, o si `split="test"` sin
+            `allow_test=True`.
     """
+    _assert_test_access(split, allow_test, "ensemble_seeds")
     seeds = list(seeds)
     if not seeds:
         raise TftError("`seeds` está vacío.")
     frames = []
     for seed in seeds:
-        _, path = artifact_paths(config, seed, dev=dev)
+        _, path = artifact_paths(config, seed, dev=dev, split=split)
         if not path.exists():
             raise TftError(f"Falta el pronóstico de la semilla {seed}: {path}.")
         frames.append(pl.read_parquet(path))
@@ -1024,7 +1179,7 @@ def ensemble_seeds(
         .sort(["origin_d", "item_id", "store_id", "date"])
     )
 
-    evaluator = WrmsseEvaluator.from_artifact(scope="validation")
+    evaluator = WrmsseEvaluator.from_artifact(scope=_scope_for(split))
     metrics = baseline_lgbm.evaluate(ensemble, evaluator)
     by_seed = {
         seed: baseline_lgbm.evaluate(frame, evaluator)["wrmsse"]
@@ -1038,16 +1193,18 @@ def ensemble_seeds(
         else 0.0
     )
 
-    out_path = ensemble_path(config, dev=dev)
+    out_path = ensemble_path(config, dev=dev, split=split)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     ensemble.write_parquet(out_path)
 
     with tracking.start_baseline_run(
-        name=f"tft_{config}_ensemble", experiment=MLFLOW_EXPERIMENT_DL
+        name=f"tft_{config}_ensemble" + ("_test" if split == "test" else ""),
+        experiment=MLFLOW_EXPERIMENT_DL,
     ):
         mlflow.log_params(
             {
                 "config": config,
+                "split": split,
                 "model": "tft_ensemble",
                 "seeds": ",".join(map(str, seeds)),
             }
@@ -1072,6 +1229,7 @@ def ensemble_seeds(
         "wrmsse_by_level": metrics["wrmsse_by_level"],
         "wrmsse_by_seed": by_seed,
         "wrmsse_seed_std": std,
+        "split": split,
         "forecasts_path": str(out_path),
     }
 
@@ -1139,8 +1297,31 @@ def main() -> None:
         help='JSON de hiperparámetros que sustituyen a TFT_PARAMS (solo con --fit-only), '
         'p. ej. \'{"hidden_size": 128}\'',
     )
+    parser.add_argument(
+        "--split",
+        choices=_VALID_SPLITS,
+        default="val",
+        help="val (default): HPO/gate sobre 2015; test: reajuste hasta 2015-12-31 y "
+        "evaluación ÚNICA sobre 2016 (D-21, exige --allow-test)",
+    )
+    parser.add_argument(
+        "--allow-test",
+        action="store_true",
+        help="autoriza explícitamente tocar el test set (obligatorio con --split test)",
+    )
     args = parser.parse_args()
 
+    if args.split == "test" and not args.allow_test:
+        parser.error(
+            "--split test exige --allow-test (D-21: el test set se evalúa una sola vez)."
+        )
+    if args.split == "test" and args.fit_only:
+        parser.error("--fit-only no se admite con --split test (benchmark de coste).")
+    if args.split == "test":
+        logger.warning(
+            "  ⚠⚠⚠ --split test --allow-test: evaluación ÚNICA sobre el TEST SET "
+            "(D-21). No repetir ni ajustar nada con estos resultados."
+        )
     if args.params and not args.fit_only:
         parser.error("--params solo se admite con --fit-only (no altera runs oficiales).")
     if args.fit_only:
@@ -1163,8 +1344,14 @@ def main() -> None:
         )
         sys.exit(0)
 
-    model_dir, forecasts_path = artifact_paths(args.config, args.seed, dev=args.dev)
-    target = ensemble_path(args.config, dev=args.dev) if args.ensemble else model_dir
+    model_dir, forecasts_path = artifact_paths(
+        args.config, args.seed, dev=args.dev, split=args.split
+    )
+    target = (
+        ensemble_path(args.config, dev=args.dev, split=args.split)
+        if args.ensemble
+        else model_dir
+    )
 
     if args.check_only:
         if not target.exists():
@@ -1188,7 +1375,13 @@ def main() -> None:
     try:
         if args.ensemble:
             seeds = [int(s) for s in args.seeds.split(",") if s.strip()]
-            result = ensemble_seeds(args.config, seeds, dev=args.dev)
+            result = ensemble_seeds(
+                args.config,
+                seeds,
+                dev=args.dev,
+                split=args.split,
+                allow_test=args.allow_test,
+            )
             print(
                 f"\n  TFT {args.config} ensamble {seeds}: WRMSSE={result['wrmsse']:.6f}"
             )
@@ -1197,7 +1390,12 @@ def main() -> None:
             )
         else:
             result = run_experiment(
-                args.config, args.seed, dev=args.dev, max_steps=args.max_steps
+                args.config,
+                args.seed,
+                dev=args.dev,
+                max_steps=args.max_steps,
+                split=args.split,
+                allow_test=args.allow_test,
             )
             print_summary(result)
     except (TftError, tft_data.TftDataError, dataset.DatasetError) as exc:
