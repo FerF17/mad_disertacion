@@ -1,0 +1,72 @@
+=== tft_best_params.json ===
+{
+  "params": {
+    "hidden_size": 128,
+    "learning_rate": 0.0005591909794845987,
+    "dropout": 0.042074367261726156,
+    "input_size": 168
+  },
+  "best_value": 13.212260244258351,
+  "best_trial_number": 34,
+  "n_complete": 21,
+  "n_pruned": 14,
+  "study_name": "tft_A_dev",
+  "date": "2026-10-05T02:57:38",
+  "tft_tune_max_steps": 1500,
+  "dev_subset": "FOODS_3",
+  "config": "A"
+}
+=== estados de los trials ===
+Traceback (most recent call last):
+  File "<stdin>", line 1, in <module>
+ModuleNotFoundError: No module named 'polars'
+
+=== logs/tft_tune_worker0.log (errores y fits) ===
+2026-10-05 02:34:53 | INFO     |   ✓ [A/s1] fit completo: 131.9s (panel 1.3s) | pasos=1000 | validaciones=5 | val total=37.2s | 0.095 s/paso (train loop) | mejor val_loss=13.3737@paso 400 | pico RAM≈5955 MB | pico GPU≈14796 MB
+2026-10-05 02:35:49 | INFO     |   ✓ [A/s1] fit completo: 55.4s (panel 1.3s) | pasos=800 | validaciones=4 | val total=14.0s | 0.052 s/paso (train loop) | mejor val_loss=13.7656@paso 200 | pico RAM≈5955 MB | pico GPU≈5638 MB
+2026-10-05 02:38:59 | INFO     |   ✓ [A/s1] fit completo: 189.4s (panel 1.3s) | pasos=1500 | validaciones=7 | val total=52.0s | 0.092 s/paso (train loop) | mejor val_loss=13.5032@paso 1400 | pico RAM≈5955 MB | pico GPU≈14951 MB
+2026-10-05 02:42:00 | INFO     |   ✓ [A/s1] fit completo: 180.5s (panel 1.3s) | pasos=1400 | validaciones=7 | val total=52.0s | 0.092 s/paso (train loop) | mejor val_loss=13.5194@paso 800 | pico RAM≈5955 MB | pico GPU≈15407 MB
+2026-10-05 02:43:28 | INFO     |   ✓ [A/s1] fit completo: 87.7s (panel 1.3s) | pasos=400 | validaciones=2 | val total=25.7s | 0.155 s/paso (train loop) | mejor val_loss=14.0536@paso 200 | pico RAM≈5955 MB | pico GPU≈26526 MB
+2026-10-05 02:46:39 | INFO     |   ✓ [A/s1] fit completo: 190.1s (panel 1.3s) | pasos=1500 | validaciones=7 | val total=52.3s | 0.092 s/paso (train loop) | mejor val_loss=13.3984@paso 1200 | pico RAM≈5955 MB | pico GPU≈15623 MB
+2026-10-05 02:51:56 | INFO     |   ✓ [A/s1] fit completo: 316.3s (panel 1.3s) | pasos=1500 | validaciones=7 | val total=89.9s | 0.151 s/paso (train loop) | mejor val_loss=13.3110@paso 1200 | pico RAM≈5955 MB | pico GPU≈26311 MB
+2026-10-05 02:52:18 | INFO     |   ✓ [A/s1] fit completo: 20.9s (panel 1.3s) | pasos=400 | validaciones=2 | val total=4.9s | 0.040 s/paso (train loop) | mejor val_loss=14.1681@paso 200 | pico RAM≈5955 MB | pico GPU≈3599 MB
+2026-10-05 02:57:34 | INFO     |   ✓ [A/s1] fit completo: 316.1s (panel 1.3s) | pasos=1500 | validaciones=7 | val total=90.0s | 0.151 s/paso (train loop) | mejor val_loss=13.2123@paso 1200 | pico RAM≈5955 MB | pico GPU≈25854 MB
+
+=== logs/tft_tune_worker1.log (errores y fits) ===
+2026-10-05 02:33:58 | INFO     |   ✓ [A/s1] fit completo: 71.6s (panel 1.3s) | pasos=1000 | validaciones=5 | val total=17.8s | 0.054 s/paso (train loop) | mejor val_loss=13.8843@paso 400 | pico RAM≈5810 MB | pico GPU≈4811 MB
+2026-10-05 02:35:57 | INFO     |   ✓ [A/s1] fit completo: 118.2s (panel 1.3s) | pasos=1200 | validaciones=6 | val total=33.0s | 0.071 s/paso (train loop) | mejor val_loss=13.8243@paso 1000 | pico RAM≈5810 MB | pico GPU≈9514 MB
+2026-10-05 02:36:58 | INFO     |   ✓ [A/s1] fit completo: 60.9s (panel 1.3s) | pasos=1200 | validaciones=6 | val total=15.0s | 0.038 s/paso (train loop) | mejor val_loss=13.8371@paso 800 | pico RAM≈5810 MB | pico GPU≈3411 MB
+2026-10-05 02:40:01 | INFO     |   ✓ [A/s1] fit completo: 181.9s (panel 1.3s) | pasos=1400 | validaciones=7 | val total=52.4s | 0.093 s/paso (train loop) | mejor val_loss=13.4345@paso 800 | pico RAM≈5810 MB | pico GPU≈14951 MB
+2026-10-05 02:41:30 | INFO     |   ✓ [A/s1] fit completo: 88.5s (panel 1.3s) | pasos=400 | validaciones=2 | val total=25.8s | 0.157 s/paso (train loop) | mejor val_loss=13.9123@paso 400 | pico RAM≈5810 MB | pico GPU≈26526 MB
+2026-10-05 02:44:25 | INFO     |   ✓ [A/s1] fit completo: 173.8s (panel 1.3s) | pasos=800 | validaciones=4 | val total=51.5s | 0.153 s/paso (train loop) | mejor val_loss=13.8627@paso 200 | pico RAM≈5810 MB | pico GPU≈26526 MB
+2026-10-05 02:46:04 | INFO     |   ✓ [A/s1] fit completo: 98.4s (panel 1.3s) | pasos=1000 | validaciones=5 | val total=27.3s | 0.071 s/paso (train loop) | mejor val_loss=13.4913@paso 400 | pico RAM≈5810 MB | pico GPU≈10186 MB
+2026-10-05 02:47:49 | INFO     |   ✓ [A/s1] fit completo: 105.1s (panel 1.3s) | pasos=1200 | validaciones=6 | val total=30.1s | 0.062 s/paso (train loop) | mejor val_loss=13.4936@paso 600 | pico RAM≈5810 MB | pico GPU≈11666 MB
+2026-10-05 02:53:07 | INFO     |   ✓ [A/s1] fit completo: 317.0s (panel 1.3s) | pasos=1500 | validaciones=7 | val total=90.1s | 0.151 s/paso (train loop) | mejor val_loss=13.4191@paso 1200 | pico RAM≈5810 MB | pico GPU≈26527 MB
+
+=== logs/tft_tune_worker2.log (errores y fits) ===
+2026-10-05 02:34:08 | INFO     |   ✓ [A/s1] fit completo: 76.5s (panel 1.4s) | pasos=1500 | validaciones=7 | val total=17.6s | 0.039 s/paso (train loop) | mejor val_loss=13.6061@paso 1200 | pico RAM≈5823 MB | pico GPU≈2985 MB
+2026-10-05 02:39:26 | INFO     |   ✓ [A/s1] fit completo: 317.4s (panel 1.4s) | pasos=1500 | validaciones=7 | val total=90.1s | 0.152 s/paso (train loop) | mejor val_loss=13.3969@paso 1000 | pico RAM≈5823 MB | pico GPU≈25812 MB
+2026-10-05 02:44:43 | INFO     |   ✓ [A/s1] fit completo: 316.5s (panel 1.4s) | pasos=1500 | validaciones=7 | val total=89.7s | 0.151 s/paso (train loop) | mejor val_loss=13.4224@paso 1200 | pico RAM≈5823 MB | pico GPU≈26311 MB
+2026-10-05 02:50:00 | INFO     |   ✓ [A/s1] fit completo: 316.1s (panel 1.4s) | pasos=1500 | validaciones=7 | val total=89.7s | 0.151 s/paso (train loop) | mejor val_loss=13.4724@paso 1200 | pico RAM≈5823 MB | pico GPU≈26310 MB
+2026-10-05 02:51:28 | INFO     |   ✓ [A/s1] fit completo: 87.7s (panel 1.4s) | pasos=400 | validaciones=2 | val total=25.6s | 0.155 s/paso (train loop) | mejor val_loss=14.0924@paso 400 | pico RAM≈5823 MB | pico GPU≈26311 MB
+2026-10-05 02:51:57 | INFO     |   ✓ [A/s1] fit completo: 28.2s (panel 1.4s) | pasos=400 | validaciones=2 | val total=6.9s | 0.053 s/paso (train loop) | mejor val_loss=14.0391@paso 400 | pico RAM≈5823 MB | pico GPU≈5639 MB
+2026-10-05 02:52:51 | INFO     |   ✓ [A/s1] fit completo: 52.8s (panel 1.4s) | pasos=400 | validaciones=2 | val total=14.8s | 0.095 s/paso (train loop) | mejor val_loss=14.0867@paso 400 | pico RAM≈5823 MB | pico GPU≈14951 MB
+
+=== logs/tft_tune_worker3.log (errores y fits) ===
+2026-10-05 02:34:12 | INFO     |   ✓ [A/s1] fit completo: 75.4s (panel 1.4s) | pasos=1500 | validaciones=7 | val total=17.6s | 0.039 s/paso (train loop) | mejor val_loss=13.8702@paso 1200 | pico RAM≈5840 MB | pico GPU≈2985 MB
+2026-10-05 02:36:22 | INFO     |   ✓ [A/s1] fit completo: 129.4s (panel 1.4s) | pasos=800 | validaciones=4 | val total=37.5s | 0.115 s/paso (train loop) | mejor val_loss=13.6139@paso 200 | pico RAM≈5840 MB | pico GPU≈17233 MB
+2026-10-05 02:36:58 | INFO     |   ✓ [A/s1] fit completo: 35.5s (panel 1.4s) | pasos=400 | validaciones=2 | val total=9.8s | 0.064 s/paso (train loop) | mejor val_loss=14.0751@paso 400 | pico RAM≈5840 MB | pico GPU≈11668 MB
+2026-10-05 02:40:11 | INFO     |   ✓ [A/s1] fit completo: 191.9s (panel 1.4s) | pasos=1200 | validaciones=6 | val total=55.9s | 0.113 s/paso (train loop) | mejor val_loss=13.6876@paso 800 | pico RAM≈5840 MB | pico GPU≈17947 MB
+2026-10-05 02:45:28 | INFO     |   ✓ [A/s1] fit completo: 316.7s (panel 1.4s) | pasos=1500 | validaciones=7 | val total=90.0s | 0.151 s/paso (train loop) | mejor val_loss=13.2312@paso 1000 | pico RAM≈5840 MB | pico GPU≈26123 MB
+2026-10-05 02:47:39 | INFO     |   ✓ [A/s1] fit completo: 130.1s (panel 1.4s) | pasos=1000 | validaciones=5 | val total=37.5s | 0.093 s/paso (train loop) | mejor val_loss=13.5138@paso 400 | pico RAM≈5840 MB | pico GPU≈15408 MB
+2026-10-05 02:49:07 | INFO     |   ✓ [A/s1] fit completo: 87.6s (panel 1.4s) | pasos=400 | validaciones=2 | val total=25.5s | 0.155 s/paso (train loop) | mejor val_loss=13.9578@paso 400 | pico RAM≈5840 MB | pico GPU≈26526 MB
+2026-10-05 02:50:35 | INFO     |   ✓ [A/s1] fit completo: 87.5s (panel 1.4s) | pasos=400 | validaciones=2 | val total=25.4s | 0.155 s/paso (train loop) | mejor val_loss=13.8895@paso 200 | pico RAM≈5840 MB | pico GPU≈26527 MB
+2026-10-05 02:51:41 | INFO     |   ✓ [A/s1] fit completo: 65.1s (panel 1.4s) | pasos=400 | validaciones=2 | val total=18.5s | 0.116 s/paso (train loop) | mejor val_loss=13.9989@paso 400 | pico RAM≈5840 MB | pico GPU≈17945 MB
+2026-10-05 02:53:09 | INFO     |   ✓ [A/s1] fit completo: 87.6s (panel 1.4s) | pasos=400 | validaciones=2 | val total=25.4s | 0.155 s/paso (train loop) | mejor val_loss=13.9515@paso 400 | pico RAM≈5840 MB | pico GPU≈26124 MB
+
+=== nvidia-smi al terminar ===
+index, memory.used [MiB], memory.total [MiB]
+0, 12833 MiB, 143771 MiB
+1, 5211 MiB, 143771 MiB
+2, 74332 MiB, 143771 MiB
+3, 4481 MiB, 143771 MiB

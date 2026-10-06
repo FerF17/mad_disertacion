@@ -1,0 +1,17 @@
+{
+  "params": {
+    "hidden_size": 128,
+    "learning_rate": 0.0005591909794845987,
+    "dropout": 0.042074367261726156,
+    "input_size": 168
+  },
+  "best_value": 13.212260244258351,
+  "best_trial_number": 34,
+  "n_complete": 21,
+  "n_pruned": 14,
+  "study_name": "tft_A_dev",
+  "date": "2026-10-05T02:57:38",
+  "tft_tune_max_steps": 1500,
+  "dev_subset": "FOODS_3",
+  "config": "A"
+}
