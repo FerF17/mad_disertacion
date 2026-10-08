@@ -1,0 +1,34 @@
+{
+  "generated_at": "2026-10-08T00:42:05",
+  "git_commit": "facc77c",
+  "dev": false,
+  "wrmsse_A": 0.7362487922934987,
+  "wrmsse_B": 0.9390656258735283,
+  "delta": 0.20281683358002955,
+  "delta_pct": 27.54732309281378,
+  "cumple": false,
+  "criterio": "WRMSSE(ensamble TFT B) < WRMSSE(ensamble TFT A) en validación",
+  "wrmsse_by_seed": {
+    "A": {
+      "1": 0.8587431273626337,
+      "2": 0.7068471286773289,
+      "3": 0.7473968579597048
+    },
+    "B": {
+      "1": 1.1253968791695228,
+      "2": 1.0211879261955576,
+      "3": 0.9611772931738933
+    }
+  },
+  "wrmsse_seed_std": {
+    "A": 0.07864971569288486,
+    "B": 0.08309518074690703
+  },
+  "bootstrap": {
+    "ci_low": 0.17306062105065664,
+    "ci_high": 0.2326817520345711,
+    "p_value_one_sided": 1.0,
+    "significant": false,
+    "n_boot": 1000
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "generated_at": "2026-10-08T00:42:05",
+  "git_commit": "facc77c",
+  "scope": "validation",
+  "n_boot": 1000,
+  "seed": 42,
+  "method": "Bootstrap pareado estratificado por nivel sobre las contribuciones w_i*RMSSE_i del WRMSSE (13 ventanas apiladas); p unilateral H1: delta<0.",
+  "comparisons": [
+    {
+      "a": "A/mse",
+      "b": "B/mse",
+      "file_a": "tft_A_val.parquet",
+      "file_b": "tft_B_val.parquet",
+      "label_a": "tft_A_val",
+      "label_b": "tft_B_val",
+      "wrmsse_a": 0.7362487922934987,
+      "wrmsse_b": 0.9390656258735283,
+      "delta_obs": 0.20281683358002944,
+      "delta_rel_pct": 27.547323092813766,
+      "ci_low": 0.17306062105065664,
+      "ci_high": 0.2326817520345711,
+      "p_value_one_sided": 1.0,
+      "cohen_dz": 0.35073076465545117,
+      "delta_by_level": {
+        "1": 0.33059442793011007,
+        "2": 0.28219748593872807,
+        "3": 0.25491843321283486,
+        "4": 0.3014762146847819,
+        "5": 0.2884355390989645,
+        "6": 0.25398616512086264,
+        "7": 0.2369521685426552,
+        "8": 0.2168807397201366,
+        "9": 0.19238872200475604,
+        "10": 0.04393081763306961,
+        "11": 0.02271979884892889,
+        "12": 0.009321490224524772
+      },
+      "significant": false,
+      "n_boot": 1000,
+      "seed": 42,
+      "csv_wrmsse_mismatch": {}
+    }
+  ]
+}
