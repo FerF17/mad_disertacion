@@ -1,8 +1,9 @@
 # Referencia Técnica del Proyecto
 
-**Última actualización:** 2026-10-04
-**Sprint actual:** S3 — Modelos Baseline (**run completo EJECUTADO en el servidor el 2026-10-03; [GATE] NO CUMPLE — null finding, R04**; bootstrap pareado (D-25) ejecutado: ninguna mejora macro significativa; cierre formal pendiente solo de la conformidad del director con D-24)
-**Próximo sprint:** S4 — TFT, Config. A vs B (prueba de H₁)
+**Última actualización:** 2026-10-08
+**Sprint actual:** S4 — TFT, Config. A vs B (prueba de H₁). **Fases 0–4 hechas** (dataset, entrenamiento, benchmark H-20, HPO H-21); **Fase 5: validación hecha** (2026-10-08; [GATE CRÍTICO] **NO CUMPLE**: B +27,5% peor que A, IC 95% [+0,173; +0,233], H-22) y **evaluación única en test 2016 en ejecución en el servidor desde 2026-10-08** — ver §16
+**Sprint anterior:** S3 — Modelos Baseline: técnicamente terminado (run completo 2026-10-03; [GATE] NO CUMPLE — null finding, R04; bootstrap D-25 sin mejora macro significativa). Cierre formal pendiente solo de la conformidad del director con D-24
+**Próximo sprint:** S5 — reconciliación jerárquica
 
 > Nota de estado: S2 quedó cerrado en dos commits separados el 13-sep-2026:
 > `b9863fb` (`fix(S1)`, bug de Census + categorías MARTS) y `fc98e70`
@@ -93,6 +94,12 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | **S1** | Contratos de datos, ETL M5, capa macro alineada, Census Bureau (**retirado del alcance el 26-sep-2026, ver D-22**), Feature Store base, reporte de calidad |
 | **S2** | Census corregido (bug + categorías alineadas al M5) — luego retirado del alcance (D-22), capa gold `features_final/` (123 columnas tras el retiro de Census, antes 132), selección macro MI/CCF sin fuga, escalador z-score train-only, catálogo de features generado, notebooks 02/03, 336 tests / 83,33% cobertura |
 | **S3** | WRMSSE/RMSSE desde cero (`src/evaluation/`, 12 niveles, jerarquía verificada — 42.840 series), dataset de modelado A/B/C con la corrección H-09 (rezago macro de 2 meses) y `MODEL_TRAIN_START_EFFECTIVE`, catálogo de baselines reducido a `SeasonalNaive` + LightGBM (D-23) con 6 runs orquestados (`src/models/`), 547 tests / 81,38% cobertura. **Run completo ejecutado el 2026-10-03** en el servidor (M5 entero, 30.490 series, 13 orígenes; ~20 min el bloque baseline). [GATE]: **CUMPLE en dev** (`FOODS_3`, B < A) pero **NO CUMPLE en el M5 completo** (B +1,60% peor que A) — el resultado dev no generalizó (H-16); null finding publicable (R04). Bootstrap pareado (D-25, `results/bootstrap_lgbm_val.json`): A vs B tweedie Δ=+0,0118, IC 95% [−0,0028; +0,0254], p=0,95 — sin diferencia significativa. **Pendiente**: D-24 con el director (H-18/H-19 resueltos el 2026-10-04) — ver §11 y `docs/SERVIDOR.md` |
+
+### En curso
+
+| Sprint | Estado (2026-10-08) |
+|--------|---------------------|
+| **S4** | TFT con `neuralforecast` (D-26): dataset Nixtla A/B (`tft_data.py`), entrenamiento y predicción de las 13 ventanas (`tft.py`), benchmark en la H200 (H-20, D-27) y HPO con Optuna en FOODS_3/Config. A (H-21: 128 / 5,6e-4 / 0,042 / 168, congelados para A y B). Fase 5 implementada (D-28: `run_tft.sh`, `run_dl.py`, `run_test_baselines.py`). **Validación hecha (2026-10-08):** [GATE CRÍTICO] NO CUMPLE (WRMSSE ens. A 0,736 vs. B 0,939; B +27,5%, IC 95% [+0,173; +0,233]; H-22), tratado como null finding (D-24). **Test 2016 en ejecución desde 2026-10-08** (`make tft-test`); H₁ se evalúa ahí. 638 tests, 83,28% de cobertura |
 
 ### Artefactos de datos disponibles
 
@@ -1083,14 +1090,25 @@ amplía el espacio: 256 no cabe en la H200 con la Config. B y la ganancia de
 `input_size` ya es menor que el ruido (~0,2). Coste con los ganadores:
 0,92 s/paso, 82,9 GB de GPU, ≈81 min en el peor caso por run de B (H-21).
 
-**Fase 5 — Runs finales en el servidor (implementada 2026-10-05, pendiente de
-ejecución en el servidor; ver D-28).**
+**Fase 5 — Runs finales en el servidor (implementada 2026-10-05; validación
+hecha 2026-10-08, test en ejecución; ver D-28).**
+
+**Validación hecha (2026-10-08):** TFT A y B × 3 semillas sobre el M5 completo
+(commit `facc77c`). Ensambles WRMSSE_val: A 0,73625 y B 0,93907; [GATE CRÍTICO]
+**NO CUMPLE** (Δ = +0,2028, +27,55%; bootstrap pareado IC 95% [+0,1731;
++0,2327], p=1,000): B es significativamente peor, con el daño en los niveles
+agregados L1–L9. Tratado como null finding preregistrado (D-24): se sigue al
+test sin cambios. Primera tanda ~52 min. B s3 falló dos veces por CUDA OOM
+(GPU 2 con 71,5 GB ocupados por un proceso externo) y se corrió en la GPU 3;
+nueva variable `GPU_IDS` en `run_tft.sh` (p. ej. `GPU_IDS="0 1 3"`). Ver H-22.
+**Test 2016 en ejecución desde 2026-10-08** (2 procesos, GPU 0 y 1).
 
 a. **Validación** (`make tft` = `run_pipeline.sh tft` = `scripts/server/run_tft.sh
    val`): cola B s1–s3 y luego A s1–s3, 1 proceso por GPU con
    `CUDA_VISIBLE_DEVICES`, ensambles `--ensemble`, check-only y `run_dl gate`.
    Paralelismo limitado por la RAM del contenedor (128 GB): `MAX_PARALLEL`=3
    en val (~37,5 GB/proceso) y 2 en test (~50 GB/proceso estimados), no 4 GPU.
+   `GPU_IDS="0 1 3"` elige qué GPU físicas usar (excluir una ocupada, H-22).
 b. **[GATE CRÍTICO]:** WRMSSE_val(ens. B) < WRMSSE_val(ens. A) sobre las 13
    ventanas de 2015; escribe `results/dl_results.csv`,
    `results/tft_gate_val.json` y `results/bootstrap_tft_val.json`. Sale con 0
@@ -1175,7 +1193,9 @@ resultados de TFT y se justifica por H-16 (D-24).
 | `c3303d4` | S4 | `docs(S4)`: benchmark del TFT en la H200 (H-20) y ajustes de coste (D-27); precedido por `b2f4fbc` y `51ccdbd` (lotes de inferencia, TF32, timer de validación) |
 | `a92dfb0`, `f50b694`, `6f0b0fb` | S4 | Fase 4: `tune_tft.py` (Optuna, 4 workers, journal) y modo `--fit-only`; `windows_batch_size` fijo en 1.024 (D-27); sanity check de Lightning desactivado |
 | `8caf1b1` | S4 | `results(S4)`: HPO del TFT (Fase 4) — mejores parámetros, trials y figuras (H-21) |
-| `8086407` | — | `fix(build)`: `setuptools.build_meta` como build-backend (**HEAD a la fecha de esta actualización**) |
+| `8086407` | — | `fix(build)`: `setuptools.build_meta` como build-backend |
+| `facc77c` | S4 | `feat(S4)`: Fase 5 — cola TFT multi-GPU (`run_tft.sh`), [GATE CRÍTICO] y evaluación única en test (D-28); análisis del HPO (H-21) |
+| `cd4253d` | S4 | `results(S4)`: Fase 5 validación — TFT A/B × 3 semillas, [GATE CRÍTICO] y bootstrap (**HEAD a la fecha de esta actualización**) |
 
 **Cierre de S2 (2026-09-13):** el fix de Census (H-05) y el resto de S2 quedaron
 en dos commits separados, tal como preveía el plan de sprint
@@ -1207,8 +1227,7 @@ hallazgos H-15 a H-18 y decisiones propuestas D-24 a D-26 en `DECISIONS.md`
 **S4 (4 y 5-oct-2026):** el bootstrap pareado, la resolución de H-18/H-19 y
 la actualización de `docs/` y `scripts/` del 3 y 4-oct quedaron recogidos en
 `c054615` y `579cf9c`. Los commits de S4 cubren las Fases 1–4 (TFT, benchmark
-H-20, HPO H-21). **Pendiente de commit (5-oct):** implementación de la Fase 5 (D-28:
-`run_tft.sh`, `run_dl.py`, `run_test_baselines.py`, cambios en `tft.py`,
-`baseline_lgbm.py`, `bootstrap.py`, `config.py`, `Makefile`, `run_pipeline.sh`,
-`pack_results.sh`, tests) y su documentación; 638 tests pasan, cobertura
-83,28%.
+H-20, HPO H-21). La implementación de la Fase 5 (D-28) quedó en `facc77c` (638 tests,
+cobertura 83,28%) y la validación en `cd4253d`. **Pendiente de commit
+(8-oct):** variable `GPU_IDS` en `run_tft.sh`/`Makefile` y la documentación de
+H-22.

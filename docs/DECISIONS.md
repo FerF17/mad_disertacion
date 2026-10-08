@@ -811,6 +811,81 @@ Fase 5 (implementada, ver D-28).
 
 ---
 
+## H-22 · [GATE CRÍTICO] de S4: NO CUMPLE — la macro empeora el TFT un 27,5% en validación (y la GPU 2 ocupada)
+
+**Sprint S4 (2026-10-08) · Hallazgo — Fase 5 (validación)**
+
+Runs finales del TFT A y B × semillas 1–3 sobre el M5 completo (29.107 series
+en el fit, 13 ventanas de validación de 2015), con los hiperparámetros de
+H-21 y el commit `facc77c`. Artefactos: `results/dl_results.csv`,
+`tft_gate_val.json`, `bootstrap_tft_val.json`, `tft_val_log_excerpt.txt` y
+`nvidia_smi_2026-10-08.txt`.
+
+- **Por semilla (WRMSSE de validación):**
+
+  | Run | WRMSSE | Pasos | Mejor val_loss@paso | s/paso | Pico RAM | Pico GPU | Fit |
+  |-----|--------|-------|---------------------|--------|----------|----------|-----|
+  | A s1 | 0,8587 | 1.400 | 5,431@800 | 0,156 | 18,7 GB | 25,7 GB | 555 s |
+  | A s2 | 0,7068 | 1.800 | 5,623@1.200 | 0,156 | 18,8 GB | 25,7 GB | 714 s |
+  | A s3 | 0,7474 | 1.200 | 5,519@600 | 0,157 | 18,8 GB | 25,7 GB | 478 s |
+  | B s1 | 1,1254 | 2.000 | 5,469@1.400 | 0,707 | 41,2 GB | 82,9 GB | 2.830 s |
+  | B s2 | 1,0212 | 1.600 | 5,462@1.000 | 0,718 | 38,6 GB | 82,9 GB | 2.285 s |
+  | B s3 | 0,9612 | 1.400 | 5,526@800 | 0,679 | 38,0 GB | 82,9 GB | 1.921 s |
+
+- **Ensambles (media de 3 semillas):** A 0,73625 (desviación estándar por
+  semilla 0,0786) y B 0,93907 (0,0831). El ensamble mejora la media de las
+  semillas (A 0,771 → 0,736; B 1,036 → 0,939); en B es mejor que todas las
+  semillas, en A queda por detrás de la mejor (s2, 0,707). La varianza de
+  semilla del TFT (~0,08) es ~60 veces la de LightGBM (~0,0013, H-19).
+- **[GATE CRÍTICO]: WRMSSE(B) < WRMSSE(A) → NO CUMPLE.** Δ = +0,2028
+  (+27,55%). Bootstrap pareado (D-25, B=1.000, semilla 42): IC 95% [+0,1731;
+  +0,2327], p unilateral (H₁: B<A) = 1,000, d_z = +0,351. B es
+  **significativamente peor** que A (IC enteramente positivo), no solo "sin
+  mejora".
+- **Por nivel (Δ, B−A):** L1 +0,331, L2 +0,282, L3 +0,255, L4 +0,301, L5
+  +0,288, L6 +0,254, L7 +0,237, L8 +0,217, L9 +0,192, L10 +0,044, L11 +0,023,
+  L12 +0,009. El daño se concentra en los agregados (L1–L9); a nivel
+  SKU-tienda es casi nulo. Mismo patrón que LightGBM (D-25: pérdida en
+  L1/L2), pero un orden de magnitud mayor.
+- **El early stopping no lo detecta.** El holdout (nov–dic 2014) da un mejor
+  `val_loss` de B (5,46–5,53) comparable al de A (5,43–5,62). Hipótesis (sin
+  verificar): desplazamiento de distribución de las covariables macro en 2015
+  respecto del train, que mueve el nivel de todas las series en la misma
+  dirección (sesgo común); el error se suma en los agregados y se diluye en
+  el ruido SKU. Diagnóstico sugerido para el Cap. 4 (no cambia el diseño,
+  D-24): rango de los z-scores macro de 2015 frente al train y sesgo medio
+  pronóstico−real por nivel en A y B.
+- **Contexto frente a los baselines de S3 (validación):** LightGBM A tweedie
+  0,6540, B tweedie 0,6644, SeasonalNaive 1,0190. El TFT A (0,736) queda
+  +12,6% por encima de LightGBM A; el TFT B (0,939) queda entre LightGBM y
+  SeasonalNaive. Declarar en el Cap. 4: el TFT no supera al baseline de
+  árboles con este presupuesto (HPO en FOODS_3, ≤3.000 pasos).
+- **Decisión.** Según D-24/D-28, el NO CUMPLE es un *null finding*
+  preregistrado: se sigue a la evaluación única en test 2016 sin cambiar
+  covariables ni hiperparámetros. El test se lanzó el 2026-10-08. Pendiente
+  de validación del director.
+- **Coste real (pared).** La primera tanda tardó 3.098 s (~52 min) para 5 de
+  los 6 runs, muy por debajo de la cota de ~3 h de H-21/D-28: el early
+  stopping paró entre 1.200 y 2.000 pasos (de 3.000). B costó ~0,70 s/paso
+  (frente a 0,92 medido en D-27 para B en la esquina 128/168 con otro estado
+  del servidor) y ~140 s por validación.
+- **Incidente de la GPU 2.** B s3 falló dos veces con
+  `torch.OutOfMemoryError` (intentaba reservar 18,38 GiB; quedaban 4–6 GiB
+  libres de 139,8; el proceso usaba ~61–63 GiB). `nvidia-smi`
+  (`results/nvidia_smi_2026-10-08.txt`) muestra 71,5 GB ocupados en la GPU
+  física 2 sin procesos visibles: memoria de otro usuario o contenedor. No
+  era RAM del host (el reintento corrió solo y falló igual). Se resolvió
+  corriendo B s3 a mano en la GPU 3 (WRMSSE 0,9612) y relanzando `make tft`
+  (idempotente: ensamble B + gate). Mitigación: variable `GPU_IDS` en
+  `run_tft.sh` (p. ej. `GPU_IDS="0 1 3"`). El test (2 procesos) usa las GPU 0
+  y 1 y no se ve afectado. Además, 3 runs de B simultáneos suman ~123 GB de
+  pico de RAM frente a los 128 GB del contenedor: para relanzar la validación
+  completa conviene `MAX_PARALLEL=2` o intercalar A y B.
+
+**Consecuencia:** H₁ se evalúa en test (H-23 cuando lleguen los resultados).
+
+---
+
 ## D-01 · La capa base del Feature Store no contiene features derivados
 
 **Sprint S1 · Decisión de arquitectura**

@@ -215,6 +215,11 @@ remuestrea series, no ventanas). Esa palanca existe en `src/models/splits.py`
 **`nvidia-smi` no encontrado / GPU no detectada** — normal para S1-S3 (no
 necesitan GPU). Solo importa para S4 (TFT).
 
+**CUDA OOM en una sola GPU** (`torch.OutOfMemoryError` con poca memoria libre
+aunque el run quepa en una H200) — mirar `nvidia-smi`: memoria ocupada sin
+procesos visibles = otro usuario/contenedor (H-22). Excluir esa GPU con
+`GPU_IDS` (p. ej. `GPU_IDS="0 1 3" make tft`) y relanzar (idempotente).
+
 **`.env` incompleto** — `setup_env.sh` avisa si faltan `FRED_API_KEY`,
 `KAGGLE_USERNAME` o `KAGGLE_KEY`. Copiar el `.env` real desde local (paso 2).
 
@@ -284,8 +289,8 @@ python -m src.models.tune_tft --summarize --journal-path /tmp/smoke.journal \
 
 ## S4 (TFT) — Fase 5: runs finales, gate y test único
 
-Implementada el 2026-10-05 (D-28 en `docs/DECISIONS.md`), **pendiente de
-ejecución en el servidor**. Requisitos: GPU CUDA con `torch` reinstalado con
+Implementada el 2026-10-05 (D-28 en `docs/DECISIONS.md`); validación ejecutada
+el 2026-10-08 ([GATE CRÍTICO] NO CUMPLE, H-22) y test en ejecución. Requisitos: GPU CUDA con `torch` reinstalado con
 soporte CUDA (comando que imprime `setup_env.sh` / `environment.yml`) y
 `nvidia-smi` funcional (NVIDIA H200, R03 mitigado). Verificación (esperado:
 `True NVIDIA H200`):
@@ -299,6 +304,13 @@ panel hasta 2015). El contenedor tiene 128 GB de RAM exactos, así que el
 paralelismo por defecto es `MAX_PARALLEL=3` en val y 2 en test, aunque haya 4
 GPU; no subirlo a 4. Coste: val ≈ ≤3 h de pared (2 tandas); test ≈ ≤4,2 h
 (3 tandas).
+
+Variable `GPU_IDS` (opcional, ids físicos separados por espacios): usa solo
+esas GPU, p. ej. `GPU_IDS="0 1 3" make tft` (los primeros `MAX_PARALLEL`
+ids; vacío = GPU 0..N-1, el comportamiento por defecto). Sirve para excluir
+una GPU ocupada por un proceso ajeno (H-22). En val, 3 runs de B simultáneos
+pican ~123 GB de RAM de 128 GB: para relanzar la validación completa usar
+`MAX_PARALLEL=2`.
 
 Secuencia operativa:
 

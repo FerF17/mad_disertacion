@@ -291,14 +291,17 @@ tft-dev:
 # (128 GB, ~37,5 GB por proceso), 3 procesos en val aunque haya 4 GPU y 2 en
 # test (panel ~33% mayor). Vacío = el default por split de run_tft.sh.
 MAX_PARALLEL ?=
+# GPUs físicas a usar (p. ej. GPU_IDS="0 1 3"); vacío = 0..N-1. Excluye una GPU ocupada por
+# un proceso externo (H-22).
+GPU_IDS ?=
 
 tft:
 	@echo "  → TFT completo (cola paralela, N_GPUS=$(N_GPUS), MAX_PARALLEL=$(MAX_PARALLEL), semillas [$(TFT_SEEDS)])..."
-	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) SEEDS="$(TFT_SEEDS)" bash scripts/server/run_tft.sh val
+	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) GPU_IDS="$(GPU_IDS)" SEEDS="$(TFT_SEEDS)" bash scripts/server/run_tft.sh val
 
 tft-test:
 	@echo "  → TFT en TEST (D-21; N_GPUS=$(N_GPUS), MAX_PARALLEL=$(MAX_PARALLEL))..."
-	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) SEEDS="$(TFT_SEEDS)" bash scripts/server/run_tft.sh test
+	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) GPU_IDS="$(GPU_IDS)" SEEDS="$(TFT_SEEDS)" bash scripts/server/run_tft.sh test
 
 tft-gate:
 	@echo "  → [GATE CRITICO] y bootstrap TFT vs LightGBM en validación..."

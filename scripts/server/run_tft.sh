@@ -12,6 +12,12 @@
 #   N_GPUS=4        GPUs disponibles (CUDA_VISIBLE_DEVICES=0..N_GPUS-1)
 #   MAX_PARALLEL    procesos simultáneos máximos (efectivo: min(N_GPUS, MAX_PARALLEL));
 #                   por defecto 3 en val y 2 en test (ver "Recursos")
+#   GPU_IDS=""      ids físicos de GPU a usar, separados por espacios (p. ej.
+#                   GPU_IDS="0 1 3"); se usan los primeros NPAR y NPAR pasa a
+#                   min(NPAR, nº de ids). Vacío = GPUs 0..NPAR-1 (comportamiento
+#                   por defecto). Motivo: la GPU física 2 del servidor tenía ~71,5 GB
+#                   ocupados por un proceso externo invisible desde el contenedor
+#                   (H-22) y B s3 falló con CUDA OOM; así se excluye esa GPU.
 #   SEEDS="1 2 3"   semillas por configuración
 #   FORCE=0         1 = recomputa aunque el artefacto exista (y permite
 #                   sobrescribir results/test_results.csv)
@@ -46,7 +52,7 @@ cd "$REPO_ROOT"
 SPLIT="${1:-}"
 case "$SPLIT" in
     val|test) ;;
-    *) echo "Uso: $0 {val|test}   (env: N_GPUS=4 MAX_PARALLEL=3|2 SEEDS=\"1 2 3\" FORCE=0 DRY_RUN=0)"; exit 1 ;;
+    *) echo "Uso: $0 {val|test}   (env: N_GPUS=4 MAX_PARALLEL=3|2 GPU_IDS=\"0 1 3\" SEEDS=\"1 2 3\" FORCE=0 DRY_RUN=0)"; exit 1 ;;
 esac
 
 N_GPUS="${N_GPUS:-4}"
@@ -65,6 +71,20 @@ MANIFEST="$LOG_DIR/run_manifest.txt"
 NPAR="$MAX_PARALLEL"
 if (( N_GPUS < NPAR )); then NPAR="$N_GPUS"; fi
 if (( NPAR < 1 )); then echo " ✗ N_GPUS y MAX_PARALLEL deben ser >= 1"; exit 1; fi
+
+# GPU_IDS opcional: lista de GPUs físicas a usar (vacío = 0..NPAR-1)
+GPU_IDS="${GPU_IDS:-}"
+GPU_LIST=()
+if [[ -n "${GPU_IDS// /}" ]]; then
+    for id in $GPU_IDS; do
+        if ! [[ "$id" =~ ^[0-9]+$ ]] || (( id >= N_GPUS )); then
+            echo " ✗ GPU_IDS inválido: '${id}' (deben ser enteros en 0..$((N_GPUS - 1)))"; exit 1
+        fi
+        GPU_LIST+=("$id")
+    done
+    if (( ${#GPU_LIST[@]} < NPAR )); then NPAR="${#GPU_LIST[@]}"; fi
+    GPU_LIST=("${GPU_LIST[@]:0:NPAR}")
+fi
 
 # Argumentos comunes según el split
 SPLIT_ARGS=()
@@ -151,14 +171,14 @@ START_ALL="$(date +%s)"
     echo "timestamp:  $(date -Iseconds)"
     echo "hostname:   $(hostname)"
     echo "git commit: $(git rev-parse --short HEAD 2>/dev/null || echo 'sin-git')"
-    echo "N_GPUS=${N_GPUS} MAX_PARALLEL=${MAX_PARALLEL} (efectivo ${NPAR}) SEEDS=\"${SEEDS}\" FORCE=${FORCE} DRY_RUN=${DRY_RUN}"
+    echo "N_GPUS=${N_GPUS} MAX_PARALLEL=${MAX_PARALLEL} (efectivo ${NPAR}) GPU_IDS="${GPU_IDS}" SEEDS=\"${SEEDS}\" FORCE=${FORCE} DRY_RUN=${DRY_RUN}"
 } >> "$MANIFEST"
 
 echo ""
 echo "============================================================"
 echo " [$(date '+%Y-%m-%d %H:%M:%S')] TFT split=${SPLIT}"
 echo " Trabajos (${#JOBS[@]}): ${JOBS[*]}"
-echo " GPUs: ${N_GPUS}   Paralelismo efectivo: ${NPAR}   FORCE=${FORCE}   DRY_RUN=${DRY_RUN}"
+echo " GPUs: ${N_GPUS}   GPU_IDS: ${GPU_IDS:-(0..NPAR-1)}   Paralelismo efectivo: ${NPAR}   FORCE=${FORCE}   DRY_RUN=${DRY_RUN}"
 echo " Logs: ${LOG_DIR}/tft_${SPLIT}_<config>_s<semilla>.log"
 echo "============================================================"
 
@@ -168,7 +188,11 @@ declare -A PID_START=()  # pid -> epoch inicio
 declare -A JOB_DUR=()    # "C:S" -> duración (s)
 declare -A JOB_RC=()     # "C:S" -> código de salida
 FREE_GPUS=()
-for ((g = 0; g < NPAR; g++)); do FREE_GPUS+=("$g"); done
+if (( ${#GPU_LIST[@]} > 0 )); then
+    FREE_GPUS=("${GPU_LIST[@]}")
+else
+    for ((g = 0; g < NPAR; g++)); do FREE_GPUS+=("$g"); done
+fi
 FAILED=()
 
 launch() {
