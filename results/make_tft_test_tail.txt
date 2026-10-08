@@ -1,0 +1,120 @@
+2026-10-08 02:26:59 | INFO     |   ✓ Run MLflow abierto: name=tft_A_ensemble_test | experiment=dl_main_experiment | run_id=23c1727bce09497ab1d958449266317c
+2026-10-08 02:26:59 | INFO     |   ✓ WRMSSE logueado: overall=0.706757 (12 nivel(es)).
+2026-10-08 02:26:59 | INFO     |   ✓ Ensamble TFT A (semillas [1, 2, 3]): WRMSSE=0.706757 | por semilla={1: 0.744169, 2: 0.794485, 3: 0.711679} | std=0.041721
+
+  TFT A ensamble [1, 2, 3]: WRMSSE=0.706757
+    por semilla: {1: 0.7441694144425816, 2: 0.794484637408129, 3: 0.7116793813820578} | std=0.041721
+2026-10-08 02:27:03 | WARNING  |   ⚠⚠⚠ --split test --allow-test: evaluación ÚNICA sobre el TEST SET (D-21). No repetir ni ajustar nada con estos resultados.
+2026-10-08 02:27:07 | INFO     | Seed set to 1
+2026-10-08 02:27:07 | INFO     |   ✓ Artefacto íntegro: models/tft_A_s1_test
+2026-10-08 02:27:11 | WARNING  |   ⚠⚠⚠ --split test --allow-test: evaluación ÚNICA sobre el TEST SET (D-21). No repetir ni ajustar nada con estos resultados.
+2026-10-08 02:27:16 | INFO     | Seed set to 2
+2026-10-08 02:27:16 | INFO     |   ✓ Artefacto íntegro: models/tft_A_s2_test
+2026-10-08 02:27:20 | WARNING  |   ⚠⚠⚠ --split test --allow-test: evaluación ÚNICA sobre el TEST SET (D-21). No repetir ni ajustar nada con estos resultados.
+2026-10-08 02:27:25 | INFO     | Seed set to 3
+2026-10-08 02:27:25 | INFO     |   ✓ Artefacto íntegro: models/tft_A_s3_test
+2026-10-08 02:27:32 | WARNING  |   ⚠⚠⚠ --split test --allow-test: evaluación ÚNICA sobre el TEST SET (D-21). No repetir ni ajustar nada con estos resultados.
+2026-10-08 02:27:32 | INFO     |   ✓ Artefacto íntegro: data/processed/forecasts/tft_A_test.parquet
+  → Baselines en test (LightGBM A/B reentrenado hasta 2015-12-31 + SeasonalNaive)...
+2026-10-08 02:27:35 | WARNING  |   ⚠⚠⚠ run_all: evaluando sobre el TEST SET (allow_test=True). Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.
+2026-10-08 02:27:35 | WARNING  |   Nivel L12: 24 serie(s) excluidas del WRMSSE por escala nula/cero/NaN (peso forzado a 0 y renormalizado).
+2026-10-08 02:27:35 | WARNING  |   ⚠⚠⚠ run_snaive: evaluando sobre el TEST SET (allow_test=True). Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.
+2026-10-08 02:27:35 | INFO     |   rolling_origins: 3 día(s) remanentes al inicio del rango (2016-01-01..2016-01-03) quedan fuera de las 5 ventanas de horizon=28 ((end-start+1)=143 no es múltiplo exacto de horizon).
+2026-10-08 02:27:35 | WARNING  |   ⚠ build_panel(split='test'): el panel incluye historial hasta M5_TEST_END_EFFECTIVE. S3 NO evalúa sobre el test set — este camino es exclusivamente para S4/S5.
+2026-10-08 02:27:49 | INFO     |   modelo=SeasonalNaive origen_d=1801 (2016-01-03): 6.10s (30490 series, 0.0002s/serie)
+2026-10-08 02:27:58 | INFO     |   modelo=SeasonalNaive origen_d=1829 (2016-01-31): 6.59s (30490 series, 0.0002s/serie)
+2026-10-08 02:28:07 | INFO     |   modelo=SeasonalNaive origen_d=1857 (2016-02-28): 6.13s (30490 series, 0.0002s/serie)
+2026-10-08 02:28:17 | INFO     |   modelo=SeasonalNaive origen_d=1885 (2016-03-27): 7.03s (30490 series, 0.0002s/serie)
+2026-10-08 02:28:27 | INFO     |   modelo=SeasonalNaive origen_d=1913 (2016-04-24): 6.23s (30490 series, 0.0002s/serie)
+2026-10-08 02:28:27 | INFO     |   ✓ modelo=SeasonalNaive: 32.08s acumulados sobre 5 ventana(s).
+2026-10-08 02:28:33 | INFO     |   ✓ Forecasts íntegros: 4268600 fila(s), 30490 serie(s), 5 ventana(s).
+2026-10-08 02:28:39 | INFO     |   ✓ SeasonalNaive config=n/a objective=seasonal_naive: WRMSSE test=0.984521
+2026-10-08 02:28:39 | WARNING  |   ⚠⚠⚠ run_lgbm: evaluando sobre el TEST SET (allow_test=True). Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.
+2026-10-08 02:28:40 | INFO     |   rolling_origins: 3 día(s) remanentes al inicio del rango (2016-01-01..2016-01-03) quedan fuera de las 5 ventanas de horizon=28 ((end-start+1)=143 no es múltiplo exacto de horizon).
+2026-10-08 02:28:40 | INFO     | === lgbm TEST: config=A | objective=tweedie | árboles=136 (del run de validación) ===
+2026-10-08 02:28:40 | WARNING  |   ⚠⚠⚠ train_refit: evaluando sobre el TEST SET (allow_test=True). Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.
+2026-10-08 02:28:40 | INFO     |   [A/tweedie] Cargando frame de reajuste (hasta 2015-12-31)...
+2026-10-08 02:28:49 | INFO     |   [A/tweedie] Reajustando: 36,888,830 fila(s), 36 feature(s), 136 árbol(es) fijos (sin early stopping)...
+[LightGBM] [Warning] Met negative value in categorical features, will convert it to NaN
+[LightGBM] [Warning] Met negative value in categorical features, will convert it to NaN
+2026-10-08 02:30:10 | WARNING  |   ⚠ predict_windows: evaluando sobre el TEST SET (allow_test=True). Esto NO debería ocurrir durante S3 salvo verificación explícita.
+2026-10-08 02:30:14 | INFO     |   ✓ Forecasts íntegros: 4268600 fila(s), 30490 serie(s), 5 ventana(s).
+2026-10-08 02:30:14 | INFO     |   ✓ Booster guardado en models/lgbm_A_tweedie_test.txt
+2026-10-08 02:30:21 | INFO     |   ✓ lightgbm config=A objective=tweedie: WRMSSE test=0.646068
+2026-10-08 02:30:21 | WARNING  |   ⚠⚠⚠ run_lgbm: evaluando sobre el TEST SET (allow_test=True). Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.
+2026-10-08 02:30:21 | INFO     |   rolling_origins: 3 día(s) remanentes al inicio del rango (2016-01-01..2016-01-03) quedan fuera de las 5 ventanas de horizon=28 ((end-start+1)=143 no es múltiplo exacto de horizon).
+2026-10-08 02:30:21 | INFO     | === lgbm TEST: config=A | objective=regression | árboles=331 (del run de validación) ===
+2026-10-08 02:30:21 | WARNING  |   ⚠⚠⚠ train_refit: evaluando sobre el TEST SET (allow_test=True). Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.
+2026-10-08 02:30:21 | INFO     |   [A/regression] Cargando frame de reajuste (hasta 2015-12-31)...
+2026-10-08 02:30:32 | INFO     |   [A/regression] Reajustando: 36,888,830 fila(s), 36 feature(s), 331 árbol(es) fijos (sin early stopping)...
+[LightGBM] [Warning] Met negative value in categorical features, will convert it to NaN
+[LightGBM] [Warning] Met negative value in categorical features, will convert it to NaN
+2026-10-08 02:34:24 | WARNING  |   ⚠ predict_windows: evaluando sobre el TEST SET (allow_test=True). Esto NO debería ocurrir durante S3 salvo verificación explícita.
+2026-10-08 02:34:30 | INFO     |   ✓ Forecasts íntegros: 4268600 fila(s), 30490 serie(s), 5 ventana(s).
+2026-10-08 02:34:30 | INFO     |   ✓ Booster guardado en models/lgbm_A_regression_test.txt
+2026-10-08 02:34:38 | INFO     |   ✓ lightgbm config=A objective=regression: WRMSSE test=0.647600
+2026-10-08 02:34:38 | WARNING  |   ⚠⚠⚠ run_lgbm: evaluando sobre el TEST SET (allow_test=True). Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.
+2026-10-08 02:34:38 | INFO     |   rolling_origins: 3 día(s) remanentes al inicio del rango (2016-01-01..2016-01-03) quedan fuera de las 5 ventanas de horizon=28 ((end-start+1)=143 no es múltiplo exacto de horizon).
+2026-10-08 02:34:38 | INFO     | === lgbm TEST: config=B | objective=tweedie | árboles=133 (del run de validación) ===
+2026-10-08 02:34:38 | WARNING  |   ⚠⚠⚠ train_refit: evaluando sobre el TEST SET (allow_test=True). Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.
+2026-10-08 02:34:38 | INFO     |   [B/tweedie] Cargando frame de reajuste (hasta 2015-12-31)...
+2026-10-08 02:34:52 | INFO     |   [B/tweedie] Reajustando: 36,888,830 fila(s), 76 feature(s), 133 árbol(es) fijos (sin early stopping)...
+[LightGBM] [Warning] Met negative value in categorical features, will convert it to NaN
+[LightGBM] [Warning] Met negative value in categorical features, will convert it to NaN
+2026-10-08 02:37:16 | WARNING  |   ⚠ predict_windows: evaluando sobre el TEST SET (allow_test=True). Esto NO debería ocurrir durante S3 salvo verificación explícita.
+2026-10-08 02:37:21 | INFO     |   ✓ Forecasts íntegros: 4268600 fila(s), 30490 serie(s), 5 ventana(s).
+2026-10-08 02:37:22 | INFO     |   ✓ Booster guardado en models/lgbm_B_tweedie_test.txt
+2026-10-08 02:37:30 | INFO     |   ✓ lightgbm config=B objective=tweedie: WRMSSE test=0.674401
+2026-10-08 02:37:30 | WARNING  |   ⚠⚠⚠ run_lgbm: evaluando sobre el TEST SET (allow_test=True). Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.
+2026-10-08 02:37:30 | INFO     |   rolling_origins: 3 día(s) remanentes al inicio del rango (2016-01-01..2016-01-03) quedan fuera de las 5 ventanas de horizon=28 ((end-start+1)=143 no es múltiplo exacto de horizon).
+2026-10-08 02:37:30 | INFO     | === lgbm TEST: config=B | objective=regression | árboles=312 (del run de validación) ===
+2026-10-08 02:37:30 | WARNING  |   ⚠⚠⚠ train_refit: evaluando sobre el TEST SET (allow_test=True). Evaluación ÚNICA de D-21: no repetir ni ajustar nada con estos resultados.
+2026-10-08 02:37:30 | INFO     |   [B/regression] Cargando frame de reajuste (hasta 2015-12-31)...
+2026-10-08 02:37:42 | INFO     |   [B/regression] Reajustando: 36,888,830 fila(s), 76 feature(s), 312 árbol(es) fijos (sin early stopping)...
+[LightGBM] [Warning] Met negative value in categorical features, will convert it to NaN
+[LightGBM] [Warning] Met negative value in categorical features, will convert it to NaN
+2026-10-08 02:41:25 | WARNING  |   ⚠ predict_windows: evaluando sobre el TEST SET (allow_test=True). Esto NO debería ocurrir durante S3 salvo verificación explícita.
+2026-10-08 02:41:31 | INFO     |   ✓ Forecasts íntegros: 4268600 fila(s), 30490 serie(s), 5 ventana(s).
+2026-10-08 02:41:31 | INFO     |   ✓ Booster guardado en models/lgbm_B_regression_test.txt
+2026-10-08 02:41:38 | INFO     |   ✓ lightgbm config=B objective=regression: WRMSSE test=0.663818
+2026-10-08 02:41:38 | INFO     |   ✓ Resultados de test escritos en results/baseline_results_test.csv (5 fila(s)).
+
+  WRMSSE en TEST 2016 (D-21)
+    SeasonalNaive  n/a  seasonal_naive   0.984521
+    lightgbm       A    tweedie          0.646068
+    lightgbm       A    regression       0.647600
+    lightgbm       B    tweedie          0.674401
+    lightgbm       B    regression       0.663818
+  → Informe de test del TFT...
+2026-10-08 02:41:41 | WARNING  |   Nivel L12: 24 serie(s) excluidas del WRMSSE por escala nula/cero/NaN (peso forzado a 0 y renormalizado).
+2026-10-08 02:41:51 | INFO     |   tft_A_test.parquet: WRMSSE=0.7067570731 (9.7 s)
+2026-10-08 02:41:58 | INFO     |   tft_A_s1_test.parquet: WRMSSE=0.7441694144 (7.6 s)
+2026-10-08 02:42:04 | INFO     |   tft_A_s2_test.parquet: WRMSSE=0.7944846374 (6.1 s)
+2026-10-08 02:42:11 | INFO     |   tft_A_s3_test.parquet: WRMSSE=0.7116793814 (6.2 s)
+2026-10-08 02:42:18 | INFO     |   tft_B_test.parquet: WRMSSE=0.8792956226 (7.6 s)
+2026-10-08 02:42:26 | INFO     |   tft_B_s1_test.parquet: WRMSSE=1.2354806120 (7.5 s)
+2026-10-08 02:42:33 | INFO     |   tft_B_s2_test.parquet: WRMSSE=0.8572258092 (7.6 s)
+2026-10-08 02:42:41 | INFO     |   tft_B_s3_test.parquet: WRMSSE=0.8913476751 (7.2 s)
+2026-10-08 02:42:47 | INFO     |   lgbm_A_tweedie_test.parquet: WRMSSE=0.6460682487 (6.8 s)
+2026-10-08 02:42:55 | INFO     |   lgbm_A_regression_test.parquet: WRMSSE=0.6476002055 (7.0 s)
+2026-10-08 02:43:02 | INFO     |   lgbm_B_tweedie_test.parquet: WRMSSE=0.6744012890 (7.3 s)
+2026-10-08 02:43:09 | INFO     |   lgbm_B_regression_test.parquet: WRMSSE=0.6638179704 (7.5 s)
+2026-10-08 02:43:17 | INFO     |   snaive_test.parquet: WRMSSE=0.9845208574 (7.3 s)
+2026-10-08 02:43:17 | INFO     | Resultados en results/test_results.csv y results/bootstrap_tft_test.json
+A                 B                   WRMSSE_A  WRMSSE_B     delta       %                 IC95%   p(1c)      dz  sig
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+tft_A_test        tft_B_test           0.70676   0.87930  +0.17254  +24.41   [+0.15583,+0.19003]  1.0000  +0.407  ✗
+
+[TEST 2016] TFT A=0.70676 vs B=0.87930; delta(B-A)=+0.17254; p(1c)=1.0000 -> H1 NO respaldada
+
+============================================================
+ [2026-10-08 02:43:18] Resumen TFT split=test (total 6865s)
+   B s1  rc=0  2063s
+   B s2  rc=0  4332s
+   B s3  rc=0  2364s
+   A s1  rc=0  722s
+   A s2  rc=0  1319s
+   A s3  rc=0  721s
+   Ensambladas: B A
+   Fallidos:    ninguno  Ensambles fallidos: ninguno
+============================================================

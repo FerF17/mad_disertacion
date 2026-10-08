@@ -1,0 +1,30 @@
+2026-10-08 02:12:28 | INFO     |   ✓ [A/s1] fit completo: 669.8s (panel 5.7s) | pasos=1600 | validaciones=8 | val total=413.7s | 0.160 s/paso (train loop) | mejor val_loss=5.5286@paso 1000 | pico RAM≈24629 MB | pico GPU≈25734 MB
+2026-10-08 02:12:56 | WARNING  |   Nivel L12: 24 serie(s) excluidas del WRMSSE por escala nula/cero/NaN (peso forzado a 0 y renormalizado).
+2026-10-08 02:13:06 | INFO     |   ✓ WRMSSE logueado: overall=0.744169 (12 nivel(es)).
+2026-10-08 02:13:06 | INFO     |   ✓ run_experiment TFT completo: config=A | seed=1 | WRMSSE=0.744169 | train=669.8s | val total=413.7s | 0.160 s/paso | predict=26.4s | pico RAM≈24629 MB
+    WRMSSE global: 0.744169
+2026-10-08 02:24:00 | INFO     |   ✓ [A/s2] fit completo: 1262.2s (panel 7.7s) | pasos=3000 | validaciones=15 | val total=775.0s | 0.162 s/paso (train loop) | mejor val_loss=5.4518@paso 2400 | pico RAM≈25356 MB | pico GPU≈25734 MB
+2026-10-08 02:24:29 | WARNING  |   Nivel L12: 24 serie(s) excluidas del WRMSSE por escala nula/cero/NaN (peso forzado a 0 y renormalizado).
+2026-10-08 02:24:38 | INFO     |   ✓ WRMSSE logueado: overall=0.794485 (12 nivel(es)).
+2026-10-08 02:24:38 | INFO     |   ✓ run_experiment TFT completo: config=A | seed=2 | WRMSSE=0.794485 | train=1262.2s | val total=775.0s | 0.162 s/paso | predict=26.9s | pico RAM≈25356 MB
+    WRMSSE global: 0.794485
+2026-10-08 02:24:35 | INFO     |   ✓ [A/s3] fit completo: 669.8s (panel 8.8s) | pasos=1600 | validaciones=8 | val total=412.6s | 0.161 s/paso (train loop) | mejor val_loss=5.5387@paso 1000 | pico RAM≈24306 MB | pico GPU≈25734 MB
+2026-10-08 02:25:00 | WARNING  |   Nivel L12: 24 serie(s) excluidas del WRMSSE por escala nula/cero/NaN (peso forzado a 0 y renormalizado).
+2026-10-08 02:25:07 | INFO     |   ✓ WRMSSE logueado: overall=0.711679 (12 nivel(es)).
+2026-10-08 02:25:07 | INFO     |   ✓ run_experiment TFT completo: config=A | seed=3 | WRMSSE=0.711679 | train=669.8s | val total=412.6s | 0.161 s/paso | predict=23.1s | pico RAM≈24306 MB
+    WRMSSE global: 0.711679
+2026-10-08 01:22:18 | INFO     |   ✓ [B/s1] fit completo: 1984.8s (panel 11.1s) | pasos=1400 | validaciones=7 | val total=1025.6s | 0.685 s/paso (train loop) | mejor val_loss=5.5348@paso 800 | pico RAM≈50471 MB | pico GPU≈82952 MB
+2026-10-08 01:23:07 | WARNING  |   Nivel L12: 24 serie(s) excluidas del WRMSSE por escala nula/cero/NaN (peso forzado a 0 y renormalizado).
+2026-10-08 01:23:12 | INFO     |   ✓ WRMSSE logueado: overall=1.235481 (12 nivel(es)).
+2026-10-08 01:23:12 | INFO     |   ✓ run_experiment TFT completo: config=B | seed=1 | WRMSSE=1.235481 | train=1984.8s | val total=1025.6s | 0.685 s/paso | predict=47.4s | pico RAM≈50471 MB
+    WRMSSE global: 1.235481
+2026-10-08 02:00:08 | INFO     |   ✓ [B/s2] fit completo: 4252.8s (panel 13.8s) | pasos=3000 | validaciones=15 | val total=2202.3s | 0.683 s/paso (train loop) | mejor val_loss=5.4909@paso 2800 | pico RAM≈49844 MB | pico GPU≈82952 MB
+2026-10-08 02:00:56 | WARNING  |   Nivel L12: 24 serie(s) excluidas del WRMSSE por escala nula/cero/NaN (peso forzado a 0 y renormalizado).
+2026-10-08 02:01:02 | INFO     |   ✓ WRMSSE logueado: overall=0.857226 (12 nivel(es)).
+2026-10-08 02:01:02 | INFO     |   ✓ run_experiment TFT completo: config=B | seed=2 | WRMSSE=0.857226 | train=4252.8s | val total=2202.3s | 0.683 s/paso | predict=47.8s | pico RAM≈49844 MB
+    WRMSSE global: 0.857226
+2026-10-08 02:01:33 | INFO     |   ✓ [B/s3] fit completo: 2277.9s (panel 9.6s) | pasos=1600 | validaciones=8 | val total=1176.7s | 0.688 s/paso (train loop) | mejor val_loss=5.5433@paso 1000 | pico RAM≈45444 MB | pico GPU≈82952 MB
+2026-10-08 02:02:27 | WARNING  |   Nivel L12: 24 serie(s) excluidas del WRMSSE por escala nula/cero/NaN (peso forzado a 0 y renormalizado).
+2026-10-08 02:02:37 | INFO     |   ✓ WRMSSE logueado: overall=0.891348 (12 nivel(es)).
+2026-10-08 02:02:37 | INFO     |   ✓ run_experiment TFT completo: config=B | seed=3 | WRMSSE=0.891348 | train=2277.9s | val total=1176.7s | 0.688 s/paso | predict=52.3s | pico RAM≈45444 MB
+    WRMSSE global: 0.891348
