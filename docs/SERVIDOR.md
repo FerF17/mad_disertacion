@@ -12,7 +12,7 @@ tiempos y memoria medidos.
   de ~50-52 GB (y el requisito de ≥64 GB) quedó superada por la medición —
   ver H-17 en `docs/DECISIONS.md`.
 - **16 cores** (o los que estén disponibles — el statsforecast usa `n_jobs`).
-- **GPU: solo necesaria para S4** (TFT Config A vs B; Fases 1–4 hechas; Fase 5 implementada, pendiente de ejecución).
+- **GPU: solo necesaria para S4** (TFT Config A vs B; Fases 1–4 hechas; Fase 5 ejecutada el 2026-10-08).
   **Confirmada (2026-10-04): NVIDIA H200, 141 GB HBM3e** (R03 mitigado). El
   pipeline de datos y los baselines S1-S3 corren en CPU.
 - conda o mamba instalado.
@@ -220,6 +220,11 @@ aunque el run quepa en una H200) — mirar `nvidia-smi`: memoria ocupada sin
 procesos visibles = otro usuario/contenedor (H-22). Excluir esa GPU con
 `GPU_IDS` (p. ej. `GPU_IDS="0 1 3" make tft`) y relanzar (idempotente).
 
+**git dentro de `tmux` falla (`ECONNREFUSED /tmp/vscode-git-*.sock` o
+`Repository not found`)** — el `tmux` heredó `GIT_ASKPASS` de una conexión de
+VS Code ya cerrada. Hacer el git desde una terminal nueva de VS Code o ejecutar
+`unset GIT_ASKPASS VSCODE_GIT_ASKPASS_NODE VSCODE_GIT_ASKPASS_MAIN VSCODE_GIT_ASKPASS_EXTRA_ARGS VSCODE_GIT_IPC_HANDLE`.
+
 **`.env` incompleto** — `setup_env.sh` avisa si faltan `FRED_API_KEY`,
 `KAGGLE_USERNAME` o `KAGGLE_KEY`. Copiar el `.env` real desde local (paso 2).
 
@@ -250,7 +255,7 @@ sí es un target para correr en local.
 > **Estado (2026-10-05):** la Fase 4 ya corrió (35 trials, ~25 min, ganador
 > 128 / 5,59e-4 / 0,042 / 168; ver H-21 en `docs/DECISIONS.md`) y sus salidas
 > están en `results/tuning/`. No hace falta relanzar `make tft-tune` salvo
-> que se quiera repetir el estudio. La Fase 5 (runs finales) está implementada y pendiente de ejecución (ver más abajo).
+> que se quiera repetir el estudio. La Fase 5 (runs finales) ya corrió el 2026-10-08 (ver más abajo).
 
 `src/models/tune_tft.py` busca hiperparámetros del TFT sobre FOODS_3
 (`dev=True`), solo Config. A (los ganadores se congelan para A y B, D-26): 32
@@ -290,7 +295,7 @@ python -m src.models.tune_tft --summarize --journal-path /tmp/smoke.journal \
 ## S4 (TFT) — Fase 5: runs finales, gate y test único
 
 Implementada el 2026-10-05 (D-28 en `docs/DECISIONS.md`); validación ejecutada
-el 2026-10-08 ([GATE CRÍTICO] NO CUMPLE, H-22) y test en ejecución. Requisitos: GPU CUDA con `torch` reinstalado con
+el 2026-10-08 ([GATE CRÍTICO] NO CUMPLE, H-22) y test ejecutado el mismo día (H₁ rechazada: B +24,4% peor que A, H-23). **El test 2016 está consumido (D-21): no relanzar `make tft-test` sin `FORCE=1` ni una decisión explícita.** Requisitos: GPU CUDA con `torch` reinstalado con
 soporte CUDA (comando que imprime `setup_env.sh` / `environment.yml`) y
 `nvidia-smi` funcional (NVIDIA H200, R03 mitigado). Verificación (esperado:
 `True NVIDIA H200`):

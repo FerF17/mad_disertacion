@@ -81,7 +81,7 @@ _ALPHA = 0.05
 _CONSISTENCY_TOL = 1e-9
 _METHOD = (
     "Bootstrap pareado estratificado por nivel sobre las contribuciones "
-    "w_i*RMSSE_i del WRMSSE (13 ventanas apiladas); p unilateral H1: delta<0."
+    "w_i*RMSSE_i del WRMSSE (ventanas apiladas del scope); p unilateral H1: delta<0."
 )
 
 _FORECAST_COLUMNS = [

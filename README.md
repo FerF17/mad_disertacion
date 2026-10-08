@@ -23,7 +23,7 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 | S1     | 17 Jun–07 Jul    | ✅ Completado   | Pipeline ETL (M5 + FRED)              |
 | S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado | Feature Engineering |
 | S3     | 29 Jul–18 Ago    | ✅ Completado (run completo 2026-10-03; gate NO CUMPLE → null finding R04; cierre formal pendiente de bootstrap/D-24) | Modelos Baseline |
-| S4     | 19 Ago–08 Sep    | 🔄 En curso (Fases 1–4 hechas; Fase 5: validación hecha el 2026-10-08, gate NO CUMPLE — B +27,5% peor que A, H-22; test 2016 en ejecución) | TFT (Config. A vs B)                 |
+| S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; pendiente de validación del director) | TFT (Config. A vs B)                 |
 | S5     | 09–29 Sep        | ⬜ Pendiente    | Reconciliación Jerárquica            |
 | S6     | 30 Sep–13 Oct    | ⬜ Pendiente    | API REST + Framework                 |
 | S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
@@ -181,7 +181,7 @@ hierarchical-demand-forecasting/
 │   │   ├── macro_selection.py  #   Selección MI + CCF sin fuga (Config. C)
 │   │   ├── build_features.py   #   El constructor: escribe features_final/, verify_integrity
 │   │   └── catalog.py          #   Genera docs/feature_catalog.md desde el registro
-│   ├── models/                 # SeasonalNaive, LightGBM (S3); TFT Config A vs B (S4, en curso: HPO hecho, H-21)
+│   ├── models/                 # SeasonalNaive, LightGBM (S3); TFT Config A vs B (S4, cerrado técnicamente: H₁ rechazada, H-23)
 │   ├── evaluation/             # WRMSSE, RMSSE, bootstrap paired test
 │   ├── reconciliation/         # MinT-OLS/WLS, Bottom-up, Top-down
 │   └── api/                    # FastAPI REST service (Sprint S6)

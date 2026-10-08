@@ -882,7 +882,84 @@ H-21 y el commit `facc77c`. Artefactos: `results/dl_results.csv`,
   pico de RAM frente a los 128 GB del contenedor: para relanzar la validación
   completa conviene `MAX_PARALLEL=2` o intercalar A y B.
 
-**Consecuencia:** H₁ se evalúa en test (H-23 cuando lleguen los resultados).
+**Consecuencia:** H₁ se evalúa en test (resultado en H-23).
+
+---
+
+## H-23 · Prueba de H₁ en test 2016: se rechaza — la macro empeora el TFT un 24,4%
+
+**Sprint S4 (2026-10-08) · Hallazgo — Fase 5 (test, evaluación única D-21)**
+
+Reajuste del TFT A y B × semillas 1–3 hasta 2015-12-31 (holdout de early
+stopping: los últimos 56 días de 2015) y pronóstico de las 5 `test_windows()`
+de 2016 (hasta 2016-05-22), `scope="test"`, con los hiperparámetros de H-21 y
+el commit `cd4253d`. Evaluación única (centinela de D-21). Artefactos:
+`results/test_results.csv`, `baseline_results_test.csv`,
+`bootstrap_tft_test.json`, `tft_test_log_excerpt.txt` y
+`make_tft_test_tail.txt`.
+
+- **TFT por semilla y ensamble (WRMSSE de test):**
+
+  | Run | WRMSSE | Pasos | Mejor val_loss@paso | Pico RAM |
+  |-----|--------|-------|---------------------|----------|
+  | A s1 | 0,7442 | 1.600 | 5,529@1.000 | 24,6 GB |
+  | A s2 | 0,7945 | 3.000 | 5,452@2.400 | 25,4 GB |
+  | A s3 | 0,7117 | 1.600 | 5,539@1.000 | 24,3 GB |
+  | **A ensamble** | **0,7068** | | | |
+  | B s1 | 1,2355 | 1.400 | 5,535@800 | 50,5 GB |
+  | B s2 | 0,8572 | 3.000 | 5,491@2.800 | 49,8 GB |
+  | B s3 | 0,8913 | 1.600 | 5,543@1.000 | 45,4 GB |
+  | **B ensamble** | **0,8793** | | | |
+
+- **H₁ (bootstrap pareado D-25, B=1.000, semilla 42, ensambles):** Δ =
+  WRMSSE(B) − WRMSSE(A) = +0,1725 (+24,41%), IC 95% [+0,1558; +0,1900], p
+  unilateral (H₁: B<A) = 1,000, d_z = +0,407. **H₁ se rechaza**: no solo no hay
+  mejora, la Config. B es significativamente peor (IC enteramente positivo).
+  Δ por nivel: L1 +0,267, L2 +0,226, L3 +0,207, L4 +0,267, L5 +0,259, L6
+  +0,220, L7 +0,210, L8 +0,184, L9 +0,163, L10 +0,037, L11 +0,020, L12 +0,010.
+  Mismo patrón que en validación (H-22): el daño está en los agregados.
+- **Consistencia validación → test.** Δ +27,5% → +24,4%. El orden A<B se
+  mantiene en los 3 pares de semillas comparables y en el ensamble. El
+  ensamble A en test (0,7068) es mejor que todas sus semillas; el de B
+  (0,8793) queda por detrás de B s2 (0,8572). B s1 es la peor semilla en
+  validación (1,125) y en test (1,236).
+- **Baselines en test** (`results/baseline_results_test.csv`): LightGBM A
+  tweedie 0,6461 (mejor modelo), A regression 0,6476, B regression 0,6638, B
+  tweedie 0,6744, SeasonalNaive 0,9845. La macro también empeora LightGBM en
+  test: B tweedie +4,4% frente a A tweedie (en validación: +1,6%); B
+  regression +2,5% frente a A regression (en validación mejoraba −1,05%,
+  D-25: el signo se invierte). Sin bootstrap de LightGBM en test todavía
+  (análisis secundario opcional, no preregistrado como H₁). El TFT A queda
+  +9,4% por encima de LightGBM A tweedie y −28,2% por debajo de SeasonalNaive.
+  LightGBM en test usó `num_boost_round` fijo del run de validación
+  (136/331/133/312, D-28).
+- **Lectura para el Cap. 4/5.** Evidencia convergente en dos familias de
+  modelos y dos periodos (validación 2015, test 2016) de que las 40
+  covariables FRED (`_z`/`_yoy`, rezago de 2 meses) no aportan y, en el TFT,
+  perjudican, con el daño concentrado en los niveles agregados. Hipótesis de
+  mecanismo (H-22, sin verificar): desplazamiento de distribución de la macro
+  → sesgo común de nivel. R04 se materializa como resultado negativo
+  publicable.
+- **Coste.** El test tardó ~1 h 54 min de pared (6.865 s; 2 procesos, GPU 0 y
+  1). Picos de RAM de 45–50 GB en B y 24–25 GB en A (el smoke estimó 49 GB). A
+  s2 y B s2 llegaron al tope de 3.000 pasos con la mejor validación en
+  2.400/2.800: limitación a declarar (podrían haber mejorado algo con más
+  pasos; afecta a ambas configuraciones).
+- **Advertencias.** 24 series de L12 quedan excluidas del WRMSSE de test por
+  escala nula (peso renormalizado, como en validación). El IC del bootstrap es
+  optimista por la dependencia jerárquica y L1 tiene una sola serie (D-25).
+  El campo `method` de `results/bootstrap_tft_test.json` dice "13 ventanas
+  apiladas" por error: son 5 ventanas (el texto de `_METHOD` en
+  `src/evaluation/bootstrap.py` ya es independiente del número de ventanas; el
+  JSON publicado no se regeneró).
+
+**Consecuencia:** S4 queda técnicamente cerrado. Pendiente: validación del
+director (D-24 aplicado a S4, H-22/H-23), el notebook `05_dl_experiments.ipynb`
+del plan (si sigue en él) y, opcionalmente, el bootstrap de LightGBM A vs B en
+test (`python -m src.evaluation.bootstrap --files
+lgbm_A_tweedie_test.parquet:lgbm_B_tweedie_test.parquet,lgbm_A_regression_test.parquet:lgbm_B_regression_test.parquet
+--scope test --out results/bootstrap_lgbm_test.json`; requiere los parquet de
+test en local vía `import-results` o correrlo en el servidor).
 
 ---
 
@@ -1703,5 +1780,5 @@ más ruidoso).
 | **R06** Coste de cómputo | Mitigado: subset `FOODS_3` disponible desde S1 (ver D-05) | **Ejecutado de verdad** (ver H-06): `m5_long_dev/`, `feature_store_dev/` y `features_final_dev/` confirmados en disco | **Presupuesto medido, no estimado**: 7 modelos estadísticos ≈18,8 h sobre el M5 completo × 13 ventanas (AutoARIMA solo, 12,61 h); pico de RAM de la Config. B extrapolado a ~52 GB sobre el M5 completo (medido 13,9 GB sobre 6,9 M filas de dev), por encima de los 31 GB de la máquina local — el servidor de la universidad necesita ≥64 GB o trocear la carga. Palanca de recorte disponible: 13→4 orígenes de validación divide el coste ×3,25 sin invalidar H₁ (el bootstrap remuestrea series, no ventanas) | **Cifras medidas, no extrapoladas** (H-17): run completo en ~22 min (SeasonalNaive 138,9 s; LightGBM 98-183 s por run) y pico de RAM máximo de 30,5 GB (B/regression), frente a las ~18,8 h / ~52 GB previstas; requisito corregido a ≥40 GB para S3. La palanca 13→4 orígenes ya no es necesaria. Memoria y tiempo de S4 (TFT/GPU) se miden aparte |
 | **R07** Look-ahead bias | **Mitigado y verificado**: 0 fugas en 59,2 M filas (ver D-02). Falta la revisión cruzada con el director antes de S3 | **Mitigado también en su vertiente endógena**: `assert_series_ordered` + `causal_expr(offset ≥ 1)` sobre `sales_lag_*`/`sales_roll_*` (D-12), verificado con tres mecanismos independientes V1 (nulos exactos), V2 (recomputación numpy) y V3 (cota causal + `macro_source_month` tras el re-particionado) sobre las 59.181.090 filas de `features_final/`. Revisión cruzada con el director sigue pendiente antes de S3 | **R07 cubre ahora también la disponibilidad macro a horizonte de pronóstico** (H-09): la causalidad de tabla que D-02/D-12 garantizan no bastaba para un pronóstico DIRECTO a h=28 — corregido con `MACRO_MODEL_LAG_MONTHS=2` (D-15) y verificado con `assert_macro_available_at_origin` sobre las ventanas reales de `src/models/splits.py`. La revisión cruzada con el director sigue pendiente y ahora incluye explícitamente H-09 (ver `INFORME_AVANCE_DIRECTOR.md` §5) | Sin cambios; la revisión cruzada (R07/H-09) sigue pendiente y es requisito para cerrar S3 formalmente |
 | **R01** Disponibilidad del M5 | Sin cambios: dataset descargado y con checksums MD5 | Sin cambios | Sin cambios | Sin cambios |
-| **R04** Resultado nulo/negativo de H₁ | Sin evidencia aún | Sin evidencia aún | Sin evidencia aún | **Se materializa en los baselines**: [GATE] NO CUMPLE sobre el M5 completo (B +1,60% y C +2,42% peor que A con tweedie; B −1,05% con regression), contrario a dev (H-16). Tratado como *null finding*, no como error; D-24 propone no bloquear S4 ni redefinir B a posteriori, y D-25 cierra la significancia con bootstrap |
+| **R04** Resultado nulo/negativo de H₁ | Sin evidencia aún | Sin evidencia aún | Sin evidencia aún | **Se materializa en los baselines**: [GATE] NO CUMPLE sobre el M5 completo (B +1,60% y C +2,42% peor que A con tweedie; B −1,05% con regression), contrario a dev (H-16). Tratado como *null finding*, no como error; D-24 propone no bloquear S4 ni redefinir B a posteriori, y D-25 cierra la significancia con bootstrap. **Reconfirmado en el TFT (H-22/H-23)**: B +27,5% peor que A en validación y +24,4% en test 2016 (IC 95% [+0,156; +0,190]); H₁ rechazada |
 | **R03** GPU disponible para S4 | Sin evidencia aún | Sin evidencia aún | Sin evidencia aún | **Mitigado (2026-10-04)**: GPU confirmada en el servidor universitario, NVIDIA H200 (141 GB HBM3e). Pendiente solo reinstalar torch con CUDA según `environment.yml` y verificar `torch.cuda.is_available()` al arrancar S4 |
