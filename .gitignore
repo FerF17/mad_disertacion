@@ -80,6 +80,10 @@ results/*
 results/tuning/*
 !results/tuning/tft_best_params.json
 !results/tuning/tft_trials.csv
+# Diagnóstico del desplazamiento macro (H-24): artefactos que lee el notebook 06.
+!results/macro_shift_ranges.csv
+!results/macro_shift_bias.csv
+!results/macro_shift_summary.json
 figures/*
 !figures/.gitkeep
 
