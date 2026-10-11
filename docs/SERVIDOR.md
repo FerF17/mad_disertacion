@@ -370,3 +370,73 @@ correr si existe `results/test_results.csv` (centinela D-21) salvo con
 `FORCE=1`. Salidas: `results/dl_results.csv`, `tft_gate_val.json`,
 `bootstrap_tft_val.json`, `baseline_results_test.csv`, `test_results.csv`,
 `bootstrap_tft_test.json` y `data/processed/forecasts/*_test.parquet`.
+
+## Notebooks de documentación (04, 04b, 05, 06)
+
+Los notebooks de documentación (política D-29 en `docs/DECISIONS.md`) leen los
+artefactos ya generados y **nunca reentrenan**; los `.py` de `src/` son la
+fuente de verdad. Se ejecutan en el servidor y se commitean con sus salidas.
+
+```bash
+tmux new -s notebooks
+conda activate hierarchical-forecasting
+git pull
+
+# Una ejecución por notebook, con las salidas guardadas en el propio .ipynb:
+for nb in 04b_baseline_full_results 05_dl_experiments 06_macro_shift_diagnostic; do
+  jupyter nbconvert --to notebook --execute --inplace \
+    --ExecutePreprocessor.timeout=3600 notebooks/$nb.ipynb
+done
+
+# Recomputar en memoria y contrastar con lo guardado (no pisa results/):
+NB_RECOMPUTE=1 jupyter nbconvert --to notebook --execute --inplace \
+  --ExecutePreprocessor.timeout=3600 notebooks/05_dl_experiments.ipynb
+```
+
+Tiempos medidos en local (modo por defecto / `NB_RECOMPUTE=1`): `05` 22 s /
+105 s; `04b` 8–22 s / 163–225 s; `06` 10–16 s / ~3 min.
+
+**Prerrequisitos reales por notebook.**
+
+- `04b` y `06`: solo `results/` (versionado) y, para `NB_RECOMPUTE=1`,
+  `data/processed/forecasts/` y los parquets de `features_final/`. Si falta
+  algún artefacto requerido, la celda de carga falla nombrándolo. `06`
+  recalcula en un directorio temporal.
+- `05`: `results/` versionado y, **opcionales**, (i) `mlruns/` (registro MLflow
+  de los runs finales; de ahí salen las curvas `val_loss`, los pasos y los
+  tiempos; debe existir en el servidor, donde se entrenó; si falta, esas
+  secciones se omiten y el notebook lo anota en `MISSING`), (ii)
+  `data/processed/features_final_dev` (solo para la ventana de ejemplo del
+  dataset; si falta se omite esa celda) y (iii) el journal de Optuna
+  `results/tuning/tft_A_dev.journal` (no versionado; sin él las figuras se
+  regeneran desde `results/tuning/tft_trials.csv`, solo con los 21 trials
+  COMPLETE, y las importancias fANOVA difieren de las de H-21; ver H-24).
+- `04` (ensayo dev, `FOODS_3`): **sí necesita datos dev** que no están
+  versionados ni vienen en el tarball: `features_final_dev`, el booster dev
+  (`models/lgbm_*_dev.txt`, SHAP con `dev=True`) y `results/baseline_*_dev.*`,
+  además de `features_final/` completo para la jerarquía. En el servidor
+  habría que construirlos antes (`make features-dev` y `make baselines-dev`).
+  Como solo documenta el ensayo y su resultado ya está reemplazado por el del
+  `04b`, lo razonable es dejar el `04` con las salidas ya guardadas en local
+  (lleva una nota al inicio que remite al `04b`) y no reejecutarlo en el
+  servidor salvo que se quiera regenerar.
+
+**Qué commitear:** los `.ipynb` con salidas y `results/macro_shift_*`
+(`macro_shift_ranges.csv`, `macro_shift_bias.csv`, `macro_shift_summary.json`,
+con excepción en `.gitignore`). **No** commitear `mlruns/`, el journal de
+Optuna ni los tarballs. Para regenerar el diagnóstico de `06` antes de
+ejecutarlo: `python -m src.evaluation.macro_shift [--force]` (~3 min).
+
+**Traer los `.ipynb` al local:** tras commitear y hacer push desde el
+servidor, `git pull` en local; alternativa, `scp
+usuario@host:~/disertacion/mad_disertacion/notebooks/<nb>.ipynb notebooks/`.
+
+**Troubleshooting de notebooks.**
+
+- En Windows local `jupyter nbconvert` puede fallar al importar `tornado` con
+  `ssl.SSLError: ASN1 NOT_ENOUGH_DATA` (almacén de certificados de Windows).
+  No afecta al servidor. Alternativas: ejecutar con `nbclient` desde Python o
+  abrir el notebook en VS Code.
+- `05` usa MLflow: sin `mlruns/` no hay curvas `val_loss` (se omiten las
+  secciones 4 y parte de la 8). Sin el journal de Optuna regenera las
+  figuras desde `tft_trials.csv`.

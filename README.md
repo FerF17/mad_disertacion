@@ -23,7 +23,7 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 | S1     | 17 Jun–07 Jul    | ✅ Completado   | Pipeline ETL (M5 + FRED)              |
 | S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado | Feature Engineering |
 | S3     | 29 Jul–18 Ago    | ✅ Completado (run completo 2026-10-03; gate NO CUMPLE → null finding R04; cierre formal pendiente de bootstrap/D-24) | Modelos Baseline |
-| S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; LightGBM también peor con macro en test, +4,4%/+2,5%, significativo; pendientes: diagnóstico de H-22, notebooks 05/06 y validación del director) | TFT (Config. A vs B)                 |
+| S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; LightGBM también peor con macro en test, +4,4%/+2,5%, significativo; diagnóstico de H-22 hecho en H-24: hipótesis parcialmente apoyada en validación, no sostenida en test; pendientes: ejecutar los notebooks 04b/05/06 en el servidor y validación del director) | TFT (Config. A vs B)                 |
 | S5     | 09–29 Sep        | ⬜ Pendiente    | Reconciliación Jerárquica            |
 | S6     | 30 Sep–13 Oct    | ⬜ Pendiente    | API REST + Framework                 |
 | S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
@@ -157,6 +157,18 @@ runs completos se usa un servidor de la universidad: ver la guía paso a paso
 en [docs/SERVIDOR.md](docs/SERVIDOR.md) (`make server-setup`, `make server-run
 STAGE=...`, `make server-pack`, `make import-results TARBALL=...`).
 
+### Notebooks de documentación
+
+Los notebooks `04`, `04b`, `05` y `06` documentan los resultados con figuras y
+explicaciones. Los `.py` de `src/` son la fuente de verdad: los notebooks los
+llaman sin duplicar lógica, leen los artefactos ya generados y **nunca
+reentrenan**; con `NB_RECOMPUTE=1` recalculan en memoria y contrastan con lo
+guardado. Se ejecutan en el servidor con `jupyter nbconvert --to notebook
+--execute --inplace` y se commitean con sus salidas (ver
+[docs/SERVIDOR.md](docs/SERVIDOR.md), D-29 en
+[docs/DECISIONS.md](docs/DECISIONS.md)). El diagnóstico de H-24 se regenera
+con `python -m src.evaluation.macro_shift [--force]` (~3 min, solo lectura).
+
 ---
 
 ## Estructura del Repositorio
@@ -183,14 +195,17 @@ hierarchical-demand-forecasting/
 │   │   ├── build_features.py   #   El constructor: escribe features_final/, verify_integrity
 │   │   └── catalog.py          #   Genera docs/feature_catalog.md desde el registro
 │   ├── models/                 # SeasonalNaive, LightGBM (S3); TFT Config A vs B (S4, cerrado técnicamente: H₁ rechazada, H-23)
-│   ├── evaluation/             # WRMSSE, RMSSE, bootstrap paired test
+│   ├── evaluation/             # WRMSSE, RMSSE, bootstrap paired test, diagnóstico macro_shift (H-24)
 │   ├── reconciliation/         # MinT-OLS/WLS, Bottom-up, Top-down
 │   └── api/                    # FastAPI REST service (Sprint S6)
 ├── notebooks/                  # Análisis exploratorios y experimentos
 │   ├── 00_eda_initial.ipynb            # S0 — EDA inicial
 │   ├── 02_eda_macro_correlation.ipynb  # S2 — MI/CCF, prewhitening, MSTL agregado
 │   ├── 03_feature_engineering.ipynb    # S2 — regla causal, warm-up, z-score train-only
-│   └── 04_baseline_experiments.ipynb   # S3 — experimentos baseline
+│   ├── 04_baseline_experiments.ipynb   # S3 — ensayo dev (FOODS_3): el insight inicial, gate CUMPLE
+│   ├── 04b_baseline_full_results.ipynb # S3 — run completo + test, contraste dev vs. full
+│   ├── 05_dl_experiments.ipynb         # S4 — TFT A vs B: HPO, runs, gate, H₁ en test
+│   └── 06_macro_shift_diagnostic.ipynb # S4 — diagnóstico del desplazamiento macro (H-24)
 ├── tests/                      # Suite pytest — 547 tests, 81,38% cobertura
 ├── data/                       # Datasets (no versionados — ver .gitignore)
 │   ├── raw/                    #   M5 CSV, FRED CSV
@@ -205,7 +220,8 @@ hierarchical-demand-forecasting/
 │   ├── wrmsse_weights.parquet          # Escalas + pesos del WRMSSE (S3, commiteado)
 │   ├── baseline_results.csv            # S3: WRMSSE de los 6 runs, M5 completo
 │   ├── baseline_metrics.json           # S3: métricas y [GATE]
-│   └── shap_baseline_lgbm.csv          # S3: SHAP de LightGBM Config. B
+│   ├── shap_baseline_lgbm.csv          # S3: SHAP de LightGBM Config. B
+│   └── macro_shift_*.{csv,json}        # S4: diagnóstico del desplazamiento macro (H-24, commiteado)
 ├── figures/                    # Figuras para la disertación (300 DPI)
 ├── docs/
 │   ├── PROJECT_REFERENCE.md    # Referencia técnica completa

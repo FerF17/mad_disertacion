@@ -628,7 +628,9 @@ bootstrap pareado (D-25), que remuestrea contribuciones por serie.
 **Acción:** añadir `data/processed/forecasts/` a `pack_results.sh` (o, como
 mínimo, sufijar los dev con `_dev`) y traer los del run full **antes** de
 aplicar el bootstrap. Mientras tanto, procedimiento manual en
-`docs/SERVIDOR.md` (traerlos a un directorio aparte, `forecasts_full/`).
+`docs/SERVIDOR.md` (traerlos a un directorio aparte, `forecasts_full/`;
+*anotación 2026-10-10: esa ruta ya no existe, hoy es
+`data/processed/forecasts/`*).
 
 **Resolución (2026-10-04):**
 
@@ -766,7 +768,11 @@ pared (fits entre las 02:33 y las 02:57) y 1,43 GPU-h sumando los trials.
   búsqueda: 14 de 35 trials en 128/168.
 - **Importancias (fANOVA,** `figures/tft_tuning_param_importances.png`**):**
   `input_size` 0,70; `learning_rate` 0,13; `dropout` 0,13; `hidden_size`
-  0,04.
+  0,04. *(Anotación, 2026-10-10: el notebook 05 las regeneró desde
+  `tft_trials.csv` sin el journal —solo los 21 trials COMPLETE, sin PRUNED—
+  y dan `input_size` 0,50; `learning_rate` 0,27; `dropout` 0,17;
+  `hidden_size` 0,07. Difieren por la estocasticidad de fANOVA y por no
+  incluir los podados; `input_size` domina en ambas. Ver H-24.)*
 - **Ruido del objetivo.** El trial 14 (128 / 5,50e-4 / 0,040 / 168,
   prácticamente el mismo punto que el 34) dio 13,422 frente a 13,212: con la
   misma semilla, cambios mínimos de hiperparámetros mueven el `val_loss` ~0,2,
@@ -837,6 +843,10 @@ H-21 y el commit `facc77c`. Artefactos: `results/dl_results.csv`,
   semillas (A 0,771 → 0,736; B 1,036 → 0,939); en B es mejor que todas las
   semillas, en A queda por detrás de la mejor (s2, 0,707). La varianza de
   semilla del TFT (~0,08) es ~60 veces la de LightGBM (~0,0013, H-19).
+  *(Anotación, 2026-10-10: el ~0,0013 de LightGBM es la diferencia absoluta
+  entre dos corridas de B/tweedie, 0,665709 frente a 0,664427, no una
+  desviación estándar entre semillas; el "~60 veces" es solo un orden de
+  magnitud, no una razón medida. Ver H-24.)*
 - **[GATE CRÍTICO]: WRMSSE(B) < WRMSSE(A) → NO CUMPLE.** Δ = +0,2028
   (+27,55%). Bootstrap pareado (D-25, B=1.000, semilla 42): IC 95% [+0,1731;
   +0,2327], p unilateral (H₁: B<A) = 1,000, d_z = +0,351. B es
@@ -854,7 +864,9 @@ H-21 y el commit `facc77c`. Artefactos: `results/dl_results.csv`,
   dirección (sesgo común); el error se suma en los agregados y se diluye en
   el ruido SKU. Diagnóstico sugerido para el Cap. 4 (no cambia el diseño,
   D-24): rango de los z-scores macro de 2015 frente al train y sesgo medio
-  pronóstico−real por nivel en A y B.
+  pronóstico−real por nivel en A y B. **Diagnosticada después en H-24:
+  parcialmente apoyada en validación (solo para el TFT), no sostenida en
+  test.**
 - **Contexto frente a los baselines de S3 (validación):** LightGBM A tweedie
   0,6540, B tweedie 0,6644, SeasonalNaive 1,0190. El TFT A (0,736) queda
   +12,6% por encima de LightGBM A; el TFT B (0,939) queda entre LightGBM y
@@ -973,7 +985,82 @@ el commit `cd4253d`. Evaluación única (centinela de D-21). Artefactos:
 **Consecuencia:** S4 queda técnicamente cerrado. Pendiente: validación del
 director (D-24 aplicado a S4, H-22/H-23), el diagnóstico de la hipótesis de
 mecanismo de H-22 y los notebooks `05_dl_experiments.ipynb` y
-`06_macro_shift_diagnostic.ipynb` (PROJECT_REFERENCE §16).
+`06_macro_shift_diagnostic.ipynb` (PROJECT_REFERENCE §16). *(Actualización
+2026-10-10: el diagnóstico está hecho en H-24 y los notebooks escritos, D-29;
+queda su ejecución en el servidor.)*
+
+---
+
+## H-24 · Diagnóstico de la hipótesis de H-22: el desplazamiento macro es masivo, pero el sesgo de nivel solo lo explica en parte (validación) y no en test
+
+**Sprint S4 (2026-10-10) · Hallazgo — diagnóstico de solo lectura**
+
+`src/evaluation/macro_shift.py` (CLI `python -m src.evaluation.macro_shift
+[--force]`, ~3 min, 7 tests en `tests/test_macro_shift.py`) contrasta la
+hipótesis que H-22 dejó sin verificar. No reentrena nada: lee el feature store
+y los pronósticos de `data/processed/forecasts/`. Las 40 columnas macro de la
+Config. B se miden tal como las ve el modelo (rezago de 2 meses, D-15,
+granularidad diaria). Periodos: train 2012-02-01..2014-12-31, validación 2015,
+test 2016-01-01..2016-05-22. Artefactos versionados (excepción en
+`.gitignore`): `results/macro_shift_ranges.csv`, `macro_shift_bias.csv` y
+`macro_shift_summary.json`. Documentado en
+`notebooks/06_macro_shift_diagnostic.ipynb`.
+
+- **Desplazamiento (masivo).** Columnas con algún día fuera del rango de train:
+  27/40 en validación y 24/40 en test; con |z medio| > 1: 29 y 27; con más del
+  50% de los días fuera de rango: 20 y 23. |z medio| máximo: 8,2 en validación
+  (`fred_DTWEXBGS_z`) y 12,6 en test (`fred_DTWEXBGS_z`; petróleo −9,5,
+  `fred_INDPRO_yoy` −8,2, `fred_ISRATIO_z` +7,5).
+- **Sesgo relativo medio (pronóstico − real)/real, global:**
+
+  | Modelo | Validación | Test |
+  |--------|-----------:|-----:|
+  | TFT A (ensamble) | −3,7% | −5,0% |
+  | TFT B (ensamble) | −7,8% | −1,1% |
+  | LightGBM A tweedie | +1,9% | −3,3% |
+  | LightGBM B tweedie | −2,4% | −4,5% |
+
+  `bias_rel` es **idéntico entre niveles** por identidad matemática (media
+  simple de sesgos / media simple de ventas = Σ error / Σ ventas del total en
+  cualquier agregación). La señal por nivel está en `bias_mean`,
+  `bias2_mse_share` (bias²/MSE) y `frac_pos_bias`.
+- **bias²/MSE en L1.** TFT A → B en validación: 0,179 → 0,321, es decir ≈68%
+  del MSE de B en L1 **no** es sesgo; en test: A 0,431 frente a B 0,010.
+- **Veredicto: hipótesis de H-22 PARCIALMENTE apoyada.** (i) En validación,
+  para el TFT, B sesga ~el doble que A y |sesgo B| > |sesgo A| en 10 de 13
+  ventanas; en test solo en 1 de 5. (ii) **No sostenida en test**: B sesga
+  menos que A (−1,1% frente a −5,0%) y aun así es +24,4% peor (H-23).
+  (iii) LightGBM es inconsistente: en test B sesga más que A, en validación
+  no. (iv) A también subpronostica: el sesgo negativo es común y no exclusivo
+  de la macro. (v) La dispersión entre semillas es del orden de la brecha B−A.
+- **Vínculo mensual (exploratorio; n = 17 meses, autocorrelación lag-1 de 0,93,
+  sin ajuste por multiplicidad, sin causalidad).** Spearman entre el
+  desplazamiento mensual y el sesgo relativo B−A en L1: TFT rho +0,26 (p =
+  0,31); LightGBM ±0,64 (p = 0,005), donde el signo cambia entre B−A y |B−A|:
+  es un espejo, no dos hallazgos.
+- **Cautelas.** El z usa la desviación de train sobre series suavizadas; la
+  macro mensual se repite por día (~35 meses efectivos); estar "fuera de
+  rango" en series con tendencia no implica por sí solo daño. Quedan fuera de
+  las métricas ponderadas 26/116/963 series con escala nula (L10/L11/L12).
+- **Mecanismo abierto.** Candidatos **no verificados**: extrapolación del TFT
+  a valores nunca vistos de las covariables, varianza de semilla (~0,08) y
+  dispersión por serie.
+- **Correcciones y anotaciones a hallazgos previos (sin reescribir su texto):**
+  (a) la cifra "~0,0013" de varianza de semilla de LightGBM (H-19, H-22, D-26)
+  es la diferencia absoluta entre dos corridas de B/tweedie (0,665709 frente a
+  0,664427), no una desviación estándar entre semillas; el "~60 veces" de H-22
+  es solo un orden de magnitud. (b) `bootstrap_lgbm_val.json` usa el
+  B/tweedie reentrenado (0,66571, Δ +1,80%) mientras `baseline_results.csv`
+  da 0,66443 (+1,60%): ya cubierto por H-19, solo referencia cruzada. (c) Las
+  importancias fANOVA regeneradas desde `tft_trials.csv` en el notebook 05
+  (`input_size` 0,50; `learning_rate` 0,27; `dropout` 0,17; `hidden_size`
+  0,07; sin journal, solo 21 COMPLETE) difieren de las de H-21 (0,70/0,13/
+  0,13/0,04) por estocasticidad y por no incluir PRUNED; `input_size` domina en
+  ambas. (d) D-25 y H-19 mencionan `forecasts_full/`; hoy la ruta es
+  `data/processed/forecasts/`.
+
+**Consecuencia:** no cambia el diseño (D-24); el test sigue consumido (D-21).
+Es material para el Cap. 4 como resultado negativo con mecanismo abierto.
 
 ---
 
@@ -1673,7 +1760,7 @@ presupuesto de HPO como segundo factor, igual que D-19).
 **Nota (2026-10-04):** GPU confirmada en el servidor (NVIDIA H200, 141 GB
 HBM3e; R03 mitigado). Propuesta adicional, pendiente de validación: el
 pronóstico principal de cada configuración es la **media de las 3 semillas**
-(reduce la varianza de semilla, que H-19 midió en ~0,0013 en LightGBM),
+(reduce la varianza de semilla, que H-19 midió en ~0,0013 en LightGBM —diferencia entre dos corridas, no una desviación estándar; ver H-24—),
 reportando además la dispersión por semilla.
 
 **Consecuencias:** se necesita una etapa `tft` en `run_pipeline.sh` y su
@@ -1783,6 +1870,29 @@ más ruidoso).
   (ii) `baseline_lgbm.load_refit_frame` duplica parte de
   `dataset.load_modeling_frame`: mantener sincronizados. (iii) El IC del
   bootstrap es optimista por la dependencia jerárquica (D-25).
+
+---
+
+## D-29 · Política de notebooks de documentación
+
+**Sprint S4 (2026-10-10) · Decisión de ingeniería**
+
+- **Fuente de verdad.** Los `.py` de `src/` son la fuente de verdad; los
+  notebooks llaman a los módulos sin duplicar lógica.
+- **Solo lectura por defecto.** Leen artefactos ya existentes y **nunca
+  reentrenan**. El flag `NB_RECOMPUTE=1` recalcula en memoria o en un
+  directorio temporal, sin pisar `results/`, y contrasta con lo guardado.
+- **Ejecución.** En el servidor con `jupyter nbconvert --execute --inplace`;
+  se commitean con sus salidas (ver `docs/SERVIDOR.md`).
+- **Mapa.** `04_baseline_experiments` = ensayo dev en `FOODS_3` (el insight
+  inicial: gate CUMPLE, B −6,1%); `04b_baseline_full_results` = run completo
+  + test (gate NO CUMPLE, B +1,60%; bootstrap sin significancia; `regression`
+  −1,05% en validación → +2,50% en test); `05_dl_experiments` = S4 TFT;
+  `06_macro_shift_diagnostic` = diagnóstico H-24.
+- **Contraste dev vs. full (registrado en 04b).** Con tweedie los 12 niveles
+  cambian de signo (L1 −13,4% → +8,2%). `FOODS_3` es el 27,0% de las series,
+  el 26,6% de las filas de train y el 36,7% del peso del WRMSSE completo. En
+  dev, L1/L4/L5 coinciden porque son la misma serie total de `FOODS_3`.
 
 ---
 
