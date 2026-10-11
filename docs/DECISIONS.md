@@ -1064,6 +1064,36 @@ Es material para el Cap. 4 como resultado negativo con mecanismo abierto.
 
 ---
 
+## H-25 · El TFT del run full pudo predecir con 112 días de historia aunque el modelo usa `input_size=168` (candidato, sin verificar)
+
+**Sprint S4 (2026-10-10) · Hallazgo candidato — detectado en revisión de código, sin verificar en logs**
+
+`src/models/tft.py::_model_params` aplica `results/tuning/tft_best_params.json`
+(H-21: `input_size=168`) al construir el TFT, pero `tft.predict_windows` se
+llama sin `input_size` (`tft.py`, línea ~1013) y usa por defecto
+`int(input_size or TFT_PARAMS["input_size"])` = **112** (línea ~845). El `df`
+que recibe `nf.predict` en cada origen trae entonces 112 días por serie, y
+`start_padding_enabled=True` rellena con ceros los 56 días que faltan hasta
+168. Si se confirma, en validación y test los dos brazos se habrían predicho
+con un historial truncado más 56 ceros al inicio de la ventana de entrada.
+
+- **Alcance:** afecta por igual a A y B (mismo `input_size`, mismo
+  relleno), así que no inclina H₁ a priori. Pero el relleno de ceros desplaza
+  el escalado `robust` por ventana y puede interactuar con las covariables
+  futuras de B de forma distinta que con las de A. Es un candidato más al
+  mecanismo abierto de H-24, no una explicación.
+- **No se ha verificado** qué valor usaron los runs finales: falta revisar
+  los logs (`logs/tft_*`) o las longitudes de los `df` de predicción en el
+  servidor. Tampoco se ha cuantificado el efecto.
+- **Qué se hizo:** nada en `src/` (el test está consumido, D-21). Los
+  notebooks autocontenidos (D-29) predicen con al menos `input_size` + 28 días
+  de historia hasta el origen T y declaran la diferencia frente al run full.
+- **Pendiente:** confirmar en el servidor; si se confirma, decidir con el
+  director si se corrige (`predict_windows(..., input_size=model.input_size)`)
+  y se reporta como análisis de sensibilidad sin reabrir el test (D-21/D-24).
+
+---
+
 ## D-01 · La capa base del Feature Store no contiene features derivados
 
 **Sprint S1 · Decisión de arquitectura**
@@ -1875,20 +1905,56 @@ más ruidoso).
 
 ## D-29 · Política de notebooks de documentación
 
-**Sprint S4 (2026-10-10) · Decisión de ingeniería**
+**Sprint S4 (2026-10-10; revisada el 2026-10-10) · Decisión de ingeniería**
 
-- **Fuente de verdad.** Los `.py` de `src/` son la fuente de verdad; los
-  notebooks llaman a los módulos sin duplicar lógica.
-- **Solo lectura por defecto.** Leen artefactos ya existentes y **nunca
-  reentrenan**. El flag `NB_RECOMPUTE=1` recalcula en memoria o en un
-  directorio temporal, sin pisar `results/`, y contrasta con lo guardado.
+**Revisión (2026-10-10): los notebooks 04, 05 y 06 pasan de "leen
+artefactos y llaman a `src/`" a "autocontenidos sobre el subset dev
+`FOODS_3`".** Motivo: poder seguir y entender el proceso completo celda a
+celda, con una corrida corta y poco frágil en el servidor que no dependa de
+`features_final/`, `mlruns/` ni de pronósticos importados.
+
+- **Autocontenidos (04, 05, 06).** Cada celda escribe el proceso paso a paso
+  (ETL desde `data/raw/m5` y `data/raw/fred`, alineación macro con rezago,
+  features, splits, modelos, WRMSSE de 12 niveles, gate y bootstrap) sobre
+  las 8.230 series de `FOODS_3`. No importan `src.data`, `src.features`,
+  `src.models` ni `src.evaluation`; solo leen constantes de `src/config.py`.
+  Única excepción: una celda final de verificación cruzada, apagada por
+  defecto (`NB_CROSSCHECK=1`), que importa `src/` y compara cifras clave.
+- **Reparto.** `04` = del dato crudo a los baselines (SeasonalNaive,
+  LightGBM A/B/C, selección filtro MI para la Config. C, gate S3, bootstrap,
+  test único); `05` = TFT A/B (dataset Nixtla, mini-HPO con Optuna,
+  validación y test con 3 semillas, gate y H₁); `06` = diagnóstico macro
+  (H-24). `06` no reentrena: lee los pronósticos que escriben `04` y `05`, así
+  que el orden de ejecución es 04 → 05 → 06.
+- **Salidas.** Solo en `results/notebooks_dev/{04,05,06}/` (ignorado por
+  git); nunca en `results/` oficial, `data/processed/forecasts/` ni `mlruns/`.
+  No tocan el centinela `results/test_results.csv` (D-21 del run full).
+- **Decisiones del usuario para la versión dev:** (i) WRMSSE sobre la
+  jerarquía propia de `FOODS_3` (12 niveles, pesos que suman 1 por nivel),
+  **no comparable en nivel absoluto** con el 0,2847 del ensayo dev del repo,
+  que usó escalas y pesos del M5 completo (`from_artifact`); (ii) early
+  stopping de LightGBM con holdout = últimos 56 días de train (aplica H-15;
+  el S3 del repo paraba sobre las 13 ventanas de 2015, disponible como
+  `LGBM_ES_MODE="val_windows"`); (iii) TFT final con los hiperparámetros de
+  H-21 (`USE_REPO_HPARAMS=True`), con un mini-HPO de 6 trials solo para
+  documentar el método; (iv) la predicción del TFT usa ≥ `input_size` días de
+  historia (corrige el candidato H-25).
+- **Presupuesto reducido y documentado** en la celda de parámetros de cada
+  notebook (p. ej. TFT 600 pasos en vez de 3.000, validación cada 100 pasos;
+  perfil CPU automático de humo, no reportable).
+- **`src/` sigue siendo la fuente de verdad del run full**; `04b` no cambia:
+  sigue leyendo los artefactos del run full y sirve de contraste con el
+  subset.
 - **Ejecución.** En el servidor con `jupyter nbconvert --execute --inplace`;
   se commitean con sus salidas (ver `docs/SERVIDOR.md`).
-- **Mapa.** `04_baseline_experiments` = ensayo dev en `FOODS_3` (el insight
-  inicial: gate CUMPLE, B −6,1%); `04b_baseline_full_results` = run completo
-  + test (gate NO CUMPLE, B +1,60%; bootstrap sin significancia; `regression`
-  −1,05% en validación → +2,50% en test); `05_dl_experiments` = S4 TFT;
-  `06_macro_shift_diagnostic` = diagnóstico H-24.
+- **Mapa.** `04_baseline_experiments` = baselines autocontenidos en
+  `FOODS_3`; `04b_baseline_full_results` = run completo + test (gate NO
+  CUMPLE, B +1,60%; bootstrap sin significancia; `regression` −1,05% en
+  validación → +2,50% en test); `05_dl_experiments` = TFT A/B autocontenido
+  en `FOODS_3`; `06_macro_shift_diagnostic` = diagnóstico H-24 en `FOODS_3`.
+- **Política anterior (superada):** los notebooks solo leían artefactos,
+  llamaban a los módulos sin duplicar lógica y tenían `NB_RECOMPUTE=1`. Se
+  mantiene únicamente en `04b`.
 - **Contraste dev vs. full (registrado en 04b).** Con tweedie los 12 niveles
   cambian de signo (L1 −13,4% → +8,2%). `FOODS_3` es el 27,0% de las series,
   el 26,6% de las filas de train y el 36,7% del peso del WRMSSE completo. En

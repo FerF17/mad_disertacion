@@ -23,7 +23,7 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 | S1     | 17 Jun–07 Jul    | ✅ Completado   | Pipeline ETL (M5 + FRED)              |
 | S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado | Feature Engineering |
 | S3     | 29 Jul–18 Ago    | ✅ Completado (run completo 2026-10-03; gate NO CUMPLE → null finding R04; cierre formal pendiente de bootstrap/D-24) | Modelos Baseline |
-| S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; LightGBM también peor con macro en test, +4,4%/+2,5%, significativo; diagnóstico de H-22 hecho en H-24: hipótesis parcialmente apoyada en validación, no sostenida en test; pendientes: ejecutar los notebooks 04b/05/06 en el servidor y validación del director) | TFT (Config. A vs B)                 |
+| S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; LightGBM también peor con macro en test, +4,4%/+2,5%, significativo; diagnóstico de H-22 hecho en H-24: hipótesis parcialmente apoyada en validación, no sostenida en test; pendientes: ejecutar los notebooks 04/04b/05/06 en el servidor (04/05/06 autocontenidos sobre FOODS_3, D-29), verificar H-25 y validación del director) | TFT (Config. A vs B)                 |
 | S5     | 09–29 Sep        | ⬜ Pendiente    | Reconciliación Jerárquica            |
 | S6     | 30 Sep–13 Oct    | ⬜ Pendiente    | API REST + Framework                 |
 | S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
@@ -159,15 +159,20 @@ STAGE=...`, `make server-pack`, `make import-results TARBALL=...`).
 
 ### Notebooks de documentación
 
-Los notebooks `04`, `04b`, `05` y `06` documentan los resultados con figuras y
-explicaciones. Los `.py` de `src/` son la fuente de verdad: los notebooks los
-llaman sin duplicar lógica, leen los artefactos ya generados y **nunca
-reentrenan**; con `NB_RECOMPUTE=1` recalculan en memoria y contrastan con lo
-guardado. Se ejecutan en el servidor con `jupyter nbconvert --to notebook
---execute --inplace` y se commitean con sus salidas (ver
+Los notebooks `04`, `05` y `06` son **autocontenidos sobre el subset dev
+`FOODS_3`** (8.230 series): cada celda escribe paso a paso lo que hacen los
+`.py` de `src/` con el M5 completo (ETL desde `data/raw/`, rezago macro,
+features, LightGBM/SeasonalNaive, TFT A/B, WRMSSE, gate, bootstrap y test),
+sin importar los módulos de `src/` (salvo una celda opcional
+`NB_CROSSCHECK=1` que contrasta cifras). Solo necesitan los CSV crudos del M5
+y de FRED, escriben en `results/notebooks_dev/` y se ejecutan en orden
+04 → 05 → 06. `04b` lee los artefactos del run full y sirve de contraste.
+Se ejecutan en el servidor con `jupyter nbconvert --to notebook --execute
+--inplace` y se commitean con sus salidas (ver
 [docs/SERVIDOR.md](docs/SERVIDOR.md), D-29 en
-[docs/DECISIONS.md](docs/DECISIONS.md)). El diagnóstico de H-24 se regenera
-con `python -m src.evaluation.macro_shift [--force]` (~3 min, solo lectura).
+[docs/DECISIONS.md](docs/DECISIONS.md)). El diagnóstico full de H-24 se
+regenera con `python -m src.evaluation.macro_shift [--force]` (~3 min, solo
+lectura).
 
 ---
 
@@ -202,10 +207,10 @@ hierarchical-demand-forecasting/
 │   ├── 00_eda_initial.ipynb            # S0 — EDA inicial
 │   ├── 02_eda_macro_correlation.ipynb  # S2 — MI/CCF, prewhitening, MSTL agregado
 │   ├── 03_feature_engineering.ipynb    # S2 — regla causal, warm-up, z-score train-only
-│   ├── 04_baseline_experiments.ipynb   # S3 — ensayo dev (FOODS_3): el insight inicial, gate CUMPLE
+│   ├── 04_baseline_experiments.ipynb   # S3 — autocontenido (FOODS_3): dato crudo → baselines, gate, test
 │   ├── 04b_baseline_full_results.ipynb # S3 — run completo + test, contraste dev vs. full
-│   ├── 05_dl_experiments.ipynb         # S4 — TFT A vs B: HPO, runs, gate, H₁ en test
-│   └── 06_macro_shift_diagnostic.ipynb # S4 — diagnóstico del desplazamiento macro (H-24)
+│   ├── 05_dl_experiments.ipynb         # S4 — autocontenido (FOODS_3): TFT A vs B, HPO, gate, H₁
+│   └── 06_macro_shift_diagnostic.ipynb # S4 — autocontenido (FOODS_3): desplazamiento macro (H-24)
 ├── tests/                      # Suite pytest — 547 tests, 81,38% cobertura
 ├── data/                       # Datasets (no versionados — ver .gitignore)
 │   ├── raw/                    #   M5 CSV, FRED CSV

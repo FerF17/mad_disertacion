@@ -373,59 +373,68 @@ correr si existe `results/test_results.csv` (centinela D-21) salvo con
 
 ## Notebooks de documentación (04, 04b, 05, 06)
 
-Los notebooks de documentación (política D-29 en `docs/DECISIONS.md`) leen los
-artefactos ya generados y **nunca reentrenan**; los `.py` de `src/` son la
-fuente de verdad. Se ejecutan en el servidor y se commitean con sus salidas.
+Política D-29 (revisada el 2026-10-10) en `docs/DECISIONS.md`. Hay dos tipos:
+
+- **`04`, `05`, `06`: autocontenidos sobre el subset dev `FOODS_3`** (8.230
+  series). Cada celda escribe el proceso paso a paso desde el dato crudo; no
+  importan `src.data/features/models/evaluation` (solo constantes de
+  `src/config.py`). Escriben **solo** en `results/notebooks_dev/{04,05,06}/`.
+- **`04b`: lee artefactos del run full** (`results/`, opcionalmente
+  `data/processed/forecasts/`) y sirve de contraste; no cambia.
+
+**Datos de entrada que necesitan `04`/`05`/`06`:** únicamente
+`data/raw/m5/{sales_train_evaluation.csv, calendar.csv, sell_prices.csv}` y
+`data/raw/fred/fred_all_series.csv` (los deja `make data`). **No** necesitan
+`features_final*`, `feature_store*`, `m5_long*`, `mlruns/`, boosters,
+el journal de Optuna ni pronósticos importados. `06` necesita además los
+pronósticos que escriben `04` y `05` en `results/notebooks_dev/`, así que el
+orden es **04 → 05 → 06**.
+
+| Notebook | Recurso | Estimado (sin medir) | Qué hace |
+|---|---|---|---|
+| `04` | CPU (16 hilos, ~16–24 GB RAM) | 15–30 min | ETL, macro con rezago, features, selección MI (Config. C), SeasonalNaive, LightGBM A/B/C (+ A/B regression), WRMSSE, gate, bootstrap, test único |
+| `05` | 1 GPU (funciona en CPU como smoke) | 40–50 min en H200 | Dataset Nixtla A/B, mini-HPO Optuna (6 trials), TFT A/B × 3 semillas en val y test (600 pasos, HP de H-21), gate y H₁ |
+| `06` | CPU | 2–5 min | Rangos macro (reproduce H-24) y sesgo por nivel sobre los pronósticos de 04/05 |
 
 ```bash
 tmux new -s notebooks
 conda activate hierarchical-forecasting
 git pull
+python -c "import torch; print(torch.cuda.is_available())"   # 05 usa GPU si está
 
-# Una ejecución por notebook, con las salidas guardadas en el propio .ipynb:
-for nb in 04b_baseline_full_results 05_dl_experiments 06_macro_shift_diagnostic; do
-  jupyter nbconvert --to notebook --execute --inplace \
-    --ExecutePreprocessor.timeout=3600 notebooks/$nb.ipynb
-done
+# Orden obligatorio 04 -> 05 -> 06; salidas guardadas en el propio .ipynb.
+jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=7200 notebooks/04_baseline_experiments.ipynb
+CUDA_VISIBLE_DEVICES=0 jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=10800 notebooks/05_dl_experiments.ipynb
+jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=3600 notebooks/06_macro_shift_diagnostic.ipynb
 
-# Recomputar en memoria y contrastar con lo guardado (no pisa results/):
-NB_RECOMPUTE=1 jupyter nbconvert --to notebook --execute --inplace \
-  --ExecutePreprocessor.timeout=3600 notebooks/05_dl_experiments.ipynb
+# 04b (contraste con el run full; lee artefactos):
+jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=3600 notebooks/04b_baseline_full_results.ipynb
+
+# Verificación cruzada opcional contra src/ (celda final de cada notebook):
+NB_CROSSCHECK=1 jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=7200 notebooks/04_baseline_experiments.ipynb
 ```
 
-Tiempos medidos en local (modo por defecto / `NB_RECOMPUTE=1`): `05` 22 s /
-105 s; `04b` 8–22 s / 163–225 s; `06` 10–16 s / ~3 min.
+**Parámetros.** Cada notebook tiene una celda de parámetros al inicio
+(`SEED`, `MAX_STEPS`, `N_TRIALS`, `SEEDS`, `LGBM_ES_MODE`, `RUN_TEST`,
+`USE_REPO_HPARAMS`, …). Para cambiarlos sin editar, usar papermill o editar
+la celda antes de ejecutar. Sin GPU, `05` activa solo un perfil de humo (1
+semilla, 30 pasos, 500 series, salidas en `results/notebooks_dev/05_smoke/`)
+que **no es reportable**.
 
-**Prerrequisitos reales por notebook.**
+**Notas.** El WRMSSE de `04`/`05`/`06` usa la jerarquía propia de `FOODS_3`
+y no es comparable en nivel absoluto con el run full ni con el 0,2847 del
+ensayo dev anterior (que usaba pesos del M5 completo); la tabla "dev vs full"
+de cada notebook lo explica. `04` no tiene centinela de test: re-ejecutarlo
+repite la evaluación en test del subset (es dev; `RUN_TEST=False` la omite).
+Si `05` da CUDA OOM en `predict` con la Config. B, bajar
+`inference_windows_batch_size` en `FIXED_PARAMS` a 1.024.
 
-- `04b` y `06`: solo `results/` (versionado) y, para `NB_RECOMPUTE=1`,
-  `data/processed/forecasts/` y los parquets de `features_final/`. Si falta
-  algún artefacto requerido, la celda de carga falla nombrándolo. `06`
-  recalcula en un directorio temporal.
-- `05`: `results/` versionado y, **opcionales**, (i) `mlruns/` (registro MLflow
-  de los runs finales; de ahí salen las curvas `val_loss`, los pasos y los
-  tiempos; debe existir en el servidor, donde se entrenó; si falta, esas
-  secciones se omiten y el notebook lo anota en `MISSING`), (ii)
-  `data/processed/features_final_dev` (solo para la ventana de ejemplo del
-  dataset; si falta se omite esa celda) y (iii) el journal de Optuna
-  `results/tuning/tft_A_dev.journal` (no versionado; sin él las figuras se
-  regeneran desde `results/tuning/tft_trials.csv`, solo con los 21 trials
-  COMPLETE, y las importancias fANOVA difieren de las de H-21; ver H-24).
-- `04` (ensayo dev, `FOODS_3`): **sí necesita datos dev** que no están
-  versionados ni vienen en el tarball: `features_final_dev`, el booster dev
-  (`models/lgbm_*_dev.txt`, SHAP con `dev=True`) y `results/baseline_*_dev.*`,
-  además de `features_final/` completo para la jerarquía. En el servidor
-  habría que construirlos antes (`make features-dev` y `make baselines-dev`).
-  Como solo documenta el ensayo y su resultado ya está reemplazado por el del
-  `04b`, lo razonable es dejar el `04` con las salidas ya guardadas en local
-  (lleva una nota al inicio que remite al `04b`) y no reejecutarlo en el
-  servidor salvo que se quiera regenerar.
-
-**Qué commitear:** los `.ipynb` con salidas y `results/macro_shift_*`
-(`macro_shift_ranges.csv`, `macro_shift_bias.csv`, `macro_shift_summary.json`,
-con excepción en `.gitignore`). **No** commitear `mlruns/`, el journal de
-Optuna ni los tarballs. Para regenerar el diagnóstico de `06` antes de
-ejecutarlo: `python -m src.evaluation.macro_shift [--force]` (~3 min).
+**Qué commitear:** solo los `.ipynb` con salidas. `results/notebooks_dev/`
+queda ignorado por `results/*` (pronósticos, tablas y figuras del subset; se
+regeneran). **No** commitear `mlruns/`, el journal de Optuna ni los tarballs.
+El diagnóstico full de H-24 (`results/macro_shift_*`, versionado) se regenera
+aparte con `python -m src.evaluation.macro_shift [--force]` (~3 min); `06`
+ya no lo lee.
 
 **Traer los `.ipynb` al local:** tras commitear y hacer push desde el
 servidor, `git pull` en local; alternativa, `scp
@@ -437,6 +446,7 @@ usuario@host:~/disertacion/mad_disertacion/notebooks/<nb>.ipynb notebooks/`.
   `ssl.SSLError: ASN1 NOT_ENOUGH_DATA` (almacén de certificados de Windows).
   No afecta al servidor. Alternativas: ejecutar con `nbclient` desde Python o
   abrir el notebook en VS Code.
-- `05` usa MLflow: sin `mlruns/` no hay curvas `val_loss` (se omiten las
-  secciones 4 y parte de la 8). Sin el journal de Optuna regenera las
-  figuras desde `tft_trials.csv`.
+- `05` ya no usa MLflow: las curvas `val_loss` salen de
+  `valid_trajectories` del propio modelo entrenado en el notebook.
+- Si `06` falla al inicio con `FileNotFoundError`, falta ejecutar antes `04`
+  o `05` (el mensaje nombra el parquet y el notebook que lo produce).

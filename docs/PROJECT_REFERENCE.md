@@ -1,7 +1,7 @@
 # Referencia Técnica del Proyecto
 
 **Última actualización:** 2026-10-10
-**Sprint actual:** S4 — TFT, Config. A vs B (prueba de H₁): **técnicamente cerrado** (2026-10-08). Fases 0–4 hechas (dataset, entrenamiento, benchmark H-20, HPO H-21); Fase 5 hecha: [GATE CRÍTICO] en validación **NO CUMPLE** (B +27,5%, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23). Hecho el 2026-10-10: diagnóstico de la hipótesis de H-22 (H-24: desplazamiento macro masivo; sesgo de nivel solo explica en parte la brecha en validación y no en test; mecanismo abierto) y notebooks de documentación 04/04b/05/06 escritos (D-29; falta ejecutarlos en el servidor y commitearlos con salidas, ver §16). Pendiente antes de S5: validación del director (D-24/H-22/H-23/H-24)
+**Sprint actual:** S4 — TFT, Config. A vs B (prueba de H₁): **técnicamente cerrado** (2026-10-08). Fases 0–4 hechas (dataset, entrenamiento, benchmark H-20, HPO H-21); Fase 5 hecha: [GATE CRÍTICO] en validación **NO CUMPLE** (B +27,5%, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23). Hecho el 2026-10-10: diagnóstico de la hipótesis de H-22 (H-24: desplazamiento macro masivo; sesgo de nivel solo explica en parte la brecha en validación y no en test; mecanismo abierto) y notebooks de documentación 04/04b/05/06 escritos (D-29); el 2026-10-10 los notebooks 04/05/06 se reescribieron como autocontenidos sobre `FOODS_3` (D-29 revisada) y se registró el candidato H-25 (historial de predicción del TFT); falta ejecutarlos en el servidor y commitearlos con salidas, ver §16. Pendiente antes de S5: validación del director (D-24/H-22/H-23/H-24)
 **Sprint anterior:** S3 — Modelos Baseline: técnicamente terminado (run completo 2026-10-03; [GATE] NO CUMPLE — null finding, R04; bootstrap D-25 sin mejora macro significativa). Cierre formal pendiente solo de la conformidad del director con D-24
 **Próximo sprint:** S5 — reconciliación jerárquica (por arrancar)
 
@@ -133,7 +133,8 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | `results/tft_gate_val.json` | — | [GATE CRÍTICO] de validación de S4 (NO CUMPLE, H-22) |
 | `results/dl_results.csv` | — | Resultados de validación de TFT A/B (por semilla y ensamble) |
 | `results/macro_shift_ranges.csv` / `macro_shift_bias.csv` / `macro_shift_summary.json` | rangos macro por columna y periodo / sesgo por modelo, nivel y ventana / resumen | Diagnóstico H-24 (`python -m src.evaluation.macro_shift [--force]`, ~3 min, solo lectura). Versionados vía excepción en `.gitignore`; los lee el notebook 06 |
-| `notebooks/04b_baseline_full_results.ipynb` / `05_dl_experiments.ipynb` / `06_macro_shift_diagnostic.ipynb` | — | Notebooks de documentación (D-29): solo leen artefactos, `NB_RECOMPUTE=1` recalcula en memoria; se ejecutan en el servidor y se commitean con salidas (`docs/SERVIDOR.md`). El 04 lleva una nota de que es el ensayo dev y remite al 04b |
+| `notebooks/04_baseline_experiments.ipynb` / `05_dl_experiments.ipynb` / `06_macro_shift_diagnostic.ipynb` | — | Notebooks **autocontenidos** sobre `FOODS_3` (D-29 revisada, 2026-10-10): ETL desde `data/raw/`, features, LightGBM/SeasonalNaive (04), TFT A/B (05) y diagnóstico macro (06) escritos en las celdas, sin importar `src/` salvo la celda opcional `NB_CROSSCHECK=1`; salidas en `results/notebooks_dev/` (no versionado); orden 04 → 05 → 06 |
+| `notebooks/04b_baseline_full_results.ipynb` | — | Lee artefactos del run full (`NB_RECOMPUTE=1` recalcula en memoria); contraste dev vs. full |
 | `data/processed/forecasts/` (`tft_*_{val,test}.parquet`, `lgbm_*_test.parquet`, `snaive_test.parquet`) | — | Pronósticos del TFT y de los baselines en validación y test (no versionados). Los `*_val/_test.parquet` del TFT, LightGBM y SeasonalNaive ya están importados en local (2026-10-10, tarball `server_results_4a57c1060526__20261011_002908.tar.gz`) |
 
 ### Métricas verificadas
@@ -1183,25 +1184,30 @@ resultados de TFT y se justifica por H-16 (D-24).
    validación y test. Solo lectura de artefactos existentes; no cambia
    resultados ni hiperparámetros. Resultado: hipótesis parcialmente apoyada
    en validación (TFT) y no sostenida en test; mecanismo abierto (H-24).
-2. **[HECHO 2026-10-10: escritos; falta ejecutarlos en el servidor y
-   commitearlos con salidas]** **Notebooks ejecutables en el servidor** (`04b`,
-   `05`, `06` creados y `04` anotado, D-29). Los `.py` de `src/` siguen siendo
-   la fuente de verdad; los notebooks los importan y llaman (sin duplicar
-   lógica), muestran resultados y figuras y explican los hallazgos, para
-   seguir y validar visualmente el proceso. Por defecto leen artefactos ya
-   existentes (`results/`, `data/processed/forecasts/`, MLflow) sin reentrenar,
-   con un flag para recomputar. Se ejecutan en el servidor y se commitean con
-   sus salidas guardadas:
-   - `05_dl_experiments.ipynb` (entregable del plan de S4): dataset del TFT
-     A/B, HPO de H-21 con figuras de Optuna, curvas de `val_loss` por semilla
-     desde MLflow, tabla de validación y test, gate y H₁ con bootstrap y
-     desglose por nivel.
-   - `06_macro_shift_diagnostic.ipynb`: diagnóstico del punto 1 (H-22).
-   - Si aporta, revisar/actualizar `04_baseline_experiments.ipynb` con los
-     resultados full y de test (incluido el bootstrap LightGBM de H-23).
-3. **Pendiente:** ejecutar `04`/`04b`/`05`/`06` en el servidor y commitear
-   los `.ipynb` con salidas (`docs/SERVIDOR.md`); validación del director
-   (D-24/H-22/H-23/H-24) y arranque de S5.
+2. **[HECHO 2026-10-10; reescritos el mismo día] Notebooks ejecutables en
+   el servidor (D-29 revisada).** `04`, `05` y `06` son **autocontenidos
+   sobre el subset dev `FOODS_3`**: cada celda escribe el proceso que hacen los
+   `.py` con el M5 completo (ETL desde `data/raw/`, rezago macro D-15,
+   features, splits, modelos, WRMSSE de 12 niveles, gate, bootstrap D-25 y
+   test único), sin importar `src.data/features/models/evaluation`; solo leen
+   constantes de `src/config.py`. Una celda final opcional (`NB_CROSSCHECK=1`)
+   contrasta cifras clave con `src/`. Salidas en `results/notebooks_dev/`.
+   Decisiones dev: WRMSSE sobre la jerarquía de `FOODS_3` (pesos que suman 1
+   por nivel; no comparable en nivel con el 0,2847 previo, que usaba pesos
+   del M5 completo), early stopping de LightGBM con holdout de los últimos
+   56 días de train (H-15), TFT con los HP de H-21 y 600 pasos, predicción con
+   historial ≥ `input_size` (H-25). `04b` sigue leyendo los artefactos del
+   run full y sirve de contraste.
+   - `04_baseline_experiments.ipynb`: dato crudo → SeasonalNaive, LightGBM
+     A/B/C, selección filtro MI (Config. C), gate S3, bootstrap y test.
+   - `05_dl_experiments.ipynb`: dataset Nixtla A/B, mini-HPO con Optuna, TFT
+     A/B × 3 semillas en validación y test, gate y H₁.
+   - `06_macro_shift_diagnostic.ipynb`: rangos macro (reproduce H-24) y sesgo
+     por nivel sobre los pronósticos de `04`/`05`.
+3. **Pendiente:** ejecutar `04` → `05` → `06` (y `04b`) en el servidor y
+   commitear los `.ipynb` con salidas (`docs/SERVIDOR.md`); verificar H-25 en
+   los logs del run full; validación del director (D-24/H-22/H-23/H-24/H-25) y
+   arranque de S5.
 
 ---
 
