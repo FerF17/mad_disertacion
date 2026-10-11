@@ -250,6 +250,23 @@ hace falta bash en Windows, anteponer Git Bash al PATH en PowerShell:
 `$env:PATH = "C:\Program Files\Git\bin;" + $env:PATH`. `make import-results`
 sí es un target para correr en local.
 
+**Importar en Windows: `make import-results` desde PowerShell invoca el bash
+de WSL (falla si WSL está roto: `execvpe(/bin/bash)`)** — usar Git Bash:
+`source "$(conda info --base)/etc/profile.d/conda.sh" && conda activate hierarchical-forecasting && bash scripts/import_results.sh <tarball>`.
+
+**Tras importar, `git status` muestra `results/` modificados solo por finales
+de línea LF/CRLF** — comprobar con `git diff --ignore-cr-at-eol --stat` y, si
+no hay diferencias reales, restaurar con `git checkout -- results/`.
+
+**Transferencias grandes: el Download de VS Code puede truncar el tarball
+(`gzip: unexpected end of file`)** — usar `scp usuario@host:/ruta/absoluta/... .`
+(sin `< >`) y comparar `sha256sum` (servidor) con `Get-FileHash -Algorithm
+SHA256` (PowerShell) o `sha256sum` (Git Bash) en local.
+
+**Verificar que el tarball sea el reciente** — `ls -lht
+server_results_*.tar.gz` (el más nuevo arriba) y `tar -tzf <tarball> | grep -c
+_test.parquet` debe dar 13.
+
 ### Fase 4 — HPO del TFT con Optuna (4 GPU)
 
 > **Estado (2026-10-05):** la Fase 4 ya corrió (35 trials, ~25 min, ganador

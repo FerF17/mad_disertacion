@@ -1,7 +1,7 @@
 # Referencia Técnica del Proyecto
 
-**Última actualización:** 2026-10-08
-**Sprint actual:** S4 — TFT, Config. A vs B (prueba de H₁): **técnicamente cerrado** (2026-10-08). Fases 0–4 hechas (dataset, entrenamiento, benchmark H-20, HPO H-21); Fase 5 hecha: [GATE CRÍTICO] en validación **NO CUMPLE** (B +27,5%, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23). Pendiente de validación del director — ver §16
+**Última actualización:** 2026-10-10
+**Sprint actual:** S4 — TFT, Config. A vs B (prueba de H₁): **técnicamente cerrado** (2026-10-08). Fases 0–4 hechas (dataset, entrenamiento, benchmark H-20, HPO H-21); Fase 5 hecha: [GATE CRÍTICO] en validación **NO CUMPLE** (B +27,5%, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23). Pendientes antes de S5: (a) diagnóstico de la hipótesis de H-22 (rango macro 2015–16 frente a train y sesgo medio pronóstico−real por nivel, A y B, validación y test), (b) notebooks de documentación reproducibles en el servidor (`05_dl_experiments.ipynb`, `06_macro_shift_diagnostic.ipynb`, ver §16) y (c) validación del director (D-24/H-22/H-23)
 **Sprint anterior:** S3 — Modelos Baseline: técnicamente terminado (run completo 2026-10-03; [GATE] NO CUMPLE — null finding, R04; bootstrap D-25 sin mejora macro significativa). Cierre formal pendiente solo de la conformidad del director con D-24
 **Próximo sprint:** S5 — reconciliación jerárquica (por arrancar)
 
@@ -129,9 +129,10 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | `data/processed/forecasts_dev/` | `lgbm_*` (dev) y `model=/origin_d=` de SeasonalNaive | Pronósticos del run dev (`FOODS_3`, 26-sep). En dev el booster es `models/lgbm_{c}_{o}_dev.txt` (`artifact_paths`, H-18) |
 | `results/test_results.csv` / `baseline_results_test.csv` | 13 filas / 5 filas (test 2016) | **Evaluación única en test (D-21, 2026-10-08)**: TFT A/B × semillas 1–3 + ensambles y LightGBM A/B (tweedie, regression) + SeasonalNaive; WRMSSE por nivel (H-23) |
 | `results/bootstrap_tft_val.json` / `bootstrap_tft_test.json` | 1 comparación cada uno | Bootstrap pareado A vs B del TFT (ensambles; D-25, B=1.000). El campo `method` del de test dice "13 ventanas" por error: son 5 (H-23) |
+| `results/bootstrap_lgbm_test.json` | 2 comparaciones | Bootstrap pareado LightGBM A vs B en test (análisis secundario, B=1.000, semilla 42): tweedie +4,39% (IC [+0,022; +0,036]), regression +2,50% (IC [+0,012; +0,021]); ambas peores con macro (H-23) |
 | `results/tft_gate_val.json` | — | [GATE CRÍTICO] de validación de S4 (NO CUMPLE, H-22) |
 | `results/dl_results.csv` | — | Resultados de validación de TFT A/B (por semilla y ensamble) |
-| `data/processed/forecasts/` (`tft_*_{val,test}.parquet`, `lgbm_*_test.parquet`, `snaive_test.parquet`) | — | Pronósticos del TFT y de los baselines en validación y test (no versionados) |
+| `data/processed/forecasts/` (`tft_*_{val,test}.parquet`, `lgbm_*_test.parquet`, `snaive_test.parquet`) | — | Pronósticos del TFT y de los baselines en validación y test (no versionados). Los `*_val/_test.parquet` del TFT, LightGBM y SeasonalNaive ya están importados en local (2026-10-10, tarball `server_results_4a57c1060526__20261011_002908.tar.gz`) |
 
 ### Métricas verificadas
 
@@ -1113,7 +1114,12 @@ nueva variable `GPU_IDS` en `run_tft.sh` (p. ej. `GPU_IDS="0 1 3"`). Ver H-22.
 **H₁ se rechaza**: ensamble A 0,7068 vs. B 0,8793, Δ=+0,1725 (+24,41%), IC 95%
 [+0,1558; +0,1900], p=1,000, d_z=+0,407; el daño sigue en los agregados (L1–L9).
 LightGBM A tweedie (0,6461) es el mejor modelo y la macro también lo empeora
-(B tweedie +4,4%). Limitación: A s2 y B s2 llegaron al tope de 3.000 pasos.
+(B tweedie +4,4%). **Bootstrap LightGBM en test (secundario, no preregistrado;
+`results/bootstrap_lgbm_test.json`, H-23):** B tweedie +0,02833 (+4,39%), IC
+95% [+0,02159; +0,03602], d_z=+0,039; B regression +0,01622 (+2,50%), IC
+[+0,01153; +0,02111], d_z=+0,016: ambos significativamente peores, con efecto
+mucho menor que en el TFT (en validación ninguno era significativo, D-25).
+Limitación: A s2 y B s2 llegaron al tope de 3.000 pasos.
 
 | Modelo (WRMSSE) | Validación 2015 | Test 2016 |
 |-----------------|-----------------|-----------|
@@ -1156,6 +1162,29 @@ detecta GPU) y verificar `torch.cuda.is_available()` (esperado:
 (`PACK_MODELS=0` los omite). Cualquier
 cambio de covariables (p. ej. solo `_yoy`) se declara antes de ver
 resultados de TFT y se justifica por H-16 (D-24).
+
+### Próximos pasos antes de S5 (propuesta, 2026-10-10)
+
+1. **Diagnóstico de la hipótesis de H-22** (desplazamiento de distribución de
+   la macro): rango de las covariables FRED en 2015–16 frente al de
+   entrenamiento y sesgo medio (pronóstico − real) por nivel, A y B, en
+   validación y test. Solo lectura de artefactos existentes; no cambia
+   resultados ni hiperparámetros.
+2. **Notebooks ejecutables en el servidor.** Los `.py` de `src/` siguen siendo
+   la fuente de verdad; los notebooks los importan y llaman (sin duplicar
+   lógica), muestran resultados y figuras y explican los hallazgos, para
+   seguir y validar visualmente el proceso. Por defecto leen artefactos ya
+   existentes (`results/`, `data/processed/forecasts/`, MLflow) sin reentrenar,
+   con un flag para recomputar. Se ejecutan en el servidor y se commitean con
+   sus salidas guardadas:
+   - `05_dl_experiments.ipynb` (entregable del plan de S4): dataset del TFT
+     A/B, HPO de H-21 con figuras de Optuna, curvas de `val_loss` por semilla
+     desde MLflow, tabla de validación y test, gate y H₁ con bootstrap y
+     desglose por nivel.
+   - `06_macro_shift_diagnostic.ipynb`: diagnóstico del punto 1 (H-22).
+   - Si aporta, revisar/actualizar `04_baseline_experiments.ipynb` con los
+     resultados full y de test (incluido el bootstrap LightGBM de H-23).
+3. Validación del director (D-24/H-22/H-23) y arranque de S5.
 
 ---
 
@@ -1217,7 +1246,9 @@ resultados de TFT y se justifica por H-16 (D-24).
 | `facc77c` | S4 | `feat(S4)`: Fase 5 — cola TFT multi-GPU (`run_tft.sh`), [GATE CRÍTICO] y evaluación única en test (D-28); análisis del HPO (H-21) |
 | `cd4253d` | S4 | `results(S4)`: Fase 5 validación — TFT A/B × 3 semillas, [GATE CRÍTICO] y bootstrap |
 | `c35520c` | S4 | `docs(S4)`: H-22 — [GATE CRÍTICO] NO CUMPLE en validación (B +27,5%); `GPU_IDS` en `run_tft.sh` |
-| `7754cb7` | S4 | `results(S4)`: Fase 5 test 2016 — TFT A/B × 3 semillas, LightGBM y SeasonalNaive en test, bootstrap H₁ (**HEAD a la fecha de esta actualización**) |
+| `7754cb7` | S4 | `results(S4)`: Fase 5 test 2016 — TFT A/B × 3 semillas, LightGBM y SeasonalNaive en test, bootstrap H₁ |
+| `7e973e5` | S4 | `docs(S4)`: H-23 — H₁ rechazada en test 2016 (TFT B +24,4%); fix del texto `_METHOD` del bootstrap; cierre técnico de S4 |
+| `0e25eaf` | S4 | `results(S4)`: bootstrap LightGBM A vs B en test 2016 (análisis secundario) (**HEAD a la fecha de esta actualización**) |
 
 **Cierre de S2 (2026-09-13):** el fix de Census (H-05) y el resto de S2 quedaron
 en dos commits separados, tal como preveía el plan de sprint
@@ -1250,7 +1281,10 @@ hallazgos H-15 a H-18 y decisiones propuestas D-24 a D-26 en `DECISIONS.md`
 la actualización de `docs/` y `scripts/` del 3 y 4-oct quedaron recogidos en
 `c054615` y `579cf9c`. Los commits de S4 cubren las Fases 1–4 (TFT, benchmark
 H-20, HPO H-21). La implementación de la Fase 5 (D-28) quedó en `facc77c` (638 tests,
-cobertura 83,28%) y la validación en `cd4253d`. **Pendiente de commit
-(8-oct):** H-23 (H₁ rechazada en test), el fix del texto `_METHOD` de
-`src/evaluation/bootstrap.py` y la actualización de README, `SERVIDOR.md` e
-informe del director.
+cobertura 83,28%) y la validación en `cd4253d`. H-23, el fix del
+texto `_METHOD` de `src/evaluation/bootstrap.py` y la actualización de
+README, `SERVIDOR.md` e informe del director quedaron en `7e973e5`, y el
+bootstrap de LightGBM en test en `0e25eaf`. **Pendiente de commit
+(10-oct):** esta actualización de docs (H-23 con el bootstrap LightGBM,
+`PROJECT_REFERENCE`, troubleshooting de `SERVIDOR.md`, README e informe del
+director) y el plan de notebooks 05/06.

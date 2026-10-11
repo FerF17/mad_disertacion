@@ -23,7 +23,7 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 | S1     | 17 Jun–07 Jul    | ✅ Completado   | Pipeline ETL (M5 + FRED)              |
 | S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado | Feature Engineering |
 | S3     | 29 Jul–18 Ago    | ✅ Completado (run completo 2026-10-03; gate NO CUMPLE → null finding R04; cierre formal pendiente de bootstrap/D-24) | Modelos Baseline |
-| S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; pendiente de validación del director) | TFT (Config. A vs B)                 |
+| S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; LightGBM también peor con macro en test, +4,4%/+2,5%, significativo; pendientes: diagnóstico de H-22, notebooks 05/06 y validación del director) | TFT (Config. A vs B)                 |
 | S5     | 09–29 Sep        | ⬜ Pendiente    | Reconciliación Jerárquica            |
 | S6     | 30 Sep–13 Oct    | ⬜ Pendiente    | API REST + Framework                 |
 | S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
@@ -71,8 +71,9 @@ completo). WRMSSE en validación:
 **[GATE] de S3: NO CUMPLE** — WRMSSE(B) ≥ WRMSSE(A) (B +1,60% peor). Es un
 *null finding* publicable contemplado por el riesgo R04, y contradice el
 ensayo en dev (`FOODS_3`), que no generalizó (H-16). Con objetivo `regression`
-el signo se invierte (−1,05%), y no hay todavía test de significancia
-(bootstrap pareado pendiente, D-25). Detalle, delta por nivel y SHAP en
+el signo se invierte (−1,05%). El bootstrap pareado (D-25) no encuentra
+ninguna mejora significativa de la macro en validación; en test 2016, con
+macro LightGBM es significativamente peor en ambas variantes (H-23). Detalle, delta por nivel y SHAP en
 [docs/INFORME_AVANCE_DIRECTOR.md](docs/INFORME_AVANCE_DIRECTOR.md) y en
 [docs/PROJECT_REFERENCE.md](docs/PROJECT_REFERENCE.md) §11. Decisiones
 pendientes del director: D-24 a D-26 en [docs/DECISIONS.md](docs/DECISIONS.md).

@@ -928,11 +928,28 @@ el commit `cd4253d`. Evaluación única (centinela de D-21). Artefactos:
   tweedie 0,6744, SeasonalNaive 0,9845. La macro también empeora LightGBM en
   test: B tweedie +4,4% frente a A tweedie (en validación: +1,6%); B
   regression +2,5% frente a A regression (en validación mejoraba −1,05%,
-  D-25: el signo se invierte). Sin bootstrap de LightGBM en test todavía
-  (análisis secundario opcional, no preregistrado como H₁). El TFT A queda
+  D-25: el signo se invierte). Bootstrap de LightGBM en test: ver el análisis
+  secundario siguiente. El TFT A queda
   +9,4% por encima de LightGBM A tweedie y −28,2% por debajo de SeasonalNaive.
   LightGBM en test usó `num_boost_round` fijo del run de validación
   (136/331/133/312, D-28).
+- **Análisis secundario (no preregistrado): bootstrap LightGBM A vs B en
+  test** (`results/bootstrap_lgbm_test.json`, B=1.000, semilla 42, commit
+  `7754cb7`). Mismo procedimiento que D-25, sobre los pronósticos de test:
+
+  | Objetivo | Δ = WRMSSE(B) − WRMSSE(A) | Δ relativo | IC 95% | p unilateral (B<A) | d_z |
+  |----------|---------------------------|-----------:|--------|-------------------:|----:|
+  | tweedie | +0,02833 | +4,39% | [+0,02159; +0,03602] | 1,000 | +0,039 |
+  | regression | +0,01622 | +2,50% | [+0,01153; +0,02111] | 1,000 | +0,016 |
+
+  Ambas variantes son significativamente **peores** con macro (IC enteramente
+  positivo), aunque con efecto pequeño (d_z < 0,05 frente a 0,407 del TFT).
+  Δ por nivel: L1 +0,056 (tweedie) y +0,029 (regression); L12 +0,0027 y
+  +0,0007: el mismo patrón de agregados > SKU. En validación (D-25) ningún
+  contraste era significativo y regression B mejoraba −1,05%: en test el efecto
+  se vuelve significativo en ambas variantes. (El campo `significant` del JSON
+  es `false` porque solo marca mejora de B bajo H₁, Δ<0; no contradice el IC.
+  Su `method` repite el "13 ventanas" erróneo: en test son 5.)
 - **Lectura para el Cap. 4/5.** Evidencia convergente en dos familias de
   modelos y dos periodos (validación 2015, test 2016) de que las 40
   covariables FRED (`_z`/`_yoy`, rezago de 2 meses) no aportan y, en el TFT,
@@ -954,12 +971,9 @@ el commit `cd4253d`. Evaluación única (centinela de D-21). Artefactos:
   JSON publicado no se regeneró).
 
 **Consecuencia:** S4 queda técnicamente cerrado. Pendiente: validación del
-director (D-24 aplicado a S4, H-22/H-23), el notebook `05_dl_experiments.ipynb`
-del plan (si sigue en él) y, opcionalmente, el bootstrap de LightGBM A vs B en
-test (`python -m src.evaluation.bootstrap --files
-lgbm_A_tweedie_test.parquet:lgbm_B_tweedie_test.parquet,lgbm_A_regression_test.parquet:lgbm_B_regression_test.parquet
---scope test --out results/bootstrap_lgbm_test.json`; requiere los parquet de
-test en local vía `import-results` o correrlo en el servidor).
+director (D-24 aplicado a S4, H-22/H-23), el diagnóstico de la hipótesis de
+mecanismo de H-22 y los notebooks `05_dl_experiments.ipynb` y
+`06_macro_shift_diagnostic.ipynb` (PROJECT_REFERENCE §16).
 
 ---
 
