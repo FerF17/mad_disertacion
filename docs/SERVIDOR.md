@@ -442,6 +442,38 @@ usuario@host:~/disertacion/mad_disertacion/notebooks/<nb>.ipynb notebooks/`.
 
 **Troubleshooting de notebooks.**
 
+- **`RuntimeError: Kernel died before replying to kernel_info` (resuelto el
+  2026-10-10).** El contenedor del servidor trae una config de sistema de
+  IPython heredada de una imagen de Colab (`/etc/ipython/ipython_config.py`:
+  `c.IPKernelApp.kernel_class = 'google.colab._kernel.Kernel'` y la extensión
+  `google.colab`). IPython siempre lee `/etc/ipython` en Linux y el kernel muere
+  al no encontrar `google.colab`. Arreglo sin tocar `/etc`: un lanzador que
+  vacía `IPython.core.application.SYSTEM_CONFIG_DIRS` antes de arrancar el
+  kernel, instalado en el kernelspec `python3` **del entorno** (en conda, Jupyter
+  prioriza el kernelspec del entorno sobre el de `~/.local`):
+
+  ```bash
+  KS=$CONDA_PREFIX/share/jupyter/kernels/python3
+  cat > "$KS/launch_clean.py" <<'EOF'
+  import IPython.core.application as _app
+  _app.SYSTEM_CONFIG_DIRS[:] = []   # ignora /etc/ipython (config de Colab)
+  from ipykernel import kernelapp
+  kernelapp.launch_new_instance()
+  EOF
+  python - "$KS/kernel.json" <<'EOF'
+  import json, sys
+  p = sys.argv[1]; k = json.load(open(p))
+  k["argv"] = [sys.executable, "{resource_dir}/launch_clean.py", "-f", "{connection_file}"]
+  json.dump(k, open(p, "w"), indent=1)
+  EOF
+  ```
+
+  Diagnóstico: `python -m ipykernel_launcher -f /tmp/k.json` muestra el error
+  real (`'google.colab._kernel.Kernel' could not be imported`). La prueba del
+  lanzador (`python "$KS/launch_clean.py" -f /tmp/k.json`) queda esperando en
+  primer plano; se sale con Ctrl-\ (Ctrl-C no funciona). Reinstalar el entorno
+  o `ipykernel` reescribe `kernel.json`: repetir el arreglo.
+
 - En Windows local `jupyter nbconvert` puede fallar al importar `tornado` con
   `ssl.SSLError: ASN1 NOT_ENOUGH_DATA` (almacén de certificados de Windows).
   No afecta al servidor. Alternativas: ejecutar con `nbclient` desde Python o
