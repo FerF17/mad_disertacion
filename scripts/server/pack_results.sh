@@ -52,11 +52,13 @@ FILES=(
     "results/tft_gate_val.json"
     "results/test_results.csv"
     "results/baseline_results_test.csv"
+    "figures/reconciliation_heatmap_val.png"
+    "figures/reconciliation_heatmap_test.png"
 )
 
 # ─── Archivos macro_*.json / macro_*.csv (comodín, pueden ser varios) ────────
 shopt -s nullglob
-MACRO_FILES=(results/macro_*.json results/macro_*.csv results/bootstrap_tft_*.json)
+MACRO_FILES=(results/macro_*.json results/macro_*.csv results/bootstrap_tft_*.json results/h25_sensitivity_*.csv results/h25_bootstrap_*.json results/reconciliation_*.csv results/bootstrap_reconciliation_*.json)
 shopt -u nullglob
 
 MANIFEST_COPY=""
@@ -87,6 +89,9 @@ done
 # bootstrap pareado (D-25) necesita. Los de `--dev` viven en `forecasts_dev/`
 # y no se empaquetan. ~80-90 MB por run LightGBM.
 # Los forecasts tft_*.parquet y *_test.parquet viven en esa misma carpeta.
+# S5 (D-30): `ets_levels_{val,test}.parquet` (bases AutoETS de L1-L11) y
+# `reconciled/` (hojas reconciliadas) viven dentro de `forecasts/`, así que ya
+# viajan con ese directorio (~0,1-1 GB por modelo y estrategia).
 PACK_DIRS=("logs" "data/processed/forecasts" "results/tuning")
 if [[ "$PACK_MODELS" -eq 1 ]]; then
     PACK_DIRS+=("models")

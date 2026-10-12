@@ -461,3 +461,39 @@ BOOTSTRAP_TFT_VAL_PATH: Path = RESULTS_DIR / "bootstrap_tft_val.json"
 BOOTSTRAP_TFT_TEST_PATH: Path = RESULTS_DIR / "bootstrap_tft_test.json"
 # Centinela de D-21: su existencia indica que el test 2016 ya se evaluó.
 TEST_RESULTS_PATH: Path = RESULTS_DIR / "test_results.csv"
+
+# ─── Reconciliación jerárquica (Sprint S5, D-30) ─────────────────────────────
+# `src/reconciliation/base_ets.py` (pronósticos base de L1–L11) y
+# `src/reconciliation/hierarchical_reconciliation.py` (estrategias de D-30).
+# En `--dev` los pronósticos van a `forecasts_dev/` y los archivos de
+# `results/`/`figures/` llevan sufijo `_dev` (H-18). Los parquet de base ETS son
+# `ets_levels_{split}.parquet` dentro del directorio de pronósticos.
+RECONCILIATION_ETS_SEASON_LENGTH: int = 7  # AutoETS semanal (D-30, punto 1)
+RECONCILIATION_TD_AVG_DAYS: int = 365  # historia de average_proportions (D-30)
+# Ensambles/configuraciones oficiales que se reconcilian: {archivo sin `_{split}`}.
+RECONCILIATION_MODELS: tuple[str, ...] = (
+    "lgbm_A_tweedie",
+    "lgbm_B_tweedie",
+    "tft_A",
+    "tft_B",
+)
+# Orden fijo de estrategias: `base` es referencia incoherente y `bu` la
+# verificación de integridad (D-30, punto 3).
+RECONCILIATION_STRATEGIES: tuple[str, ...] = (
+    "base",
+    "bu",
+    "td",
+    "td_avg",
+    "mint_ols",
+    "mint_wls",
+)
+RECONCILED_DIR: Path = FORECASTS_DIR / "reconciled"
+RECONCILIATION_VAL_PATH: Path = RESULTS_DIR / "reconciliation_val.csv"
+# Centinela de D-21/D-30: su existencia indica que el test 2016 ya se reconcilió.
+RECONCILIATION_TEST_PATH: Path = RESULTS_DIR / "reconciliation_test.csv"
+BOOTSTRAP_RECONCILIATION_VAL_PATH: Path = RESULTS_DIR / "bootstrap_reconciliation_val.json"
+BOOTSTRAP_RECONCILIATION_TEST_PATH: Path = (
+    RESULTS_DIR / "bootstrap_reconciliation_test.json"
+)
+RECONCILIATION_HEATMAP_VAL_FIG: Path = FIGURES_DIR / "reconciliation_heatmap_val.png"
+RECONCILIATION_HEATMAP_TEST_FIG: Path = FIGURES_DIR / "reconciliation_heatmap_test.png"

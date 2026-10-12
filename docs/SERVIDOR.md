@@ -371,30 +371,87 @@ correr si existe `results/test_results.csv` (centinela D-21) salvo con
 `bootstrap_tft_val.json`, `baseline_results_test.csv`, `test_results.csv`,
 `bootstrap_tft_test.json` y `data/processed/forecasts/*_test.parquet`.
 
-## Notebooks de documentación (04, 04b, 05, 06)
+## S5 — Reconciliación jerárquica (D-30) y sensibilidad H-25
+
+Diseño preregistrado en D-30 (`docs/DECISIONS.md`). Todo lo pesado corre aquí;
+en local solo hay humo (`make reconcile-dev`, `FOODS_3`, no reportable).
+
+**Requisitos en el servidor** (ya presentes tras S3/S4): los pronósticos
+oficiales en `data/processed/forecasts/` (`lgbm_{A,B}_tweedie_{val,test}`,
+`tft_{A,B}_{val,test}`), `data/processed/m5_long/`,
+`results/wrmsse_weights.parquet` y, para H-25, los modelos TFT guardados en
+`models/tft_{A,B}_s{1,2,3}[_test]`.
+
+| Paso | Recurso | Estimado (sin medir en full) | Salidas |
+|---|---|---|---|
+| Bases AutoETS de val (`make reconcile-ets`) | CPU, `N_JOBS=16`, RAM baja | 40–55 min (13 orígenes × 12.350 series) | `data/processed/forecasts/ets_levels_val.parquet` |
+| Reconciliación de val (`make reconcile`) | 1 CPU, ~10–20 GB de RAM | ~40 min (incluye ETS si falta) | `forecasts/reconciled/`, `results/reconciliation_val.csv`, `results/bootstrap_reconciliation_val.json`, heatmap |
+| Test de S5 (`make reconcile-test`) | ídem | ETS 15–20 min + ~20 min | `results/reconciliation_test.csv` (**centinela**), `bootstrap_reconciliation_test.json` |
+| H-25 en val (`make tft-h25`) | 1 GPU | ~12–15 min | `forecasts/h25/`, `results/h25_sensitivity_val.csv`, `h25_bootstrap_val.json` |
+| H-25 en test (`make tft-h25-test`) | 1 GPU | ~6–8 min | `results/h25_sensitivity_test.csv` (**centinela propio**) |
+
+```bash
+tmux new -s s5
+conda activate hierarchical-forecasting
+git pull
+
+# 1) Validación (reanudable: ETS guarda un parcial por origen).
+N_JOBS=16 make reconcile            # = bash scripts/server/run_reconcile.sh val
+make reconcile-check
+
+# 2) Revisar results/reconciliation_val.csv (elección de estrategia en val, D-30)
+#    ANTES del test. Test único de S5 (centinela; no toca results/test_results.csv):
+N_JOBS=16 make reconcile-test
+
+# 3) Sensibilidad H-25 (independiente de 1-2; una GPU libre, ver nvidia-smi):
+GPU_IDS="0" make tft-h25
+GPU_IDS="0" make tft-h25-test       # solo si el usuario/director lo aprueba (D-30, punto 8)
+
+# 4) Notebook 07 (después de 04 y 05; CPU, ~30–45 min):
+jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=10800 notebooks/07_reconciliation.ipynb
+
+# 5) Empaquetar y traer al local (pasos 7–9). Los artefactos de S5 y H-25 ya
+#    están en pack_results.sh.
+make server-pack
+```
+
+Notas:
+
+- `FORCE=1` recalcula los artefactos y permite repetir un test con centinela.
+  Úsalo solo con una decisión explícita, porque repetir el test rompe la
+  evaluación única.
+- `DRY_RUN=1 bash scripts/server/run_reconcile.sh val` imprime los comandos
+  sin ejecutar nada.
+- Logs: `logs/reconcile_*.log` y `logs/tft_h25_{split}.log`.
+- BU tiene que reproducir los WRMSSE oficiales (assert < 1e-9). Si falla, el
+  run aborta antes de escribir resultados: revisa que los pronósticos
+  oficiales sean los importados de S3/S4.
+
+## Notebooks de documentación (04, 04b, 05, 06, 07)
 
 Política D-29 (revisada el 2026-10-10) en `docs/DECISIONS.md`. Hay dos tipos:
 
-- **`04`, `05`, `06`: autocontenidos sobre el subset dev `FOODS_3`** (8.230
+- **`04`, `05`, `06`, `07`: autocontenidos sobre el subset dev `FOODS_3`** (8.230
   series). Cada celda escribe el proceso paso a paso desde el dato crudo; no
   importan `src.data/features/models/evaluation` (solo constantes de
-  `src/config.py`). Escriben **solo** en `results/notebooks_dev/{04,05,06}/`.
+  `src/config.py`). Escriben **solo** en `results/notebooks_dev/{04,05,06,07}/`.
 - **`04b`: lee artefactos del run full** (`results/`, opcionalmente
   `data/processed/forecasts/`) y sirve de contraste; no cambia.
 
-**Datos de entrada que necesitan `04`/`05`/`06`:** únicamente
+**Datos de entrada que necesitan `04`/`05`/`06`/`07`:** únicamente
 `data/raw/m5/{sales_train_evaluation.csv, calendar.csv, sell_prices.csv}` y
 `data/raw/fred/fred_all_series.csv` (los deja `make data`). **No** necesitan
 `features_final*`, `feature_store*`, `m5_long*`, `mlruns/`, boosters,
-el journal de Optuna ni pronósticos importados. `06` necesita además los
+el journal de Optuna ni pronósticos importados. `06` y `07` necesitan además los
 pronósticos que escriben `04` y `05` en `results/notebooks_dev/`, así que el
-orden es **04 → 05 → 06**.
+orden es **04 → 05 → 06/07**.
 
 | Notebook | Recurso | Estimado (sin medir) | Qué hace |
 |---|---|---|---|
 | `04` | CPU (16 hilos, ~16–24 GB RAM) | 15–30 min | ETL, macro con rezago, features, selección MI (Config. C), SeasonalNaive, LightGBM A/B/C (+ A/B regression), WRMSSE, gate, bootstrap, test único |
 | `05` | 1 GPU (funciona en CPU como smoke) | **~90 min medidos** en H200 (2026-10-11: validación 43,5 + test 42,3 + mini-HPO 1,8 min; B ~640 s de fit por semilla frente a ~170 s de A) | Dataset Nixtla A/B, mini-HPO Optuna (6 trials), TFT A/B × 3 semillas en val y test (600 pasos, HP de H-21), gate y H₁ |
 | `06` | CPU | 2–5 min | Rangos macro (reproduce H-24) y sesgo por nivel sobre los pronósticos de 04/05 |
+| `07` | CPU (16 hilos) | 30–45 min | Reconciliación de S5 (D-30) sobre `FOODS_3`: bases AutoETS L1–L11, Base/BU/TD/TD_avg/MinT-OLS/WLS de los pronósticos de 04/05, bootstrap y heatmap |
 
 ```bash
 tmux new -s notebooks
@@ -402,10 +459,11 @@ conda activate hierarchical-forecasting
 git pull
 python -c "import torch; print(torch.cuda.is_available())"   # 05 usa GPU si está
 
-# Orden obligatorio 04 -> 05 -> 06; salidas guardadas en el propio .ipynb.
+# Orden obligatorio 04 -> 05 -> 06/07; salidas guardadas en el propio .ipynb.
 jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=7200 notebooks/04_baseline_experiments.ipynb
 CUDA_VISIBLE_DEVICES=0 jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=10800 notebooks/05_dl_experiments.ipynb
 jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=3600 notebooks/06_macro_shift_diagnostic.ipynb
+jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=10800 notebooks/07_reconciliation.ipynb
 
 # 04b (contraste con el run full; lee artefactos):
 jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=3600 notebooks/04b_baseline_full_results.ipynb

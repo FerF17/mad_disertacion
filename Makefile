@@ -11,7 +11,8 @@ SRC_DIRS       = src tests
 .PHONY: all setup update-env test test-cov lint format clean \
         check-env data data-m5 data-fred data-check mlflow-ui help \
         server-setup server-run server-pack import-results \
-        tft-dev tft tft-serial tft-gate tft-test tft-check tft-test-check tft-tune tft-tune-summary
+        tft-dev tft tft-serial tft-gate tft-test tft-check tft-test-check tft-tune tft-tune-summary tft-h25 tft-h25-test \
+        reconcile-ets reconcile-ets-test reconcile reconcile-test reconcile-check reconcile-dev
 
 # ─── Ayuda ────────────────────────────────────────────────────────────────────
 help:
@@ -63,6 +64,14 @@ help:
 	@echo "  make tft-test-check Verifica los artefactos TFT de test"
 	@echo "  make tft-tune       HPO del TFT con Optuna (Fase 4; servidor, N_GPUS=4 workers)"
 	@echo "  make tft-tune-summary Resume el estudio: JSON de mejores params, CSV y figuras"
+	@echo "  make tft-h25        H-25 (sensibilidad): re-predice el TFT con input_size=168 en validacion (servidor, 1 GPU)"
+	@echo "  make tft-h25-test   H-25 en TEST (D-21; exige centinela propio results/h25_sensitivity_test.csv)"
+	@echo "  make reconcile-ets  Bases AutoETS de L1-L11 en validacion (S5/D-30; servidor, N_JOBS=16)"
+	@echo "  make reconcile-ets-test Bases AutoETS de L1-L11 en TEST (D-21; --allow-test)"
+	@echo "  make reconcile      Reconciliacion jerarquica en validacion (Base/BU/TD/TD_avg/MinT; servidor)"
+	@echo "  make reconcile-test Reconciliacion en TEST 2016 (D-21/D-30; centinela results/reconciliation_test.csv)"
+	@echo "  make reconcile-check Verifica los artefactos de la reconciliacion de validacion"
+	@echo "  make reconcile-dev  Humo de la reconciliacion sobre FOODS_3 (local; no reportable)"
 	@echo ""
 	@echo "  Servidor universitario"
 	@echo "  ─────────────────────────────────────────────────────────"
@@ -329,6 +338,15 @@ tft-tune:
 	@echo "  → HPO del TFT con Optuna ($(N_GPUS) worker(s), FOODS_3, Config. A)..."
 	@N_GPUS=$(N_GPUS) bash scripts/server/tune_tft.sh
 
+# H-25: analisis de sensibilidad (no sustituye a los pronosticos oficiales); 6 predicciones por split.
+tft-h25:
+	@echo "  → H-25: re-prediccion del TFT con input_size=168 (val)..."
+	@GPU_IDS="$(GPU_IDS)" bash scripts/server/run_h25.sh val
+
+tft-h25-test:
+	@echo "  → H-25 en TEST (D-21; --allow-test)..."
+	@GPU_IDS="$(GPU_IDS)" bash scripts/server/run_h25.sh test
+
 tft-tune-summary:
 	@echo "  → Resumiendo el estudio de Optuna del TFT..."
 	@python -m src.models.tune_tft --summarize
@@ -359,3 +377,33 @@ ifeq ($(TARBALL),)
 endif
 	@echo "  → Importando resultados desde $(TARBALL)..."
 	@bash scripts/import_results.sh $(TARBALL)
+
+# ─── Reconciliación jerárquica (S5, D-30) ────────────────────────────────────
+# Cómputo pesado (AutoETS en 12.350 series x 18 orígenes, MinT sobre 42.840
+# nodos): solo en el servidor. En local, `reconcile-dev` es un humo sobre FOODS_3.
+N_JOBS ?= 16
+
+reconcile-ets:
+	@echo "  → Bases AutoETS de L1-L11 en validación (N_JOBS=$(N_JOBS))..."
+	@N_JOBS=$(N_JOBS) bash scripts/server/run_reconcile.sh val ets
+
+reconcile-ets-test:
+	@echo "  → Bases AutoETS de L1-L11 en TEST (D-21; --allow-test; N_JOBS=$(N_JOBS))..."
+	@N_JOBS=$(N_JOBS) bash scripts/server/run_reconcile.sh test ets
+
+reconcile:
+	@echo "  → Reconciliación jerárquica en validación (bases ETS + 4 modelos x 6 estrategias)..."
+	@N_JOBS=$(N_JOBS) bash scripts/server/run_reconcile.sh val
+
+reconcile-test:
+	@echo "  → Reconciliación jerárquica en TEST (D-21/D-30; centinela results/reconciliation_test.csv)..."
+	@N_JOBS=$(N_JOBS) bash scripts/server/run_reconcile.sh test
+
+reconcile-check:
+	@echo "  → Verificando los artefactos de la reconciliación (validación)..."
+	@python -m src.reconciliation.hierarchical_reconciliation --split val --check-only
+
+reconcile-dev:
+	@echo "  → Humo de la reconciliación en dev (FOODS_3, 2 ventanas; no reportable)..."
+	@python -m src.reconciliation.base_ets --split val --dev --max-origins 2 --n-jobs 1 --force
+	@python -m src.reconciliation.hierarchical_reconciliation --split val --dev --max-windows 2 --force

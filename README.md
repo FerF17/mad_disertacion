@@ -24,7 +24,7 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 | S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado | Feature Engineering |
 | S3     | 29 Jul–18 Ago    | ✅ Completado (run completo 2026-10-03; gate NO CUMPLE → null finding R04; cierre formal pendiente de bootstrap/D-24) | Modelos Baseline |
 | S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; LightGBM también peor con macro en test, +4,4%/+2,5%, significativo; diagnóstico de H-22 hecho en H-24: hipótesis parcialmente apoyada en validación, no sostenida en test; notebooks 04/04b/05/06 ejecutados en el servidor el 2026-10-11 (04/05/06 autocontenidos sobre FOODS_3, D-29): el daño de la macro al TFT se reproduce en dev, val +26,6% / test +3,3%, H-26; H-25 confirmado: el run full predijo con 112 días de historia; pendiente: validación del director) | TFT (Config. A vs B)                 |
-| S5     | 09–29 Sep        | ⬜ Pendiente    | Reconciliación Jerárquica            |
+| S5     | 09–29 Sep        | 🔄 En curso (2026-10-11: diseño preregistrado D-30; código, tests, script de servidor y notebook 07 listos; runs `make reconcile` → `make reconcile-test` pendientes en el servidor) | Reconciliación Jerárquica            |
 | S6     | 30 Sep–13 Oct    | ⬜ Pendiente    | API REST + Framework                 |
 | S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
 | S8     | 04–24 Nov        | ⬜ Pendiente    | Defensa                              |
@@ -49,7 +49,7 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 
 **Métricas verificadas:** reconstrucción completa del pipeline en **40 s**
 (criterio: < 30 min) · **0 fugas de look-ahead** en 59,2 M filas (macro y
-endógena) · **547 tests** · **81,38% de cobertura** · `features_final/`
+endógena) · **694 tests** · **83,45% de cobertura** (2026-10-11) · `features_final/`
 verificado end-to-end (V1/V2/V3 + contrato + composición) sobre 59.181.090
 filas × 123 columnas.
 
@@ -157,6 +157,29 @@ runs completos se usa un servidor de la universidad: ver la guía paso a paso
 en [docs/SERVIDOR.md](docs/SERVIDOR.md) (`make server-setup`, `make server-run
 STAGE=...`, `make server-pack`, `make import-results TARBALL=...`).
 
+### Reconciliación jerárquica (S5)
+
+Diseño preregistrado en D-30 ([docs/DECISIONS.md](docs/DECISIONS.md)):
+
+- **Hoja (L12):** los pronósticos oficiales de S3/S4 (TFT A/B y LightGBM A/B
+  tweedie).
+- **Nodos agregados (L1–L11):** AutoETS por nodo y origen, sin macro.
+- **Estrategias comparadas:** Base, Bottom-up, Top-down y MinT-OLS/WLS
+  (`hierarchicalforecast`).
+- **Protocolo:** la estrategia se elige en validación 2015 y el test 2016 se
+  evalúa una sola vez, con centinela.
+
+El cómputo pesado corre en el servidor:
+
+```bash
+make reconcile          # validación (AutoETS + reconciliación)
+make reconcile-test     # test único de S5 (centinela results/reconciliation_test.csv)
+make tft-h25            # sensibilidad H-25: re-predicción del TFT con input_size=168 (1 GPU)
+```
+
+En local solo hay humo: `make reconcile-dev`. Guía completa en
+[docs/SERVIDOR.md](docs/SERVIDOR.md).
+
 ### Notebooks de documentación
 
 Los notebooks `04`, `05` y `06` son **autocontenidos sobre el subset dev
@@ -166,7 +189,7 @@ features, LightGBM/SeasonalNaive, TFT A/B, WRMSSE, gate, bootstrap y test),
 sin importar los módulos de `src/` (salvo una celda opcional
 `NB_CROSSCHECK=1` que contrasta cifras). Solo necesitan los CSV crudos del M5
 y de FRED, escriben en `results/notebooks_dev/` y se ejecutan en orden
-04 → 05 → 06. `04b` lee los artefactos del run full y sirve de contraste.
+04 → 05 → 06/07 (`07` = reconciliación de S5 sobre `FOODS_3`). `04b` lee los artefactos del run full y sirve de contraste.
 Se ejecutan en el servidor con `jupyter nbconvert --to notebook --execute
 --inplace` y se commitean con sus salidas (ver
 [docs/SERVIDOR.md](docs/SERVIDOR.md), D-29 en
@@ -201,7 +224,7 @@ hierarchical-demand-forecasting/
 │   │   └── catalog.py          #   Genera docs/feature_catalog.md desde el registro
 │   ├── models/                 # SeasonalNaive, LightGBM (S3); TFT Config A vs B (S4, cerrado técnicamente: H₁ rechazada, H-23)
 │   ├── evaluation/             # WRMSSE, RMSSE, bootstrap paired test, diagnóstico macro_shift (H-24)
-│   ├── reconciliation/         # MinT-OLS/WLS, Bottom-up, Top-down
+│   ├── reconciliation/         # S5 (D-30): bases AutoETS L1–L11 (base_ets.py) y Base/BU/TD/MinT-OLS/WLS (hierarchical_reconciliation.py)
 │   └── api/                    # FastAPI REST service (Sprint S6)
 ├── notebooks/                  # Análisis exploratorios y experimentos
 │   ├── 00_eda_initial.ipynb            # S0 — EDA inicial
@@ -210,8 +233,9 @@ hierarchical-demand-forecasting/
 │   ├── 04_baseline_experiments.ipynb   # S3 — autocontenido (FOODS_3): dato crudo → baselines, gate, test
 │   ├── 04b_baseline_full_results.ipynb # S3 — run completo + test, contraste dev vs. full
 │   ├── 05_dl_experiments.ipynb         # S4 — autocontenido (FOODS_3): TFT A vs B, HPO, gate, H₁
-│   └── 06_macro_shift_diagnostic.ipynb # S4 — autocontenido (FOODS_3): desplazamiento macro (H-24)
-├── tests/                      # Suite pytest — 547 tests, 81,38% cobertura
+│   ├── 06_macro_shift_diagnostic.ipynb # S4 — autocontenido (FOODS_3): desplazamiento macro (H-24)
+│   └── 07_reconciliation.ipynb         # S5 — autocontenido (FOODS_3): reconciliación jerárquica (D-30)
+├── tests/                      # Suite pytest — 694 tests, 83,45% cobertura
 ├── data/                       # Datasets (no versionados — ver .gitignore)
 │   ├── raw/                    #   M5 CSV, FRED CSV
 │   └── processed/              #   m5_long, fred_daily, feature_store,

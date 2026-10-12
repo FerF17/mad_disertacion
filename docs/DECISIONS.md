@@ -2167,6 +2167,135 @@ celda, con una corrida corta y poco frágil en el servidor que no dependa de
 
 ---
 
+## D-30 · Diseño preregistrado de S5: reconciliación jerárquica
+
+**Sprint S5 (2026-10-11) · Decisión de diseño experimental, preregistrada
+antes de ver cualquier resultado reconciliado** (decisiones del usuario del
+2026-10-11; pendiente de validación del director)
+
+**Punto de partida.** `WrmsseEvaluator.evaluate` recibe pronósticos de la hoja
+(L12) y los agrega a los 12 niveles. **Todos los WRMSSE reportados en S3/S4
+son, por construcción, bottom-up.** Para que top-down y MinT signifiquen algo
+hacen falta pronósticos base propios en los nodos agregados.
+
+1. **Pronósticos base.**
+   - L12 (30.490 series): los pronósticos oficiales ya existentes en
+     `data/processed/forecasts/`, sin reentrenar ni volver a predecir.
+   - L1–L11 (12.350 series agregadas): **AutoETS** de `statsforecast`
+     (`season_length=7`, selección automática del modelo). Se reajusta en
+     cada origen T de las 13 ventanas de validación y las 5 de test, sobre las
+     ventas agregadas desde `MODEL_TRAIN_START_EFFECTIVE` (D-16) hasta T
+     inclusive, con h = 28. Los valores negativos se recortan a 0.
+   - **Sin macro.** Las mismas bases agregadas sirven a A y a B, así que la
+     diferencia entre A y B entra solo por la hoja.
+2. **Modelos reconciliados (4):** TFT A y TFT B (ensambles de 3 semillas, H-22/
+   H-23) y LightGBM A y B tweedie (H-16/H-23).
+3. **Estrategias:**
+   - **Base:** incoherente. Cada nivel se evalúa con su propio pronóstico base.
+     Es una referencia, no una estrategia.
+   - **BU (bottom-up):** reproduce exactamente los WRMSSE oficiales. Es la
+     verificación de integridad (assert).
+   - **TD (top-down):** `TopDownSparse(method="forecast_proportions")` de
+     `hierarchicalforecast` 1.5.1. La jerarquía del M5 es agrupada y no
+     estricta, así que se aplica sobre el árbol estricto L1 → L2 → L3 → L8 →
+     L9 → L12 (total → estado → tienda → tienda × categoría → tienda ×
+     departamento → ítem × tienda). Los niveles L4–L7, L10 y L11 se obtienen
+     sumando la hoja reconciliada. Referencia adicional, igual para todos los
+     modelos: `average_proportions` sobre los 365 días previos a T.
+   - **MinT-OLS** y **MinT-WLS** (`wls_struct`): `MinTraceSparse` sobre la
+     estructura agrupada completa de 12 niveles (42.840 nodos).
+   - **Excluidos, con justificación técnica:**
+     - `wls_var`/`mint_shrink` necesitan residuos in-sample de los 42.840
+       nodos. TFT y LightGBM no los producen para la hoja.
+     - `mint_shrink`, además, necesita una covarianza densa de 42.840² (~14,7
+       GB en float64).
+4. **No negatividad.** Tras reconciliar, la hoja se recorta a 0. Los niveles
+   superiores se recalculan por suma, así que el resultado sigue siendo
+   coherente.
+5. **Métrica.** WRMSSE de 12 niveles (D-20, `from_artifact` con `scope`
+   `validation`/`test`), global y por nivel. Las estrategias coherentes se
+   evalúan con su hoja reconciliada. Base se evalúa nivel a nivel.
+6. **Análisis en validación 2015 (primarios).**
+   - (a) Matriz modelo × estrategia y heatmap.
+   - (b) Para cada modelo, cada estrategia frente a BU, con bootstrap pareado
+     (D-25).
+   - (c) A frente a B bajo cada estrategia: ¿cambia el veredicto de H₁ cuando
+     las bases agregadas son comunes?
+   - (d) Ganancia de coherencia frente a pérdida por nivel (plan, S5.5).
+   - **Regla de selección:** la mejor estrategia de cada modelo es la de menor
+     WRMSSE de validación.
+7. **Test 2016: una sola evaluación de S5** con centinela propio
+   (`results/reconciliation_test.csv`) y `--allow-test`, como en D-21. Se
+   evalúan **todas** las combinaciones modelo × estrategia declaradas aquí, no
+   solo la elegida, para no seleccionar a posteriori. Es un análisis
+   secundario: **no sustituye el veredicto de H₁ de S4** (H-23).
+8. **H-25.** S5 usa los pronósticos oficiales del TFT (historia de 112 días).
+   Aparte se deja un script de servidor que vuelve a predecir los 12 modelos
+   TFT guardados con `input_size=168`, sin reentrenar, como análisis de
+   sensibilidad declarado. Si se incluye en la disertación lo deciden el
+   usuario y el director.
+9. **Ejecución.** El cómputo pesado (AutoETS en 12.350 series × 18 orígenes y
+   MinT sobre 42.840 nodos) corre solo en el servidor (`docs/SERVIDOR.md`). En
+   local solo hay humo sobre `FOODS_3`, que no es reportable.
+10. **Notebook.** `07_reconciliation.ipynb`, autocontenido sobre `FOODS_3`
+    según D-29: reconcilia los pronósticos dev que escriben `04`/`05` en
+    `results/notebooks_dev/`. El orden pasa a ser 04 → 05 → 06/07.
+
+**Hipótesis de trabajo (no es una hipótesis formal de la disertación):** el
+daño de la macro se concentra en L1–L9 (H-22/H-23/H-26). Una reconciliación que
+combine la hoja con bases agregadas comunes y sin macro podría atenuarlo. Si
+la brecha A/B se reduce con MinT/TD, el daño estaría en la coherencia
+agregada; si no, la reconciliación no lo corrige.
+
+**Implementación (2026-10-11): precisiones técnicas que no cambian el diseño
+preregistrado.**
+
+- **Código.** `src/reconciliation/base_ets.py` (bases AutoETS),
+  `src/reconciliation/hierarchical_reconciliation.py` (estrategias,
+  evaluación, bootstrap, heatmap y centinela de test) y
+  `tests/test_reconciliation.py` (33 tests, cobertura del ~95–97% en los dos
+  módulos).
+- **Refinamiento de MinT.** `MinTraceSparse` resuelve el sistema con
+  `bicgstab` a una tolerancia relativa de 1e-5. En la estructura completa
+  (42.840 × 30.490, datos aleatorios) eso dejaba errores de hasta ~5 unidades
+  en MinT-OLS frente a la solución exacta. Se añaden 2 pasos de refinamiento
+  iterativo con el mismo operador (`x += P(y − Sx)`, `_MINT_REFINE_STEPS=2`),
+  y el residuo relativo baja a ~1e-11. El estimador sigue siendo MinT-OLS/WLS:
+  solo se corrige la imprecisión numérica del solver.
+- **BU y Base no se recortan a 0 ni se escriben como parquet.** BU tiene que
+  reproducir el oficial al bit (assert < 1e-9) y Base es incoherente por
+  definición. El recorte a ≥ 0 (punto 4) se aplica a TD, TD_avg y MinT, que
+  son los que se escriben en `data/processed/forecasts/reconciled/`.
+- **Respaldo de AutoETS.** `fallback_model=Naive()`: si el ajuste de una serie
+  falla, no se cae el run. Si quedan NaN tras ajustar, aborta. El ETS de test
+  exige `--allow-test`. Cada origen se guarda como parcial reanudable en
+  `ets_levels_{split}_parts/`.
+- **TD_avg es idéntico en los cuatro modelos.** Su contraste A frente a B es
+  degenerado (Δ = 0, `degenerate: true` en el JSON) y queda fuera de la
+  lectura de "brecha A/B".
+- **Convención del bootstrap:** Δ = WRMSSE(tratamiento) − WRMSSE(referencia).
+  En "estrategia frente a BU", Δ < 0 significa que la estrategia mejora; en
+  "A frente a B", Δ = B − A.
+- **Humo dev (`FOODS_3`, 2 ventanas, NO reportable).** BU de LightGBM A/B ≈
+  0,61/0,63, frente a ≈ 0,77–0,87 de Base/TD/MinT. Las bases AutoETS
+  agregadas parecen bastante peores que la agregación de la hoja, así que es
+  posible que MinT empeore a BU. El resultado real lo dará el run del
+  servidor, sin cambiar este diseño.
+- **Notebook `07_reconciliation.ipynb`.** Autocontenido (D-29) y verificado
+  con datos sintéticos a escala completa. En `FOODS_3` hay niveles repetidos
+  (L1 = L4 = L5, L2 = L6 = L7, L3 = L8 = L9): AutoETS se ajusta solo en las
+  3.306 series distintas y se copia a los niveles repetidos. Con
+  `NB_CROSSCHECK=1`, TD/TD_avg/MinT del notebook coinciden con `src/` hasta
+  7e-14.
+- **H-25 (punto 8).** `src/models/tft_repredict.py` lee el `input_size` del
+  modelo cargado (aborta si no es 168) y escribe en
+  `data/processed/forecasts/h25/`, `results/h25_sensitivity_{split}.csv` y
+  `results/h25_bootstrap_{split}.json`. En test tiene centinela propio
+  (`results/h25_sensitivity_test.csv`). `run_experiment` de `tft.py` **no** se
+  corrige: depende de la decisión del director (H-25).
+
+---
+
 ## Referencias cruzadas con la matriz de riesgos
 
 | Riesgo | Estado tras S1 | Actualización S2 | Actualización S3 | Actualización S3 (run full, 2026-10-03) |

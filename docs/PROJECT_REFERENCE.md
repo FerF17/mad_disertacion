@@ -1,9 +1,9 @@
 # Referencia Técnica del Proyecto
 
 **Última actualización:** 2026-10-11
-**Sprint actual:** S4 — TFT, Config. A vs B (prueba de H₁): **técnicamente cerrado** (2026-10-08). Fases 0–4 hechas (dataset, entrenamiento, benchmark H-20, HPO H-21); Fase 5 hecha: [GATE CRÍTICO] en validación **NO CUMPLE** (B +27,5%, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23). Hecho el 2026-10-10: diagnóstico de la hipótesis de H-22 (H-24: desplazamiento macro masivo; sesgo de nivel solo explica en parte la brecha en validación y no en test; mecanismo abierto) y notebooks de documentación 04/04b/05/06 escritos (D-29); el 2026-10-10 los notebooks 04/05/06 se reescribieron como autocontenidos sobre `FOODS_3` (D-29 revisada). **Ejecutados en el servidor el 2026-10-11 (H-26):** el daño de la macro al TFT se reproduce en dev (val +26,6%, test +3,3%, ambos con IC enteramente positivo, Δ>0 en los 12 niveles y concentrado en los agregados; H₁ rechazada); LightGBM no generaliza ni dentro del dev (B −0,34% en val → +23,1% en test). **H-25 confirmado** (el run full predijo con 112 días + 56 de relleno de ceros; efecto sin cuantificar). Pendiente antes de S5: validación del director (D-24/H-22/H-23/H-24/H-25/H-26) y decidir el análisis de sensibilidad de H-25, ver §16
-**Sprint anterior:** S3 — Modelos Baseline: técnicamente terminado (run completo 2026-10-03; [GATE] NO CUMPLE — null finding, R04; bootstrap D-25 sin mejora macro significativa). Cierre formal pendiente solo de la conformidad del director con D-24
-**Próximo sprint:** S5 — reconciliación jerárquica (por arrancar)
+**Sprint actual:** S5 — Reconciliación jerárquica: **código listo, runs pendientes en el servidor** (2026-10-11). Diseño preregistrado en D-30 antes de ver resultados: pronósticos base de la hoja = oficiales de S3/S4 (TFT A/B ensambles, LightGBM A/B tweedie); bases L1–L11 = AutoETS por nodo y origen (sin macro, comunes a A y B); estrategias Base/BU/TD/TD_avg/MinT-OLS/MinT-WLS (`hierarchicalforecast` 1.5.1); selección en validación 2015 y **un único test de S5** con centinela `results/reconciliation_test.csv` (no sustituye H₁). Hecho: `src/reconciliation/` (`base_ets.py`, `hierarchical_reconciliation.py`), `tests/test_reconciliation.py`, `scripts/server/run_reconcile.sh`, targets `make reconcile*`, notebook `07_reconciliation.ipynb` (autocontenido sobre `FOODS_3`, D-29) y el script de sensibilidad H-25 (`src/models/tft_repredict.py`, `make tft-h25`). Pendiente: correr en el servidor `make reconcile` → revisar val → `make reconcile-test`, notebook 07 y (si se aprueba) `make tft-h25[-test]`; validación del director (D-24/H-22..H-26/D-30). Ver §16 bis y `docs/SERVIDOR.md`
+**Sprint anterior:** S4 — S4 — TFT, Config. A vs B (prueba de H₁): **técnicamente cerrado** (2026-10-08). Fases 0–4 hechas (dataset, entrenamiento, benchmark H-20, HPO H-21); Fase 5 hecha: [GATE CRÍTICO] en validación **NO CUMPLE** (B +27,5%, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23). Hecho el 2026-10-10: diagnóstico de la hipótesis de H-22 (H-24: desplazamiento macro masivo; sesgo de nivel solo explica en parte la brecha en validación y no en test; mecanismo abierto) y notebooks de documentación 04/04b/05/06 escritos (D-29); el 2026-10-10 los notebooks 04/05/06 se reescribieron como autocontenidos sobre `FOODS_3` (D-29 revisada). **Ejecutados en el servidor el 2026-10-11 (H-26):** el daño de la macro al TFT se reproduce en dev (val +26,6%, test +3,3%, ambos con IC enteramente positivo, Δ>0 en los 12 niveles y concentrado en los agregados; H₁ rechazada); LightGBM no generaliza ni dentro del dev (B −0,34% en val → +23,1% en test). **H-25 confirmado** (el run full predijo con 112 días + 56 de relleno de ceros; efecto sin cuantificar). Pendiente antes de S5: validación del director (D-24/H-22/H-23/H-24/H-25/H-26) y decidir el análisis de sensibilidad de H-25, ver §16
+**Próximo sprint:** S6 — API REST + framework (por arrancar). S3 sigue técnicamente terminado con cierre formal pendiente de D-24
 
 > Nota de estado: S2 quedó cerrado en dos commits separados el 13-sep-2026:
 > `b9863fb` (`fix(S1)`, bug de Census + categorías MARTS) y `fc98e70`
@@ -98,9 +98,9 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 
 ### En curso
 
-| Sprint | Estado (2026-10-08) |
+| Sprint | Estado (2026-10-11) |
 |--------|---------------------|
-| **S5** | Reconciliación jerárquica (MinT-OLS/WLS, bottom-up, top-down): por arrancar |
+| **S5** | Reconciliación jerárquica (D-30): código, tests (33), script de servidor y notebook 07 listos el 2026-10-11; **pendiente** ejecutar en el servidor `make reconcile` (val), revisar, `make reconcile-test` (test único con centinela) y el notebook 07. Sensibilidad H-25 (`make tft-h25`) lista, pendiente de aprobación para test |
 
 ### Artefactos de datos disponibles
 
@@ -141,7 +141,7 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 
 - Reconstrucción completa desde cero: **40,4 s** (criterio de aceptación: < 30 min)
 - Look-ahead bias: **0 fugas en 59.181.090 filas** (capa base) + verificación V1/V2/V3 sobre `features_final/` (endógena y macro) + `assert_macro_available_at_origin` sobre el dataset de modelado (H-09, S3)
-- Suite de tests: **547 tests**, **81,38% de cobertura** sin exclusiones (S3; ver §13; flake8 limpio) — antes 531/81,58%; había bajado de 554/81,89% al retirar `test_etl_census.py` junto con Census (D-22)
+- Suite de tests: **694 tests**, **83,45% de cobertura** (2026-10-11, tras S5: +33 de `test_reconciliation.py` y +16 de `test_tft_repredict.py`); en S3 eran **547 tests**, **81,38% de cobertura** sin exclusiones (S3; ver §13; flake8 limpio) — antes 531/81,58%; había bajado de 554/81,89% al retirar `test_etl_census.py` junto con Census (D-22)
 - Conteo exacto del M5: 30.490 × 1.941 = 59.181.090 ✓ (verificado también en `features_final/`, 123 columnas tras D-22)
 - `features_final/` verificado end-to-end con `--check-only`: V1 (nulos exactos), V2 (recomputación numpy), V3 (cota causal + R07 tras re-particionado), contrato pandera y composición idéntica a la capa base — todo OK
 - Jerarquía del M5 verificada (S3): **42.840 series en 12 niveles** (1, 3, 10, 3, 7, 9, 21, 30, 70, 3.049, 9.147, 30.490) — ver `src/evaluation/hierarchy.py`
@@ -815,7 +815,7 @@ Del EDA inicial (S0) y del reporte de calidad (S1):
 
 ## 13. Suite de tests
 
-**547 tests · 81,38% de cobertura** (medidas en S3; sin módulos excluidos del cómputo — ver D-08). Conteo actual: 645 tests recogidos (`pytest --co -q`, 2026-10-10: 638 + 7 de `test_macro_shift.py`); la cobertura total está **pendiente de re-medir** (83,28% con 638 tests).
+**694 tests · 83,45% de cobertura** (medidas el 2026-10-11, tras S5; en S3: 547 tests · 81,38%; sin módulos excluidos del cómputo — ver D-08). Conteo actual: 645 tests recogidos (`pytest --co -q`, 2026-10-10: 638 + 7 de `test_macro_shift.py`); la cobertura total está **pendiente de re-medir** (83,28% con 638 tests).
 La cobertura baja ligeramente respecto de S2 (83,33%) porque S3 añade
 código nuevo (`src/evaluation/`, `src/models/`) más rápido de lo que los
 tests alcanzan a cubrir cada rama de manejo de errores; sigue sin exclusiones.
@@ -825,6 +825,8 @@ cubría.
 
 | Archivo | Qué cubre |
 |---------|-----------|
+| `test_reconciliation.py` | S5 (D-30): matriz S y sub-árbol estricto, BU = identidad, MinT sobre base coherente, TD conserva el total, recorte ≥ 0 coherente, ETS sin look-ahead, centinela de test, idempotencia (33 tests) |
+| `test_tft_repredict.py` | Sensibilidad H-25: usa el `input_size` del modelo cargado (no el default 112), aborta si no es 168, centinela de test propio, idempotencia, formato de salida, no toca artefactos oficiales (16 tests, con mocks) |
 | `test_config.py` | Invariantes de configuración, cobertura temporal, alineación, constantes de features (S2) + `TestModelConstants` (S3): H-01 (`M5_TEST_END_EFFECTIVE`/`M5_TEST_N_DAYS`), orígenes de backtest dentro de rango, H-09 (`MACRO_MODEL_LAG_MONTHS > FRED_ALIGN_LAG_MONTHS`) |
 | `test_schemas.py` | Los contratos **rechazan** corrupción real, no solo aceptan datos válidos |
 | `test_align.py` | **R07** macro: día 1 de mes, frontera entre meses, 29 de febrero, rezago 0 |
@@ -926,8 +928,26 @@ H-14 y H-19 en `DECISIONS.md`.
 No hay targets de `make` para estos pasos: el diagnóstico se lanza con
 `python -m src.evaluation.macro_shift [--force]` (~3 min, solo lectura,
 escribe `results/macro_shift_*`), y los notebooks de documentación
-(`04`, `04b`, `05`, `06`) con `jupyter nbconvert --to notebook --execute
+(`04`, `04b`, `05`, `06`, `07`) con `jupyter nbconvert --to notebook --execute
 --inplace` en el servidor; ver `docs/SERVIDOR.md`.
+
+### Reconciliación (S5, D-30) y sensibilidad H-25
+
+| Target | Qué hace | Dónde |
+|---|---|---|
+| `make reconcile-ets` / `reconcile-ets-test` | Bases AutoETS de L1–L11 (12.350 series) por origen → `data/processed/forecasts/ets_levels_{val,test}.parquet` | Servidor (`N_JOBS=16`) |
+| `make reconcile` | ETS (si falta) + Base/BU/TD/TD_avg/MinT-OLS/MinT-WLS de los 4 modelos en validación → `results/reconciliation_val.csv`, `bootstrap_reconciliation_val.json`, heatmap, `forecasts/reconciled/` | Servidor |
+| `make reconcile-test` | Ídem en test 2016, **una sola vez** (centinela `results/reconciliation_test.csv`) | Servidor |
+| `make reconcile-check` | Verifica los artefactos de validación | Cualquiera |
+| `make reconcile-dev` | Humo en `FOODS_3` (2 orígenes, 1 hilo, ~18 min; no reportable) | Local |
+| `make tft-h25` / `tft-h25-test` | Re-predice los 12 TFT guardados con `input_size=168` (H-25) → `results/h25_sensitivity_{val,test}.csv` (centinela propio en test) | Servidor (1 GPU) |
+
+CLI equivalentes: `python -m src.reconciliation.base_ets --split val|test
+[--allow-test] [--dev] [--force] [--n-jobs N]`, `python -m
+src.reconciliation.hierarchical_reconciliation --split val|test [--allow-test]
+[--dev] [--force] [--models ...] [--check-only]` y `python -m
+src.models.tft_repredict --split val|test [--allow-test] [--force]
+[--check-only]`.
 
 ### Servidor universitario
 
@@ -947,7 +967,7 @@ completa (nueva, 26-sep-2026).
 ```bash
 conda activate hierarchical-forecasting
 git log --oneline -5
-make test          # 547 tests, 81,38% cobertura
+make test          # 694 tests, 83,45% cobertura (2026-10-11)
 make etl-check     # verifica las capas de S1 + features_final (S2) + baselines (S3)
 ```
 
@@ -1221,6 +1241,61 @@ resultados de TFT y se justifica por H-16 (D-24).
    el run full con `input_size=168` desde `models/tft_*`, sin reentrenar ni
    reabrir el test preregistrado, D-21) y corregir `predict_windows` en
    `src/`; arranque de S5.
+
+---
+
+## 16 bis. S5 — Reconciliación jerárquica (D-30, 2026-10-11)
+
+**Punto de partida.** El evaluador del WRMSSE agrega la hoja (L12) a los 12
+niveles, así que **todos los WRMSSE de S3/S4 son bottom-up por construcción**.
+Para comparar estrategias hacen falta pronósticos base propios en los nodos
+agregados.
+
+**Diseño (preregistrado en D-30; decisiones del usuario del 2026-10-11,
+pendiente de validación del director):**
+
+| Elemento | Elección |
+|---|---|
+| Base de la hoja (L12) | Pronósticos oficiales de S3/S4, sin reentrenar: TFT A/B (ensambles) y LightGBM A/B tweedie |
+| Base de L1–L11 (12.350 nodos) | AutoETS (`statsforecast`, `season_length=7`) por nodo y origen sobre `[2012-02-01, T]`, h = 28, recortado a ≥ 0; **sin macro y común a A y B** |
+| Estrategias | Base (incoherente, referencia), BU (= oficial, assert), TD `forecast_proportions` sobre el árbol estricto L1→L2→L3→L8→L9→L12, TD_avg (`average_proportions`, 365 días; igual para todos los modelos), MinT-OLS y MinT-WLS (`wls_struct`) con `MinTraceSparse` + 2 pasos de refinamiento numérico |
+| Excluidos | `wls_var`/`mint_shrink` (requieren residuos in-sample de la hoja que TFT/LightGBM no producen; `mint_shrink` además una covarianza densa de ~14,7 GB) |
+| Evaluación | WRMSSE de 12 niveles (D-20); bootstrap pareado (D-25): estrategia vs BU por modelo y A vs B por familia bajo cada estrategia |
+| Selección | Menor WRMSSE de validación 2015 por modelo |
+| Test | **Una sola evaluación** de todas las combinaciones con centinela `results/reconciliation_test.csv`; secundaria, **no sustituye a H₁** (H-23) |
+
+**Qué se pregunta.** El daño de la macro se concentra en L1–L9
+(H-22/H-23/H-26). ¿Una reconciliación con bases agregadas comunes y sin macro
+reduce la brecha A/B (el daño estaría en la coherencia agregada) o no la
+corrige?
+
+**Artefactos de código (2026-10-11):**
+
+- `src/reconciliation/base_ets.py`
+- `src/reconciliation/hierarchical_reconciliation.py`
+- `tests/test_reconciliation.py` (33 tests)
+- `scripts/server/run_reconcile.sh`
+- targets `make reconcile*` (§14)
+- `notebooks/07_reconciliation.ipynb` (autocontenido sobre `FOODS_3`)
+- `src/models/tft_repredict.py` + `scripts/server/run_h25.sh` (sensibilidad
+  H-25; **no** corrige `run_experiment`, que espera decisión del director)
+
+**Humo dev (no reportable):** BU de LightGBM ≈ 0,61–0,63 frente a ≈ 0,77–0,87
+de Base/TD/MinT con 2 ventanas. Las bases AutoETS agregadas parecen peores que
+la agregación de la hoja, así que es posible que la reconciliación no mejore a
+BU. El resultado real lo dará el run full.
+
+**Pasos pendientes, en orden:**
+
+1. En el servidor: `make reconcile` (≈ 1,5 h con ETS) y `make reconcile-check`.
+2. Revisar `results/reconciliation_val.csv`.
+3. `make reconcile-test` (una vez).
+4. Notebook 07 (después de 04/05).
+5. `make server-pack` e importar en local.
+6. Registrar los resultados como hallazgo nuevo (H-27) y actualizar este
+   documento, el README y `docs/INFORME_AVANCE_DIRECTOR.md`.
+7. Decidir con el director la sensibilidad H-25 (`make tft-h25[-test]`) y la
+   corrección de `predict_windows` en `src/`.
 
 ---
 
