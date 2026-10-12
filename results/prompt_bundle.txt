@@ -1,0 +1,1321 @@
+
+##############################################################################
+# nb04: final del log
+##############################################################################
+[NbConvertApp] Converting notebook notebooks/04_baseline_experiments.ipynb to notebook
+[NbConvertApp] Writing 761498 bytes to notebooks/04_baseline_experiments.ipynb
+
+##############################################################################
+# nb04: salidas impresas del notebook
+##############################################################################
+--- celda 1
+Raíz del repo   : /home/fescobarv/disertacion/mad_disertacion
+SEED=42 | N_JOBS=16 | ventanas val/test = 13/5
+Early stopping  : modo='holdout', holdout=56 días, 2000 árboles máx., paciencia 100
+MACRO_TOP_K=10 | MI_PERMUTATIONS=200 | N_BOOT=1000
+RUN_REGRESSION=True | RUN_TEST=True | NB_CROSSCHECK=False
+
+--- celda 2
+polars 1.43.2 | lightgbm 4.7.0 | pandas 2.3.3 | numpy 2.4.6
+Train efectivo: 2012-02-01 .. 2014-12-31 | holdout ES: 2014-11-06 .. 2014-12-31
+Salidas en: /home/fescobarv/disertacion/mad_disertacion/results/notebooks_dev/04
+
+--- celda 4
+CSV ancho: (30490, 1947) en 0.2s
+
+--- celda 4
+Ventas nacionales M5 completo: 66,927,173 unidades en 1941 días
+
+--- celda 4
+Panel largo FOODS_3: (15974430, 8) | sales dtype=Int16 | 8,230 series × 1941 días | 2.5s
+
+--- celda 4
+shape: (3, 8)
+┌─────┬─────────────┬─────────┬────────┬──────────┬──────────┬─────┬───────┐
+│ sid ┆ item_id     ┆ dept_id ┆ cat_id ┆ store_id ┆ state_id ┆ d   ┆ sales │
+│ --- ┆ ---         ┆ ---     ┆ ---    ┆ ---      ┆ ---      ┆ --- ┆ ---   │
+│ u32 ┆ str         ┆ str     ┆ str    ┆ str      ┆ str      ┆ i16 ┆ i16   │
+╞═════╪═════════════╪═════════╪════════╪══════════╪══════════╪═════╪═══════╡
+│ 0   ┆ FOODS_3_001 ┆ FOODS_3 ┆ FOODS  ┆ CA_1     ┆ CA       ┆ 1   ┆ 1     │
+│ 0   ┆ FOODS_3_001 ┆ FOODS_3 ┆ FOODS  ┆ CA_1     ┆ CA       ┆ 2   ┆ 1     │
+│ 0   ┆ FOODS_3_001 ┆ FOODS_3 ┆ FOODS  ┆ CA_1     ┆ CA       ┆ 3   ┆ 1     │
+└─────┴─────────────┴─────────┴────────┴──────────┴──────────┴─────┴───────┘
+--- celda 5
+Precios FOODS_3: 1,835,270 filas (item × tienda × semana)
+
+--- celda 5
+sell_price nulo: 3,399,130 filas = 21.28% (esperado: días previos a la introducción del ítem en la tienda)
+
+--- celda 5
+long_df: (15974430, 16) | bottom: (15974430, 10) | 1.5s
+Rango de fechas: 2011-01-29 .. 2016-05-22
+
+--- celda 5
+shape: (3, 8)
+┌─────────────┬──────────┬────────────┬─────┬───────┬────────────┬──────┬──────────────┐
+│ item_id     ┆ store_id ┆ date       ┆ d   ┆ sales ┆ sell_price ┆ snap ┆ event_name_1 │
+│ ---         ┆ ---      ┆ ---        ┆ --- ┆ ---   ┆ ---        ┆ ---  ┆ ---          │
+│ cat         ┆ cat      ┆ date       ┆ i16 ┆ i16   ┆ f32        ┆ i8   ┆ cat          │
+╞═════════════╪══════════╪════════════╪═════╪═══════╪════════════╪══════╪══════════════╡
+│ FOODS_3_001 ┆ CA_1     ┆ 2011-01-29 ┆ 1   ┆ 1     ┆ 2.28       ┆ 0    ┆ null         │
+│ FOODS_3_001 ┆ CA_1     ┆ 2011-01-30 ┆ 2   ┆ 1     ┆ 2.28       ┆ 0    ┆ null         │
+│ FOODS_3_001 ┆ CA_1     ┆ 2011-01-31 ┆ 3   ┆ 1     ┆ 2.28       ┆ 0    ┆ null         │
+└─────────────┴──────────┴────────────┴─────┴───────┴────────────┴──────┴──────────────┘
+--- celda 6
+% de ceros por serie: mediana=61.8% | media=58.6% | series con >50% de ceros: 5,368 de 8,230
+% de ceros global del panel: 58.6%
+FOODS_3 = 49.2% de las unidades vendidas del M5 completo
+
+--- celda 6
+<Figure size 1650x440 with 3 Axes>
+--- celda 8
+FRED mensual: (84, 20) | diario (con ventas): (1941, 22) | mes fuente 2010-12-01 .. 2016-04-01 | 0.1s
+Indicadores con algún nulo en el frame diario: ninguno
+
+--- celda 8
+shape: (3, 5)
+┌────────────┬────────────────────┬─────────────┬──────────────┬─────────────┐
+│ date       ┆ macro_source_month ┆ fred_UNRATE ┆ fred_TOTALSL ┆ fred_VIXCLS │
+│ ---        ┆ ---                ┆ ---         ┆ ---          ┆ ---         │
+│ date       ┆ date               ┆ f32         ┆ f32          ┆ f32         │
+╞════════════╪════════════════════╪═════════════╪══════════════╪═════════════╡
+│ 2011-01-29 ┆ 2010-12-01         ┆ 9.3         ┆ 2.6468e6     ┆ 17.569546   │
+│ 2011-01-30 ┆ 2010-12-01         ┆ 9.3         ┆ 2.6468e6     ┆ 17.569546   │
+│ 2011-01-31 ┆ 2010-12-01         ┆ 9.3         ┆ 2.6468e6     ┆ 17.569546   │
+└────────────┴────────────────────┴─────────────┴──────────────┴─────────────┘
+--- celda 9
+Escalador ajustado con 1433 días (2011-01-29 .. 2014-12-31), ddof=0. Series con diferencia simple en vez de log: []
+macro_by_month: (65, 41) (meses fuente 2010-12-01 .. 2016-04-01); primer _yoy no nulo: 2011-12
+
+--- celda 9
+                 media (train)  desv. (train)
+fred_PCE             11233.623        438.427
+fred_CPIAUCSL          230.923          4.529
+fred_UNRATE              7.676          1.025
+fred_UMCSENT            76.449          7.291
+fred_CSUSHPISA         149.464         10.591
+fred_TOTALSL       2933509.715     193033.786
+fred_RSXFS          356959.245      16717.137
+fred_INDPRO             98.415          2.897
+fred_DSPIC96         13041.602        248.735
+fred_HOUST             825.544        162.819
+fred_M2SL            10350.850        809.334
+fred_T10Y2Y              2.005          0.434
+fred_VIXCLS             17.585          5.739
+fred_DCOILWTICO         95.837          7.346
+fred_USEPUINDXD        123.523         49.804
+fred_JTSJOL           4004.704        513.111
+fred_ISRATIO             1.283          0.022
+fred_RETAILIMSA     496454.681      34281.240
+fred_PPIFIS            108.299          1.981
+fred_DTWEXBGS           92.005          2.677
+--- celda 10
+Con rezago 1 el assert falla, como se esperaba: look-ahead en la ventana con origen 2015-01-29: usa macro de 2015-01-01 ...
+Anti look-ahead OK en 13 ventanas de validación y 5 de test.
+Nulos macro desde 2012-02-01: 0 | nulos antes (warm-up de _yoy, fuera de train): 7,420
+
+--- celda 10
+<Figure size 1320x440 with 1 Axes>
+--- celda 12
+14 columnas de ventas construidas en 3.4s
+Verificación pandas OK (mean/std/q25/q75 y lag_365 coinciden en la serie sid=0)
+
+--- celda 13
+Calendario + banderas en 1.2s | long_df: (15974430, 45)
+
+--- celda 13
+                   columna    nulos  % filas  esperado (warm-up) coincide
+0             sales_lag_28   230440    1.443            230440.0     True
+1            sales_lag_365  3003950   18.805           3003950.0     True
+2    sales_roll_mean_7_h28   279820    1.752            279820.0     True
+3     sales_roll_std_7_h28   279820    1.752            279820.0     True
+4     sales_roll_q25_7_h28   279820    1.752            279820.0     True
+5     sales_roll_q75_7_h28   279820    1.752            279820.0     True
+6   sales_roll_mean_14_h28   337430    2.112            337430.0     True
+7    sales_roll_std_14_h28   337430    2.112            337430.0     True
+8    sales_roll_q25_14_h28   337430    2.112            337430.0     True
+9    sales_roll_q75_14_h28   337430    2.112            337430.0     True
+10  sales_roll_mean_28_h28   452650    2.834            452650.0     True
+11   sales_roll_std_28_h28   452650    2.834            452650.0     True
+12   sales_roll_q25_28_h28   452650    2.834            452650.0     True
+13   sales_roll_q75_28_h28   452650    2.834            452650.0     True
+20      days_to_next_event   115220    0.721                 NaN     None
+21   days_since_last_event    65840    0.412                 NaN     None
+26              sell_price  3399130   21.279                 NaN     None
+--- celda 13
+is_active = 1 en 78.72% de las filas (el resto es previo a la introducción del ítem en la tienda)
+
+--- celda 15
+Meses de train: 48 | observaciones con yoy válido (n efectivo): 36 | candidatos: 20
+
+--- celda 15
+            columna      mi  p_value  null_p95  elegible  seleccionada
+0      fred_TOTALSL  0.7765   0.0199    0.6914      True          True
+1       fred_UNRATE  0.4667   0.0348    0.4199      True          True
+2         fred_M2SL  0.4914   0.0896    0.5584     False         False
+3        fred_RSXFS  0.2268   0.1443    0.2939     False         False
+4       fred_T10Y2Y  0.4296   0.1990    0.5617     False         False
+5    fred_CSUSHPISA  0.4824   0.2239    0.6363     False         False
+6      fred_DSPIC96  0.3034   0.2338    0.4799     False         False
+7       fred_JTSJOL  0.1212   0.2836    0.2731     False         False
+8       fred_INDPRO  0.1981   0.3085    0.3763     False         False
+9       fred_VIXCLS  0.1673   0.4129    0.3830     False         False
+10         fred_PCE  0.1760   0.4378    0.3936     False         False
+11     fred_ISRATIO  0.0022   0.6418    0.2877     False         False
+12  fred_RETAILIMSA  0.0054   0.7114    0.2401     False         False
+13    fred_CPIAUCSL  0.0000   1.0000    0.3047     False         False
+14     fred_UMCSENT  0.0000   1.0000    0.2998     False         False
+15       fred_HOUST  0.0000   1.0000    0.2483     False         False
+16  fred_DCOILWTICO  0.0000   1.0000    0.2750     False         False
+17  fred_USEPUINDXD  0.0000   1.0000    0.2049     False         False
+18      fred_PPIFIS  0.0000   1.0000    0.2847     False         False
+19    fred_DTWEXBGS  0.0000   1.0000    0.2623     False         False
+--- celda 15
+<Figure size 1100x660 with 1 Axes>
+--- celda 15
+Config. C (este notebook, 2): ['fred_TOTALSL', 'fred_UNRATE']
+Config. C (repo, H-08)               : ['fred_TOTALSL', 'fred_UNRATE']
+Coincidencia: ['fred_TOTALSL', 'fred_UNRATE'] | solo aquí: [] | solo repo: []
+Tiempo de la selección: 5.9s
+
+--- celda 16
+{'A': 36, 'B': 76, 'C': 40} | C añade: ['fred_TOTALSL_z', 'fred_TOTALSL_yoy', 'fred_UNRATE_z', 'fred_UNRATE_yoy']
+
+--- celda 18
+Ventanas de validación:
+
+--- celda 18
+    origin_d  origen (T) primer objetivo último objetivo  días
+0       1434  2015-01-01      2015-01-02      2015-01-29    28
+1       1462  2015-01-29      2015-01-30      2015-02-26    28
+2       1490  2015-02-26      2015-02-27      2015-03-26    28
+3       1518  2015-03-26      2015-03-27      2015-04-23    28
+4       1546  2015-04-23      2015-04-24      2015-05-21    28
+5       1574  2015-05-21      2015-05-22      2015-06-18    28
+6       1602  2015-06-18      2015-06-19      2015-07-16    28
+7       1630  2015-07-16      2015-07-17      2015-08-13    28
+8       1658  2015-08-13      2015-08-14      2015-09-10    28
+9       1686  2015-09-10      2015-09-11      2015-10-08    28
+10      1714  2015-10-08      2015-10-09      2015-11-05    28
+11      1742  2015-11-05      2015-11-06      2015-12-03    28
+12      1770  2015-12-03      2015-12-04      2015-12-31    28
+--- celda 18
+Ventanas de test:
+
+--- celda 18
+   origin_d  origen (T) primer objetivo último objetivo  días
+0      1801  2016-01-03      2016-01-04      2016-01-31    28
+1      1829  2016-01-31      2016-02-01      2016-02-28    28
+2      1857  2016-02-28      2016-02-29      2016-03-27    28
+3      1885  2016-03-27      2016-03-28      2016-04-24    28
+4      1913  2016-04-24      2016-04-25      2016-05-22    28
+--- celda 18
+Panel de modelado: (12945790, 82) (≈ 3.53 GB) | 2012-02-01 .. 2016-05-22 | 0.5s
+
+--- celda 18
+        frame    filas  series       desde       hasta
+0       train  6443772    7926  2012-02-01  2014-11-05
+1     holdout   445309    7980  2014-11-06  2014-12-31
+2  train_full  6889081    7980  2012-02-01  2014-12-31
+3         val  2995720    8230  2015-01-02  2015-12-31
+4        test  1152200    8230  2016-01-04  2016-05-22
+5       refit  9876529    8223  2012-02-01  2015-12-31
+--- celda 18
+{'item_id': 802, 'dept_id': 1, 'cat_id': 1, 'store_id': 10, 'state_id': 3, 'event_name_1': 30, 'event_type_1': 4}
+
+--- celda 20
+Δ = [400] | Δ² en Int16 = [28928] (¡desbordado! el valor correcto es 160000) | Δ² en Float64 = [160000.0]
+compute_scales castea a Float64 antes de restar y elevar al cuadrado: el desbordamiento no ocurre.
+
+--- celda 20
+Métrica sintética OK (escala de la serie de juguete = 4.0, recortada desde la primera venta != 0)
+
+--- celda 21
+Evaluador validation (train_end=2014-12-31): 7.1s
+
+--- celda 21
+Evaluador test       (train_end=2015-12-31): 9.2s
+
+--- celda 21
+   nivel             claves  series  esperadas  excluidas (val)  \
+0     L1              total       1          1                0   
+1     L2           state_id       3          3                0   
+2     L3           store_id      10         10                0   
+3     L4             cat_id       1          1                0   
+4     L5            dept_id       1          1                0   
+5     L6   state_id, cat_id       3          3                0   
+6     L7  state_id, dept_id       3          3                0   
+7     L8   store_id, cat_id      10         10                0   
+8     L9  store_id, dept_id      10         10                0   
+9    L10            item_id     823        823               14   
+10   L11  item_id, state_id    2469       2469               50   
+11   L12  item_id, store_id    8230       8230              255   
+
+    excluidas (test)  Σw (val)  
+0                  0       1.0  
+1                  0       1.0  
+2                  0       1.0  
+3                  0       1.0  
+4                  0       1.0  
+5                  0       1.0  
+6                  0       1.0  
+7                  0       1.0  
+8                  0       1.0  
+9                  0       1.0  
+10                 0       1.0  
+11                 7       1.0  
+--- celda 21
+Series de L12 excluidas por escala inválida: validation=255, test=7 (series sin venta en train: peso 0 y renormalización del resto)
+
+--- celda 21
+<Figure size 1540x495 with 2 Axes>
+--- celda 23
+SeasonalNaive verificado: 2,995,720 filas = 8,230 series × 28 días × 13 ventanas
+
+--- celda 23
+WRMSSE validación SeasonalNaive (jerarquía FOODS_3): 1.016287 | 3.6s
+Por nivel: {'L1': 0.9191, 'L2': 0.9766, 'L3': 1.0014, 'L4': 0.9191, 'L5': 0.9191, 'L6': 0.9766, 'L7': 0.9766, 'L8': 1.0014, 'L9': 1.0014, 'L10': 1.2388, 'L11': 1.1649, 'L12': 1.1004}
+
+--- celda 25
+Hiperparámetros (idénticos en A/B/C): {'learning_rate': 0.05, 'num_leaves': 255, 'min_data_in_leaf': 200, 'feature_fraction': 0.8, 'bagging_fraction': 0.8, 'bagging_freq': 1, 'lambda_l2': 0.1, 'max_bin': 255, 'seed': 42, 'num_threads': 16, 'deterministic': True, 'force_row_wise': True, 'objective': 'tweedie', 'tweedie_variance_power': 1.1}
+Funciones de modelado listas (params_for, to_xy, fit_with_es, refit_booster, predict_windows).
+
+--- celda 26
+Modo de early stopping: 'holdout' | corridas: ['A/tweedie', 'B/tweedie', 'C/tweedie', 'A/regression', 'B/regression']
+
+--- celda 26
+[A_tweedie] WRMSSE val = 0.669697 | árboles = 451 | 36 features | train 6,443,772 filas | 46s
+
+--- celda 26
+[B_tweedie] WRMSSE val = 0.667415 | árboles = 484 | 76 features | train 6,443,772 filas | 94s
+
+--- celda 26
+[C_tweedie] WRMSSE val = 0.618017 | árboles = 239 | 40 features | train 6,443,772 filas | 37s
+
+--- celda 26
+[A_regression] WRMSSE val = 0.875263 | árboles = 51 | 36 features | train 6,443,772 filas | 15s
+
+--- celda 26
+[B_regression] WRMSSE val = 0.817874 | árboles = 68 | 76 features | train 6,443,772 filas | 25s
+
+--- celda 26
+         modelo  config    objetivo  WRMSSE_val  Δ% vs A/tweedie  \
+0        SNaive  SNaive           -    1.016287            51.75   
+1     A_tweedie       A     tweedie    0.669697             0.00   
+2     B_tweedie       B     tweedie    0.667415            -0.34   
+3     C_tweedie       C     tweedie    0.618017            -7.72   
+4  A_regression       A  regression    0.875263            30.70   
+5  B_regression       B  regression    0.817874            22.13   
+
+   best_iteration  n_features  segundos  
+0             NaN           0       3.5  
+1           451.0          36      45.7  
+2           484.0          76      94.1  
+3           239.0          40      36.7  
+4            51.0          36      14.6  
+5            68.0          76      25.3  
+--- celda 27
+                  L1      L2      L3      L4      L5      L6      L7      L8  \
+SNaive        0.9191  0.9766  1.0014  0.9191  0.9191  0.9766  0.9766  1.0014   
+A_tweedie     0.5030  0.5587  0.6417  0.5030  0.5030  0.5587  0.5587  0.6417   
+B_tweedie     0.4962  0.5561  0.6244  0.4962  0.4962  0.5561  0.5561  0.6244   
+C_tweedie     0.4021  0.4836  0.5913  0.4021  0.4021  0.4836  0.4836  0.5913   
+A_regression  0.8008  0.8107  0.8754  0.8008  0.8008  0.8107  0.8107  0.8754   
+B_regression  0.7158  0.7410  0.8049  0.7158  0.7158  0.7410  0.7410  0.8049   
+
+                  L9     L10     L11     L12   total  
+SNaive        1.0014  1.2388  1.1649  1.1004  1.0163  
+A_tweedie     0.6417  1.0768  0.9671  0.8823  0.6697  
+B_tweedie     0.6244  1.1047  0.9844  0.8900  0.6674  
+C_tweedie     0.5913  1.1006  0.9873  0.8973  0.6180  
+A_regression  0.8754  1.1424  1.0024  0.8977  0.8753  
+B_regression  0.8049  1.1289  1.0006  0.8999  0.8179  
+--- celda 27
+<Figure size 1760x462 with 3 Axes>
+--- celda 27
+Booster B/tweedie (484 árboles): las 40 columnas macro suman 2.2% de la ganancia total.
+
+--- celda 27
+<Figure size 990x660 with 1 Axes>
+--- celda 29
+              A             B  wrmsse_A  wrmsse_B  delta_obs  delta_rel_pct  \
+0     A_tweedie     B_tweedie   0.66970   0.66741   -0.00228       -0.34075   
+1     A_tweedie     C_tweedie   0.66970   0.61802   -0.05168       -7.71691   
+2  A_regression  B_regression   0.87526   0.81787   -0.05739       -6.55678   
+
+    ci_low  ci_high  p_value_one_sided  significant  d_z_L12  
+0 -0.01617  0.01138            0.37562        False -0.00986  
+1 -0.06169 -0.04159            0.00100         True  0.00956  
+2 -0.06329 -0.05248            0.00100         True -0.39111  
+--- celda 29
+<Figure size 880x440 with 1 Axes>
+--- celda 29
+[GATE S3] WRMSSE_val(B,tweedie)=0.667415 vs A=0.669697 (-0.34%) -> CUMPLE
+
+--- celda 31
+[SNaive] WRMSSE test = 0.925147
+
+--- celda 31
+[A_tweedie] WRMSSE test = 0.634282 | 451 árboles (refit sin ES) | train 9,876,529 filas | 55s
+
+--- celda 31
+[B_tweedie] WRMSSE test = 0.780692 | 484 árboles (refit sin ES) | train 9,876,529 filas | 175s
+
+--- celda 31
+[C_tweedie] WRMSSE test = 0.724222 | 239 árboles (refit sin ES) | train 9,876,529 filas | 44s
+
+--- celda 31
+[A_regression] WRMSSE test = 0.685297 | 51 árboles (refit sin ES) | train 9,876,529 filas | 10s
+
+--- celda 31
+[B_regression] WRMSSE test = 0.681867 | 68 árboles (refit sin ES) | train 9,876,529 filas | 18s
+
+--- celda 31
+         modelo  config    objetivo  WRMSSE_test  Δ% vs A/tweedie  \
+0        SNaive  SNaive           -     0.925147            45.86   
+1     A_tweedie       A     tweedie     0.634282             0.00   
+2     B_tweedie       B     tweedie     0.780692            23.08   
+3     C_tweedie       C     tweedie     0.724222            14.18   
+4  A_regression       A  regression     0.685297             8.04   
+5  B_regression       B  regression     0.681867             7.50   
+
+   num_boost_round  n_features  segundos  
+0              NaN           0       0.0  
+1            451.0          36      54.9  
+2            484.0          76     174.6  
+3            239.0          40      43.9  
+4             51.0          36      10.4  
+5             68.0          76      17.9  
+--- celda 31
+           A          B  wrmsse_A  wrmsse_B  delta_obs  delta_rel_pct  \
+0  A_tweedie  B_tweedie   0.63428   0.78069    0.14641       23.08263   
+
+    ci_low  ci_high  p_value_one_sided  significant  d_z_L12  
+0  0.13276  0.15965                1.0        False -0.00681  
+--- celda 31
+Test 2016 evaluado (una vez) en 315s
+
+--- celda 33
+── Validación 2015 (dev, jerarquía FOODS_3) ──
+1. [GATE S3] CUMPLE: B/tweedie 0.6674 vs A/tweedie 0.6697 (-0,34%).
+2. Con tweedie, B mejora a A en 9 de 12 niveles: ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9']; el signo cambia entre niveles.
+3. Bootstrap A vs B (tweedie): Δ=-0.0023 IC95% [-0.0162, +0.0114], p=0.3756 -> no hay evidencia suficiente de que B sea mejor que A.
+4. C (selección filtro, 2 indicadores: ['fred_TOTALSL', 'fred_UNRATE']) vs A: Δ=-0.0517 (-7,72%), p=0.0010.
+5. La macro (40 columnas) aporta 2.2% de la ganancia del booster B/tweedie.
+6. Early stopping (holdout): árboles A/B/C tweedie = [451, 484, 239].
+7. SeasonalNaive 1.0163 vs A/tweedie 0.6697: LightGBM supera al baseline estacional (-34,10%).
+8. Con regression, B vs A: -6,56% (con tweedie -0,34%): el signo coincide entre objetivos.
+── Test 2016 (una sola vez) ──
+9. B/tweedie vs A/tweedie en test: 0.7807 vs 0.6343 (+23,08%); Δ=+0.1464 IC95% [+0.1328, +0.1596], p=1.0000. El signo de la macro CAMBIA respecto de validación; H1 (B < A) NO se apoya en test.
+
+--- celda 33
+         modelo  val dev (este nb, jerarquía FOODS_3)  \
+0        SNaive                                1.0163   
+1     A_tweedie                                0.6697   
+2     B_tweedie                                0.6674   
+3     C_tweedie                                0.6180   
+4  A_regression                                0.8753   
+5  B_regression                                0.8179   
+
+   val dev del repo (pesos M5 completo)  val full (M5 completo)  \
+0                              0.434898                1.018983   
+1                              0.284674                0.653950   
+2                              0.267350                0.664427   
+3                              0.261044                0.669796   
+4                              0.319412                0.688059   
+5                              0.291706                0.680849   
+
+   árboles dev (este nb)  árboles full  test dev (este nb)  test full  
+0                    NaN           NaN              0.9251     0.9845  
+1                  451.0         136.0              0.6343     0.6461  
+2                  484.0         133.0              0.7807     0.6744  
+3                  239.0         114.0              0.7242        NaN  
+4                   51.0         331.0              0.6853     0.6476  
+5                   68.0         312.0              0.6819     0.6638  
+--- celda 33
+     objetivo B vs A val dev (este nb) B vs A val dev del repo  \
+0     tweedie                   -0,34%                  -6,09%   
+1  regression                   -6,56%                  -8,67%   
+
+  B vs A val full B vs A test dev (este nb) B vs A test full  
+0          +1,60%                   +23,08%           +4,38%  
+1          -1,05%                    -0,50%           +2,50%  
+--- celda 33
+Nota: el WRMSSE dev usa escalas y pesos de FOODS_3 (suman 1 dentro del departamento) y NO es comparable en nivel absoluto con el del M5 completo ni con el 'dev del repo'; sí lo son el signo y el orden entre modelos.
+
+Archivos generados en results/notebooks_dev/04 :
+  figures/bootstrap_val_forest.png  (0.04 MB)
+  figures/eda_foods3.png  (0.15 MB)
+  figures/importance_B_tweedie.png  (0.07 MB)
+  figures/macro_selection_mi.png  (0.09 MB)
+  figures/macro_z_lag2.png  (0.05 MB)
+  figures/wrmsse_by_level_delta.png  (0.15 MB)
+  figures/wrmsse_scales_weights.png  (0.08 MB)
+  forecasts/lgbm_A_regression_test.parquet  (7.71 MB)
+  forecasts/lgbm_A_regression_val.parquet  (19.35 MB)
+  forecasts/lgbm_A_tweedie_test.parquet  (9.32 MB)
+  forecasts/lgbm_A_tweedie_val.parquet  (24.05 MB)
+  forecasts/lgbm_B_regression_test.parquet  (8.24 MB)
+  forecasts/lgbm_B_regression_val.parquet  (20.71 MB)
+  forecasts/lgbm_B_tweedie_test.parquet  (9.32 MB)
+  forecasts/lgbm_B_tweedie_val.parquet  (24.04 MB)
+  forecasts/lgbm_C_tweedie_test.parquet  (9.32 MB)
+  forecasts/lgbm_C_tweedie_val.parquet  (24.04 MB)
+  forecasts/snaive_test.parquet  (1.01 MB)
+  forecasts/snaive_val.parquet  (2.42 MB)
+  tables/baseline_test.csv  (0.00 MB)
+  tables/baseline_val.csv  (0.00 MB)
+  tables/baseline_val_by_level.csv  (0.00 MB)
+  tables/bootstrap_test.json  (0.00 MB)
+  tables/bootstrap_val.json  (0.00 MB)
+  tables/dev_vs_full.csv  (0.00 MB)
+  tables/importance_B_tweedie.csv  (0.00 MB)
+  tables/macro_selection_mi.csv  (0.00 MB)
+
+--- celda 37
+Verificación cruzada apagada (NB_CROSSCHECK=0). Para activarla: NB_CROSSCHECK=1 jupyter nbconvert --execute ...
+
+
+##############################################################################
+# nb04b: final del log
+##############################################################################
+[NbConvertApp] Converting notebook notebooks/04b_baseline_full_results.ipynb to notebook
+[NbConvertApp] Writing 727505 bytes to notebooks/04b_baseline_full_results.ipynb
+
+##############################################################################
+# nb04b: salidas impresas del notebook
+##############################################################################
+--- celda 2
+Raiz del proyecto : /home/fescobarv/disertacion/mad_disertacion
+NB_RECOMPUTE      : False
+Filas  dev/full/test : 6 / 6 / 5
+Pesos WRMSSE integros: True
+
+--- celda 4
+ENSAYO EN DEV (FOODS_3, validacion 2015, 13 origenes)
+
+--- celda 4
+           model config   objective  n_features    wrmsse  train_seconds
+0       lightgbm      C     tweedie          40  0.261044      33.093328
+1       lightgbm      B     tweedie          76  0.267206      56.205846
+2       lightgbm      A     tweedie          36  0.284674      37.822433
+3       lightgbm      B  regression          76  0.290945      38.308894
+4       lightgbm      A  regression          36  0.319412      37.190038
+5  SeasonalNaive    n/a         n/a           1  0.434898      53.836455
+--- celda 4
+
+[GATE] S3 en dev: CUMPLE
+  WRMSSE(A)=0.284674  WRMSSE(B)=0.267206 (-6.14%)  WRMSSE(C)=0.261044 (-8.30%)
+
+--- celda 7
+RUN COMPLETO (M5, 30.490 series, validacion 2015, 13 origenes)
+
+--- celda 7
+           model config   objective  n_features    wrmsse  train_seconds
+0       lightgbm      A     tweedie          36  0.653950     105.648229
+1       lightgbm      B     tweedie          76  0.664427     155.181781
+2       lightgbm      C     tweedie          40  0.669796      98.309468
+3       lightgbm      B  regression          76  0.680849     182.597152
+4       lightgbm      A  regression          36  0.688059     148.160596
+5  SeasonalNaive    n/a         n/a           1  1.018983     138.935104
+--- celda 7
+
+[GATE] S3 en el M5 completo: NO CUMPLE
+  tweedie   : A=0.653950  B=0.664427 (+1.60%)  C=0.669796 (+2.42%)
+  regression: A=0.688059  B=0.680849 (-1.05%)
+
+--- celda 8
+<Figure size 2250x750 with 2 Axes>
+--- celda 8
+        B vs A (tweedie) %  C vs A (tweedie) %  B vs A (regression) %
+L1                    8.24                7.56                  -4.76
+L2                    4.80                5.22                  -2.80
+L3                    2.81                3.82                  -2.03
+L4                    1.72                1.97                  -3.39
+L5                    2.90                4.25                  -1.22
+L6                    1.54                2.47                  -1.49
+L7                    2.08                3.61                  -0.52
+L8                    0.44                1.67                  -1.19
+L9                    0.94                2.28                  -0.30
+L10                  -0.18                0.69                   0.52
+L11                  -0.14                0.45                   0.48
+L12                  -0.13                0.23                   0.32
+Global                1.60                2.42                  -1.05
+--- celda 8
+Max |diferencia| entre el CSV y la tabla por nivel de H-16: 0.05 pp
+
+--- celda 11
+        dev tweedie %  full tweedie %  dev regression %  full regression %
+L1             -13.43            8.24            -17.72              -4.76
+L2              -7.53            4.80            -11.84              -2.80
+L3              -6.86            2.81             -9.33              -2.03
+L4             -13.43            1.72            -17.72              -3.39
+L5             -13.43            2.90            -17.72              -1.22
+L6              -7.38            1.54            -11.83              -1.49
+L7              -7.43            2.08            -11.87              -0.52
+L8              -6.63            0.44             -9.18              -1.19
+L9              -6.63            0.94             -9.19              -0.30
+L10              0.13           -0.18              0.93               0.52
+L11              0.22           -0.14              0.91               0.48
+L12              0.11           -0.13              0.80               0.32
+Global          -6.14            1.60             -8.91              -1.05
+--- celda 11
+<Figure size 2250x750 with 2 Axes>
+--- celda 11
+Niveles (de 12) con signo opuesto dev vs full, tweedie: 12
+Global tweedie   : dev -6.14%  ->  full +1.60%
+Global regression: dev -8.91%  ->  full -1.05%
+
+--- celda 13
+                             dev (FOODS_3)  full (M5)
+series hoja (L12)                     8230      30490
+filas de train (LightGBM)          6889081   25858908
+series en L4 (categoria)                 1          3
+series en L5 (departamento)              1          7
+runs                                     6          6
+--- celda 13
+FOODS_3 = 8,230 de 30,490 series hoja (27.0%) y 26.6% de las filas de train.
+Peso en dolares de FOODS_3 dentro del WRMSSE completo (suma de pesos L12): 36.7%
+Efecto de B vs A (tweedie) en WRMSSE absoluto: dev -0.0175; full +0.0105
+
+--- celda 16
+                    comparacion  WRMSSE A  WRMSSE trat.    delta  delta %  \
+0        A/tweedie vs B/tweedie   0.65395       0.66571  0.01176  1.79822   
+1        A/tweedie vs C/tweedie   0.65395       0.66980  0.01585  2.42313   
+2  A/regression vs B/regression   0.68806       0.68085 -0.00721 -1.04784   
+
+   IC95 bajo  IC95 alto  p (1 cola, B<A)  d_z (L12)  IC contiene 0  \
+0   -0.00280    0.02536          0.95005   -0.06197           True   
+1    0.00094    0.03024          0.97902   -0.02295          False   
+2   -0.01811    0.00355          0.10190   -0.02951           True   
+
+   mismatch CSV  
+0          True  
+1         False  
+2         False  
+--- celda 16
+H-19 (esperado): B/tweedie bootstrap=0.665709 vs fila del CSV=0.664427 (|d|=0.0013, 0.19%)
+Mejora significativa de la macro (p<0,05, H1: B<A): [False, False, False]
+
+--- celda 17
+<Figure size 1650x540 with 1 Axes>
+--- celda 19
+NB_RECOMPUTE=0: se usan los artefactos guardados (sin recomputo).
+
+--- celda 21
+           model config       objective  num_boost_round    wrmsse  \
+0       lightgbm      A         tweedie            136.0  0.646068   
+1       lightgbm      A      regression            331.0  0.647600   
+2       lightgbm      B      regression            312.0  0.663818   
+3       lightgbm      B         tweedie            133.0  0.674401   
+4  SeasonalNaive    n/a  seasonal_naive              NaN  0.984521   
+
+   train_seconds  
+0      90.012755  
+1     243.441493  
+2     235.366737  
+3     158.365430  
+4      57.768269  
+--- celda 21
+            A (val)  B (val)  B vs A val %  A (test)  B (test)  B vs A test %
+tweedie      0.6539   0.6644        1.6022    0.6461    0.6744         4.3855
+regression   0.6881   0.6808       -1.0478    0.6476    0.6638         2.5043
+--- celda 21
+SeasonalNaive en test: 0.9845; mejor LightGBM (A/tweedie): 0.6461
+Inversion del signo en regression: val -1.05%  ->  test +2.50%
+
+--- celda 23
+                    comparacion  WRMSSE A  WRMSSE trat.    delta  delta %  \
+0        A/tweedie vs B/tweedie   0.64607       0.67440  0.02833  4.38546   
+1  A/regression vs B/regression   0.64760       0.66382  0.01622  2.50429   
+
+   IC95 bajo  IC95 alto  p (1 cola, B<A)  d_z (L12)  IC contiene 0  \
+0    0.02159    0.03602              1.0    0.03868          False   
+1    0.01153    0.02111              1.0    0.01560          False   
+
+   mismatch CSV  
+0         False  
+1         False  
+--- celda 23
+<Figure size 2250x600 with 2 Axes>
+--- celda 25
+NB_RECOMPUTE=0: se usan los artefactos guardados (sin recomputo).
+
+--- celda 27
+    rank                 feature  mean_abs_shap  is_macro
+0      1  sales_roll_mean_28_h28         0.5052     False
+1      2                 item_id         0.1854     False
+2      3                 dept_id         0.1371     False
+3      4   sales_roll_std_28_h28         0.1364     False
+4      5  sales_roll_mean_14_h28         0.1230     False
+5      6   sales_roll_mean_7_h28         0.0630     False
+6      7                store_id         0.0615     False
+7      8              is_weekend         0.0592     False
+8      9              sell_price         0.0519     False
+9     10                wday_sin         0.0480     False
+10    11            sales_lag_28         0.0374     False
+11    12   sales_roll_std_14_h28         0.0314     False
+12    13           sales_lag_365         0.0307     False
+13    14            event_name_1         0.0295     False
+14    15                    snap         0.0189     False
+--- celda 27
+Columnas macro: 40 de 76; aportan 3.21% del |SHAP| medio total
+Primera macro: puesto 21 (fred_TOTALSL_yoy, 0.0075)
+Macro dentro del top-10 / top-20: 0 / 0
+
+--- celda 27
+<Figure size 1500x1050 with 1 Axes>
+--- celda 30
+           model config   objective  n_features  n_train_rows  train_seconds  \
+0  SeasonalNaive    n/a         n/a           1      43600700          138.9   
+1       lightgbm      A     tweedie          36      25858908          105.6   
+2       lightgbm      B     tweedie          76      25858908          155.2   
+3       lightgbm      C     tweedie          40      25858908           98.3   
+4       lightgbm      A  regression          36      25858908          148.2   
+5       lightgbm      B  regression          76      25858908          182.6   
+
+   RAM pico (GB, docs)  train_seconds dev  
+0                  NaN               53.8  
+1                 16.3               37.8  
+2                 24.2               56.2  
+3                 19.3               33.1  
+4                 21.1               37.2  
+5                 30.5               38.3  
+--- celda 30
+Etapas (fuente: logs/run_manifest.txt): {'data': 16, 'features': 78, 'baselines': 1210}  total = 1304 s (~22 min)
+Suma de train_seconds de los 6 runs: 829 s; resto de la etapa baselines (evaluacion, SHAP, reentrenamiento de B, E/S): 381 s
+Entrenamiento de los 5 refits de test: 785 s
+
+--- celda 30
+<Figure size 2250x675 with 2 Axes>
+
+##############################################################################
+# nb05: final del log
+##############################################################################
+[NbConvertApp] Converting notebook notebooks/05_dl_experiments.ipynb to notebook
+[W1011 03:56:16.250391311 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 22607298560 bytes (free: 7948468224, total: 150109880320).
+[W1011 04:07:38.319691784 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 19730006016 bytes (free: 9519693824, total: 150109880320).
+[W1011 04:11:07.573548692 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 19730006016 bytes (free: 16989749248, total: 150109880320).
+[W1011 04:18:52.514782705 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 19730006016 bytes (free: 9519693824, total: 150109880320).
+[W1011 04:22:21.597197151 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 19730006016 bytes (free: 16989749248, total: 150109880320).
+[W1011 04:39:36.850709180 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 22607298560 bytes (free: 7428374528, total: 150109880320).
+[W1011 04:50:40.913101533 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 22607298560 bytes (free: 7428374528, total: 150109880320).
+[W1011 05:01:40.279611652 CUDACachingAllocator.cpp:3933] memory allocation failed with OOM on device 0 while trying to allocate 22607298560 bytes (free: 7428374528, total: 150109880320).
+[NbConvertApp] Writing 663154 bytes to notebooks/05_dl_experiments.ipynb
+
+##############################################################################
+# nb05: salidas impresas del notebook
+##############################################################################
+--- celda 1
+==========================================================================================
+PERFIL: GPU NVIDIA H200
+SEEDS=(1, 2, 3) | N_TRIALS=6 | TUNE_MAX_STEPS=300 | MAX_STEPS=600 | VAL_CHECK_STEPS=100 | PATIENCE=3 | VAL_SIZE=56
+USE_REPO_HPARAMS=True | RUN_HPO=True | N_BOOT=1000 | OUT_DIR=results/notebooks_dev/05
+NB_CROSSCHECK=False | FIXED_PARAMS={'n_head': 4, 'attn_dropout': 0.0, 'batch_size': 32, 'windows_batch_size': 1024, 'valid_batch_size': 512, 'inference_windows_batch_size': 4096, 'scaler_type': 'robust', 'start_padding_enabled': True}
+
+--- celda 2
+neuralforecast 3.2.1 | optuna 4.9.0 | polars 1.43.2 | pandas 2.3.3 | torch 2.13.0+cu130 | pytorch_lightning 2.5.6
+Dispositivo: cuda:0 NVIDIA H200 | float32_matmul_precision = high
+Salidas en: /home/fescobarv/disertacion/mad_disertacion/results/notebooks_dev/05
+
+--- celda 4
+FOODS_3: 8,230 series (item x tienda) | 10 tiendas | 823 ítems
+
+--- celda 4
+Matriz de ventas Y: (8230, 1941) | ventas totales=32,937,002 | proporción de ceros=58.6%
+val : 13 ventanas x 28 días = 364 días objetivo (2015-01-02 .. 2015-12-31) | fit hasta 2014-12-31
+test: 5 ventanas x 28 días = 140 días objetivo (2016-01-04 .. 2016-05-22) | fit hasta 2015-12-31
+
+--- celda 5
+Primer macro_source_month: 2010-12 | primer yoy no nulo: 2011-12
+Anti look-ahead OK: en las 18 ventanas (13 val + 5 test) y 28 días de horizonte, el mes de origen de la macro es <= mes(T) - 1.
+Nulos macro antes de 2012-02-01: 7,420 (warm-up del yoy y del rezago, fuera del train) | desde 2012-02-01: 0
+
+--- celda 5
+                                     0
+date               2015-01-15 00:00:00
+fred_PCE_z                    1.939381
+fred_PCE_yoy                  0.044107
+fred_CPIAUCSL_z               1.338006
+fred_CPIAUCSL_yoy              0.01224
+fred_UNRATE_z                  -1.8293
+fred_UNRATE_yoy              -0.173663
+fred_UMCSENT_z                1.693959
+--- celda 6
+Nulos de borde en days_to_next_event / days_since_last_event: (14, 8) (se rellenan con 0)
+
+--- celda 6
+Precios: 1,835,270 filas (serie x semana) para 8230 series
+
+--- celda 6
+Panel completo `full`: 15,974,430 filas x 60 columnas | filas inactivas (antes del 1er precio): 3,399,130 (21.3%) | series sin ningún precio: 0
+
+--- celda 6
+           unique_id         ds    y  is_active  sell_price  snap  is_event
+0  FOODS_3_001__CA_1 2011-01-29  1.0          1        2.28   0.0       0.0
+1  FOODS_3_001__CA_1 2011-01-30  1.0          1        2.28   0.0       0.0
+2  FOODS_3_001__CA_1 2011-01-31  1.0          1        2.28   0.0       0.0
+--- celda 8
+stat_exog (15): ['cat_id_FOODS', 'dept_id_FOODS_3', 'state_id_CA', 'state_id_TX', 'state_id_WI', 'store_id_CA_1', 'store_id_CA_2', 'store_id_CA_3', 'store_id_CA_4', 'store_id_TX_1', 'store_id_TX_2', 'store_id_TX_3', 'store_id_WI_1', 'store_id_WI_2', 'store_id_WI_3']
+futr_exog A = 15 | B = 55 (= A + 40 macro tras sell_price_available)
+A: ['day_of_month', 'week_of_year', 'day_of_year', 'is_weekend', 'is_event', 'n_events', 'days_to_next_event', 'days_since_last_event', 'wday_sin', 'wday_cos', 'woy_sin', 'woy_cos', 'sell_price_available', 'sell_price', 'snap']
+
+--- celda 8
+[A] train val: 6,883,339 filas | 7,869 series en el fit (111 descartadas por < 84 días) | 2012-02-01 .. 2014-12-31 | columnas = unique_id, ds, y + 15 futr
+
+--- celda 8
+[B] train val: 6,883,339 filas | 7,869 series en el fit (111 descartadas por < 84 días) | 2012-02-01 .. 2014-12-31 | columnas = unique_id, ds, y + 55 futr
+
+--- celda 8
+<Figure size 1430x770 with 3 Axes>
+--- celda 8
+y en train activo: media=2.761 | mediana=1 | ceros=47.0% | máx=763 (series intermitentes: MSE como pérdida, D-26)
+
+--- celda 10
+kwargs nombrados de TFT.__init__: 21 verificados | vía **trainer_kwargs a pl.Trainer: ['enable_progress_bar', 'enable_model_summary', 'logger', 'num_sanity_val_steps', 'accelerator', 'devices', 'callbacks']
+TFT de prueba construido: input_size=168, futr=15, stat=15 | trainer_kwargs=['accelerator', 'callbacks', 'devices', 'enable_checkpointing', 'enable_model_summary', 'enable_progress_bar', 'logger', 'max_steps', 'num_sanity_val_steps']
+make_tft, make_pruning_callback, best_val_loss y fit_one definidas.
+
+--- celda 11
+HPO sobre Config. A, seed 1: 6,883,339 filas, 7,869 series | 6 trials x 300 pasos | objetivo = mín. val_loss del holdout de 56 días (2014-11-06 .. 2014-12-31)
+
+--- celda 11
+   trial    estado  val_loss  hp_hidden_size  hp_learning_rate  hp_dropout  \
+0      0  COMPLETE  13.78983              64           0.00121     0.17960   
+1      1  COMPLETE  13.47189              64           0.00077     0.21242   
+2      2    PRUNED  15.39637              32           0.00019     0.05502   
+3      3    PRUNED  14.44868              32           0.00080     0.04185   
+4      4    PRUNED  14.84840              64           0.00020     0.15427   
+5      5    PRUNED  15.50585              32           0.00012     0.28467   
+
+   hp_input_size  ultimo_paso_reportado  mejor_paso  segundos  
+0             56                    300       300.0  27.35927  
+1            112                    300       300.0  38.12235  
+2            112                    100         NaN       NaN  
+3            112                    200         NaN       NaN  
+4             56                    100         NaN       NaN  
+5             56                    100         NaN       NaN  
+--- celda 11
+Mini-HPO terminado en 1.8 min | estados: {'PRUNED': 4, 'COMPLETE': 2}
+
+--- celda 12
+<Figure size 1870x506 with 4 Axes>
+--- celda 12
+<Figure size 770x352 with 1 Axes>
+--- celda 12
+               importancia
+hidden_size          0.000
+learning_rate        0.107
+dropout              0.286
+input_size           0.607
+--- celda 12
+Ganador del mini-HPO: trial 1 | val_loss=13.4719 | {'hidden_size': 64, 'learning_rate': 0.0007725378389307352, 'dropout': 0.21242177333881365, 'input_size': 112}
+
+Hiperparámetros del entrenamiento final (H-21 (estudio del repo: 32 trials x 1.500 pasos, 4 GPU, espacio completo)):
+{
+  "hidden_size": 128,
+  "learning_rate": 0.0005591909794845987,
+  "dropout": 0.042074367261726156,
+  "input_size": 168
+}
+Nota: el ganador del mini-HPO (espacio reducido, 300 pasos) no se usa; se conserva solo como evidencia del método.
+
+--- celda 14
+Plantillas de pronóstico: val 2,995,720 filas | test 1,152,200 filas (n_series x 364 / 140 días)
+predict_split, make_template, save_forecast y run_split definidas.
+
+--- celda 15
+
+[val/A] fit: 6,883,339 filas, 7,869 series (111 descartadas) | 2012-02-01 .. 2014-12-31 | futr=15, stat=15
+
+--- celda 15
+   origen 2015-01-01: df 1,536,716 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 15
+   [val/A/s1] pasos=600 | mejor val_loss=13.3919@600 | fit 167s | predict 20s -> tft_A_s1_val.parquet
+
+--- celda 15
+   origen 2015-01-01: df 1,536,716 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 15
+   [val/A/s2] pasos=600 | mejor val_loss=13.3358@400 | fit 167s | predict 20s -> tft_A_s2_val.parquet
+
+--- celda 15
+   origen 2015-01-01: df 1,536,716 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 15
+   [val/A/s3] pasos=600 | mejor val_loss=13.5568@400 | fit 167s | predict 20s -> tft_A_s3_val.parquet
+
+--- celda 15
+
+[val/B] fit: 6,883,339 filas, 7,869 series (111 descartadas) | 2012-02-01 .. 2014-12-31 | futr=55, stat=15
+
+--- celda 15
+   origen 2015-01-01: df 1,536,716 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 15
+   [val/B/s1] pasos=600 | mejor val_loss=13.2455@600 | fit 633s | predict 46s -> tft_B_s1_val.parquet
+
+--- celda 15
+   origen 2015-01-01: df 1,536,716 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 15
+   [val/B/s2] pasos=600 | mejor val_loss=13.4582@600 | fit 630s | predict 45s -> tft_B_s2_val.parquet
+
+--- celda 15
+   origen 2015-01-01: df 1,536,716 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 15
+   [val/B/s3] pasos=600 | mejor val_loss=13.3033@400 | fit 645s | predict 45s -> tft_B_s3_val.parquet
+
+--- celda 15
+
+Validación completa en 43.5 min
+Verificación OK: 8 matrices de pronóstico de validación (8,230 series x 13 ventanas x 28 días), sin nulos ni negativos.
+
+--- celda 15
+  config  seed  steps  best_val_step  best_val_loss  n_validations  \
+0      A     1    600            600         13.392              6   
+1      A     2    600            400         13.336              6   
+2      A     3    600            400         13.557              6   
+3      B     1    600            600         13.245              6   
+4      B     2    600            600         13.458              6   
+5      B     3    600            400         13.303              6   
+
+   fit_seconds  predict_seconds  
+0      167.079           20.470  
+1      167.055           19.788  
+2      166.679           19.550  
+3      633.131           45.987  
+4      629.884           45.004  
+5      644.793           44.854  
+--- celda 15
+<Figure size 1210x550 with 1 Axes>
+--- celda 16
+Series por nivel: [1, 3, 10, 1, 1, 3, 3, 10, 10, 823, 2469, 8230]
+
+--- celda 16
+[val] train_end=2014-12-31: Σw=1 en los 12 niveles (assert) | series excluidas por escala inválida por nivel: [0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 50, 255]
+[test] train_end=2015-12-31: Σw=1 en los 12 niveles (assert) | series excluidas por escala inválida por nivel: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7]
+
+--- celda 16
+config                       A        B
+serie                                  
+ENSAMBLE (media)       0.66811  0.84590
+semilla 1              0.73531  0.90594
+semilla 2              0.69368  0.83974
+semilla 3              0.80644  0.96163
+std semillas (ddof=1)  0.05702  0.06102
+--- celda 16
+Contexto del notebook 04 (validación): {'LightGBM A tweedie': 0.6697, 'SeasonalNaive': 1.01629}
+
+--- celda 18
+   WRMSSE A (ens.)  WRMSSE B (ens.)  Δ = B - A       Δ %  IC95% inf  \
+0          0.66811           0.8459    0.17779  26.61152    0.15851   
+
+   IC95% sup  p (H1: B<A)  d_z (L12)  
+0    0.19902          1.0    0.29061  
+--- celda 18
+==========================================================================================
+[GATE CRÍTICO] WRMSSE(B)=0.84590 < WRMSSE(A)=0.66811  ->  NO CUMPLE
+Si NO CUMPLE se continúa igualmente al test (D-24/D-28): el test se evalúa una sola vez y el resultado se reporta como es.
+==========================================================================================
+
+--- celda 20
+
+[test/A] fit: 9,876,453 filas, 8,222 series (1 descartadas) | 2012-02-01 .. 2015-12-31 | futr=15, stat=15
+
+--- celda 20
+   origen 2016-01-03: df 1,610,372 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 20
+   [test/A/s1] pasos=600 | mejor val_loss=12.8006@500 | fit 180s | predict 8s -> tft_A_s1_test.parquet
+
+--- celda 20
+   origen 2016-01-03: df 1,610,372 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 20
+   [test/A/s2] pasos=600 | mejor val_loss=12.7674@500 | fit 171s | predict 8s -> tft_A_s2_test.parquet
+
+--- celda 20
+   origen 2016-01-03: df 1,610,372 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 20
+   [test/A/s3] pasos=600 | mejor val_loss=12.7355@400 | fit 172s | predict 8s -> tft_A_s3_test.parquet
+
+--- celda 20
+
+[test/B] fit: 9,876,453 filas, 8,222 series (1 descartadas) | 2012-02-01 .. 2015-12-31 | futr=55, stat=15
+
+--- celda 20
+   origen 2016-01-03: df 1,610,372 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 20
+   [test/B/s1] pasos=600 | mejor val_loss=12.8005@500 | fit 646s | predict 18s -> tft_B_s1_test.parquet
+
+--- celda 20
+   origen 2016-01-03: df 1,610,372 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 20
+   [test/B/s2] pasos=600 | mejor val_loss=12.7382@500 | fit 642s | predict 18s -> tft_B_s2_test.parquet
+
+--- celda 20
+   origen 2016-01-03: df 1,610,372 filas (>= 196 días/serie, input_size=168), futr_df 230,440 filas
+
+--- celda 20
+   [test/B/s3] pasos=600 | mejor val_loss=12.7122@400 | fit 645s | predict 18s -> tft_B_s3_test.parquet
+
+--- celda 20
+
+Test completo en 42.3 min
+
+--- celda 20
+  config  seed  steps  best_val_step  best_val_loss  n_validations  \
+0      A     1    600            500         12.801              6   
+1      A     2    600            500         12.767              6   
+2      A     3    600            400         12.735              6   
+3      B     1    600            500         12.800              6   
+4      B     2    600            500         12.738              6   
+5      B     3    600            400         12.712              6   
+
+   fit_seconds  predict_seconds  
+0      179.877            7.879  
+1      171.476            7.892  
+2      171.710            7.810  
+3      645.516           17.515  
+4      641.903           17.534  
+5      644.906           18.342  
+--- celda 20
+Verificación OK: pronósticos de test (8,230 series x 5 ventanas x 28 días), sin nulos ni negativos.
+
+--- celda 20
+config                       A        B
+serie                                  
+ENSAMBLE (media)       0.61183  0.63199
+semilla 1              0.73327  0.81469
+semilla 2              0.64898  0.75827
+semilla 3              0.75414  0.66102
+std semillas (ddof=1)  0.05568  0.07773
+--- celda 20
+   WRMSSE A (ens.)  WRMSSE B (ens.)  Δ = B - A      Δ %  IC95% inf  IC95% sup  \
+0          0.61183          0.63199    0.02016  3.29446    0.00783    0.03193   
+
+   p (H1: B<A)  d_z (L12)  
+0          1.0    0.07556  
+--- celda 20
+==========================================================================================
+H1 (B < A en test): Δ=+0.02016 (+3.29%), IC95%=[+0.00783, +0.03193], p=1.0000  ->  H1 RECHAZADA (la macro no mejora al TFT)
+==========================================================================================
+
+--- celda 20
+               modelo         serie  wrmsse_val  wrmsse_test
+0               TFT A     semilla 1     0.73531      0.73327
+1               TFT A     semilla 2     0.69368      0.64898
+2               TFT A     semilla 3     0.80644      0.75414
+3               TFT A      ensamble     0.66811      0.61183
+4               TFT B     semilla 1     0.90594      0.81469
+5               TFT B     semilla 2     0.83974      0.75827
+6               TFT B     semilla 3     0.96163      0.66102
+7               TFT B      ensamble     0.84590      0.63199
+8  LightGBM A tweedie  04 (FOODS_3)     0.66970      0.63428
+9       SeasonalNaive  04 (FOODS_3)     1.01629      0.92515
+--- celda 22
+<Figure size 1650x528 with 2 Axes>
+--- celda 22
+split             test     val
+nivel                         
+L1 total        0.0243  0.2713
+L2 estado       0.0183  0.2254
+L3 tienda       0.0325  0.1833
+L4 categ.       0.0243  0.2713
+L5 depto.       0.0243  0.2713
+L6 est x cat    0.0183  0.2254
+L7 est x dep    0.0183  0.2254
+L8 tda x cat    0.0325  0.1833
+L9 tda x dep    0.0325  0.1833
+L10 ítem        0.0105  0.0461
+L11 ítem x est  0.0042  0.0304
+L12 ítem x tda  0.0018  0.0169
+--- celda 22
+val : media Δ(L1-L9) = +0.2267 | media Δ(L10-L12) = +0.0311 | niveles con Δ>0: 12/12
+test: media Δ(L1-L9) = +0.0250 | media Δ(L10-L12) = +0.0055 | niveles con Δ>0: 12/12
+
+--- celda 24
+==========================================================================================
+LECTURA AUTOMÁTICA (se calcula con los valores de ESTA ejecución; no hay cifras escritas a mano)
+==========================================================================================
+1) Validación 2015 (ensamble de 3 semilla(s)): WRMSSE A=0.6681, B=0.8459, Δ=+0.1778 (+26.61%), IC95%=[+0.1585, +0.1990].
+   El [GATE CRÍTICO] NO CUMPLE: la Config. B no mejora a la A en validación (D-24/D-28: se evaluó igualmente el test).
+2) Test 2016: WRMSSE A=0.6118, B=0.6320, Δ=+0.0202 (+3.29%), IC95%=[+0.0078, +0.0319], p unilateral=1.000, d_z=+0.076.
+   H1 se RECHAZA con evidencia en contra: B es PEOR que A y el IC95% excluye el cero (la macro daña al TFT).
+3) validación: Δ medio en L1-L9 (niveles agregados) = +0.2267 frente a +0.0311 en L10-L12 (ítem/ítem x tienda).
+3) test: Δ medio en L1-L9 (niveles agregados) = +0.0250 frente a +0.0055 en L10-L12 (ítem/ítem x tienda).
+4) validación: rango de WRMSSE por semilla A=[0.6937, 0.8064], B=[0.8397, 0.9616] (los rangos NO se solapan).
+4) test: rango de WRMSSE por semilla A=[0.6490, 0.7541], B=[0.6610, 0.8147] (los rangos se solapan).
+5) val: LightGBM A tweedie = 0.6697 frente a TFT A (ens.) = 0.6681.
+5) val: SeasonalNaive = 1.0163 frente a TFT A (ens.) = 0.6681.
+5) test: LightGBM A tweedie = 0.6343 frente a TFT A (ens.) = 0.6118.
+5) test: SeasonalNaive = 0.9251 frente a TFT A (ens.) = 0.6118.
+
+--- celda 24
+                        full (M5 completo, 3.000 pasos) dev (este notebook)
+TFT A ens. val                                  0.73625            0.668105
+TFT B ens. val                                  0.93907            0.845898
+Δ% val (B vs A)                                   27.55           26.611521
+IC95% val                            [+0,1731; +0,2327]  [+0.1585; +0.1990]
+TFT A ens. test                                  0.7068            0.611832
+TFT B ens. test                                  0.8793            0.631988
+Δ% test (B vs A)                                  24.41             3.29446
+IC95% test                           [+0,1558; +0,1900]  [+0.0078; +0.0319]
+d_z test                                          0.407             0.07556
+LightGBM A tweedie val                          0.65395            0.669697
+LightGBM A tweedie test                          0.6461            0.634282
+--- celda 24
+Las cifras 'full' usan la jerarquía/pesos del M5 completo; las 'dev' usan la jerarquía propia de FOODS_3 (pesos que suman 1 por nivel): NO son directamente comparables en magnitud, solo en el signo y la conclusión.
+
+--- celda 28
+NB_CROSSCHECK=0: verificación cruzada omitida (activar con NB_CROSSCHECK=1 para comparar con src.evaluation y src.models.tft_data).
+
+
+##############################################################################
+# nb06: final del log
+##############################################################################
+[NbConvertApp] Converting notebook notebooks/06_macro_shift_diagnostic.ipynb to notebook
+[NbConvertApp] Writing 1122965 bytes to notebooks/06_macro_shift_diagnostic.ipynb
+
+##############################################################################
+# nb06: salidas impresas del notebook
+##############################################################################
+--- celda 2
+Pronósticos requeridos: OK (8 archivos de ensamble/LightGBM).
+Semillas TFT halladas: {('A', 'val'): [1, 2, 3], ('A', 'test'): [1, 2, 3], ('B', 'val'): [1, 2, 3], ('B', 'test'): [1, 2, 3]}
+
+--- celda 4
+Macro lista: 1573 días (2012-02-01 .. 2016-05-22), 40 columnas; sin nulos; anti look-ahead verificado en 18 orígenes.
+
+--- celda 5
+         cols con algún día fuera de [mín,máx] train  cols con |z medio| > 1  cols con >50% de días fuera  |z medio| máximo columna del máximo
+periodo                                                                                                                                       
+val                                               27                      29                           20              8.19    fred_DTWEXBGS_z
+test                                              24                      27                           23             12.58    fred_DTWEXBGS_z
+--- celda 5
+[val] dev (27, 29, 20, 8.19) vs H-24 (27, 29, 20, 8.2) -> OK
+[test] dev (24, 27, 23, 12.58) vs H-24 (24, 27, 23, 12.6) -> OK
+
+--- celda 6
+Top-15 columnas más desplazadas en val (por |z medio|):
+
+--- celda 6
+                 column  z_mean_vs_train  mean_pctile_in_train  frac_outside_train
+0       fred_DTWEXBGS_z            8.192                 100.0               1.000
+1     fred_DCOILWTICO_z           -6.802                   0.0               1.000
+2   fred_DCOILWTICO_yoy           -6.096                   0.0               1.000
+3        fred_ISRATIO_z            5.075                 100.0               1.000
+4     fred_DTWEXBGS_yoy            4.183                 100.0               0.915
+5       fred_PPIFIS_yoy           -4.083                   0.0               0.915
+6      fred_ISRATIO_yoy            3.882                 100.0               1.000
+7       fred_INDPRO_yoy           -3.615                   0.0               0.671
+8        fred_DSPIC96_z            3.566                 100.0               0.915
+9     fred_CPIAUCSL_yoy           -3.242                   0.0               0.915
+10       fred_UMCSENT_z            3.160                 100.0               1.000
+11        fred_JTSJOL_z            2.993                 100.0               0.584
+12  fred_RETAILIMSA_yoy           -2.537                   0.0               0.833
+13       fred_TOTALSL_z            2.522                 100.0               1.000
+14           fred_PCE_z            2.494                 100.0               1.000
+--- celda 6
+Top-15 columnas más desplazadas en test (por |z medio|):
+
+--- celda 6
+                 column  z_mean_vs_train  mean_pctile_in_train  frac_outside_train
+0       fred_DTWEXBGS_z           12.577                 100.0               1.000
+1     fred_DCOILWTICO_z           -9.560                   0.0               1.000
+2       fred_INDPRO_yoy           -8.157                   0.0               1.000
+3        fred_ISRATIO_z            7.549                 100.0               1.000
+4        fred_DSPIC96_z            4.706                 100.0               1.000
+5   fred_DCOILWTICO_yoy           -4.518                   0.0               1.000
+6       fred_PPIFIS_yoy           -4.079                   0.0               1.000
+7         fred_JTSJOL_z            4.057                 100.0               1.000
+8           fred_M2SL_z            3.213                 100.0               1.000
+9            fred_PCE_z            3.209                 100.0               1.000
+10    fred_DTWEXBGS_yoy            3.200                 100.0               0.846
+11        fred_UNRATE_z           -2.940                   0.0               1.000
+12       fred_UMCSENT_z            2.917                 100.0               1.000
+13       fred_TOTALSL_z            2.864                 100.0               1.000
+14    fred_RETAILIMSA_z            2.667                 100.0               1.000
+--- celda 6
+<Figure size 840x1440 with 2 Axes>
+--- celda 6
+<Figure size 1800x840 with 6 Axes>
+--- celda 8
+bottom: 15,974,430 filas; precios FOODS_3: 1,835,270 filas.
+
+--- celda 8
+  [2014-12-31] L10: 14 serie(s) excluidas por escala inválida (D-20)
+  [2014-12-31] L11: 50 serie(s) excluidas por escala inválida (D-20)
+  [2014-12-31] L12: 255 serie(s) excluidas por escala inválida (D-20)
+
+--- celda 8
+  [2015-12-31] L12: 7 serie(s) excluidas por escala inválida (D-20)
+Escalas y pesos listos para los scopes val (train hasta 2014-12-31 ) y test (hasta 2015-12-31 ).
+
+--- celda 9
+20 modelos evaluados: ['tft_A_val', 'tft_A_s1_val', 'tft_A_s2_val', 'tft_A_s3_val', 'lgbm_A_tweedie_val', 'tft_B_val', 'tft_B_s1_val', 'tft_B_s2_val', 'tft_B_s3_val', 'lgbm_B_tweedie_val', 'tft_A_test', 'tft_A_s1_test', 'tft_A_s2_test', 'tft_A_s3_test', 'lgbm_A_tweedie_test', 'tft_B_test', 'tft_B_s1_test', 'tft_B_s2_test', 'tft_B_s3_test', 'lgbm_B_tweedie_test']
+tables/bias.csv: (2400, 15); tables/ranges.csv: (120, 10)
+
+--- celda 10
+Invariante verificado: bias_rel idéntico entre L1..L12 (dispersión máx. 4.2e-17).
+Sesgo relativo global (pronóstico − real)/real, igual en todos los niveles:
+
+--- celda 10
+                    dev val (%)  full val (%) H-24  dev test (%)  full test (%) H-24
+TFT (ensamble) A           1.71               -3.7         -0.64                -5.0
+TFT (ensamble) B          -0.85               -7.8         -4.09                -1.1
+LightGBM tweedie A         5.12                1.9         -5.23                -3.3
+LightGBM tweedie B        -4.48               -2.4        -10.45                -4.5
+--- celda 10
+<Figure size 1680x960 with 4 Axes>
+--- celda 10
+<Figure size 1080x540 with 1 Axes>
+--- celda 10
+bias2_mse_share_w
+
+--- celda 10
+                             L1     L2     L3     L4     L5     L6     L7     L8     L9    L10    L11    L12
+split modelo                                                                                                
+val   TFT (ensamble) A    0.035  0.025  0.054  0.035  0.035  0.025  0.025  0.054  0.054  0.030  0.022  0.017
+      TFT (ensamble) B    0.004  0.004  0.018  0.004  0.004  0.004  0.004  0.018  0.018  0.024  0.019  0.016
+      LightGBM tweedie A  0.328  0.234  0.208  0.328  0.328  0.234  0.234  0.208  0.208  0.179  0.132  0.087
+      LightGBM tweedie B  0.258  0.181  0.168  0.258  0.258  0.181  0.181  0.168  0.168  0.207  0.158  0.106
+test  TFT (ensamble) A    0.007  0.019  0.039  0.007  0.007  0.019  0.019  0.039  0.039  0.085  0.058  0.044
+      TFT (ensamble) B    0.257  0.194  0.159  0.257  0.257  0.194  0.194  0.159  0.159  0.103  0.069  0.049
+      LightGBM tweedie A  0.442  0.367  0.335  0.442  0.442  0.367  0.367  0.335  0.335  0.170  0.127  0.100
+      LightGBM tweedie B  0.774  0.688  0.555  0.774  0.774  0.688  0.688  0.555  0.555  0.241  0.173  0.124
+--- celda 10
+frac_pos_bias
+
+--- celda 10
+                           L1     L2   L3   L4   L5     L6     L7   L8   L9    L10    L11    L12
+split modelo                                                                                    
+val   TFT (ensamble) A    1.0  1.000  0.8  1.0  1.0  1.000  1.000  0.8  0.8  0.746  0.742  0.698
+      TFT (ensamble) B    0.0  0.000  0.4  0.0  0.0  0.000  0.000  0.4  0.4  0.505  0.529  0.526
+      LightGBM tweedie A  1.0  1.000  0.9  1.0  1.0  1.000  1.000  0.9  0.9  0.628  0.628  0.630
+      LightGBM tweedie B  0.0  0.000  0.0  0.0  0.0  0.000  0.000  0.0  0.0  0.459  0.480  0.503
+test  TFT (ensamble) A    0.0  0.333  0.4  0.0  0.0  0.333  0.333  0.4  0.4  0.623  0.613  0.598
+      TFT (ensamble) B    0.0  0.000  0.1  0.0  0.0  0.000  0.000  0.1  0.1  0.435  0.468  0.482
+      LightGBM tweedie A  0.0  0.000  0.0  0.0  0.0  0.000  0.000  0.0  0.0  0.409  0.449  0.483
+      LightGBM tweedie B  0.0  0.000  0.0  0.0  0.0  0.000  0.000  0.0  0.0  0.324  0.380  0.425
+--- celda 11
+TFT L1 — sesgo relativo (%) por semilla ([np.int64(1), np.int64(2), np.int64(3)]) y del ensamble:
+
+--- celda 11
+                s1    s2    s3  ensamble
+split config                            
+test  A       7.35 -2.34 -6.94     -0.64
+      B      -7.95 -6.56  2.24     -4.09
+val   A      -5.61  1.86  8.88      1.71
+      B       0.22 -2.36 -0.42     -0.85
+--- celda 11
+TFT L1 — bias²/MSE por semilla y del ensamble:
+
+--- celda 11
+                 s1     s2     s3  ensamble
+split config                               
+test  A       0.478  0.075  0.375     0.007
+      B       0.390  0.344  0.072     0.257
+val   A       0.253  0.036  0.458     0.035
+      B       0.000  0.030  0.001     0.004
+--- celda 12
+<Figure size 1800x576 with 2 Axes>
+--- celda 12
+config                         A      B  B−A (pp)  |B|>|A|
+family       split origen                                 
+lgbm_tweedie test  1801    -4.99  -9.91     -4.92     True
+                   1829    -7.65 -12.70     -5.05     True
+                   1857    -3.04  -9.90     -6.86     True
+                   1885    -3.06  -9.52     -6.46     True
+                   1913    -7.36 -10.22     -2.86     True
+             val   1434     2.96  -2.80     -5.76    False
+                   1462     3.01  -6.08     -9.09     True
+                   1490    11.05  -0.25    -11.30    False
+                   1518     9.75  -0.13     -9.88    False
+                   1546    11.38  -0.56    -11.95    False
+                   1574     6.78  -5.44    -12.22    False
+                   1602     3.55  -6.57    -10.11     True
+                   1630    -0.74  -9.74     -9.00     True
+                   1658     6.23  -3.00     -9.23    False
+                   1686     0.24  -9.49     -9.73     True
+                   1714     0.83  -7.40     -8.23     True
+                   1742     6.35  -1.09     -7.44    False
+                   1770     6.81  -4.04    -10.85    False
+tft_ensemble test  1801    -1.53   0.21      1.74    False
+                   1829    -3.57  -4.42     -0.84     True
+                   1857     0.85  -3.84     -4.69     True
+                   1885     3.12  -5.25     -8.38     True
+                   1913    -2.19  -6.58     -4.39     True
+             val   1434    -0.54   0.99      1.53     True
+                   1462     1.66  18.48     16.82     True
+                   1490     4.05   1.24     -2.81    False
+                   1518     3.73   3.39     -0.34    False
+                   1546     2.67   2.84      0.17     True
+                   1574    -1.73  -6.43     -4.70     True
+                   1602     0.08  -4.59     -4.67     True
+                   1630    -1.75 -10.53     -8.78     True
+                   1658     1.46  -7.02     -8.48     True
+                   1686    -2.09  -6.95     -4.85     True
+                   1714     3.54  -1.54     -5.08    False
+                   1742     4.52  -1.64     -6.16    False
+                   1770     8.33   3.09     -5.24    False
+--- celda 12
+TFT (ensamble)     val : ventanas con |sesgo B| > |sesgo A| = 8 de 13
+TFT (ensamble)     test: ventanas con |sesgo B| > |sesgo A| = 4 de 5
+LightGBM tweedie   val : ventanas con |sesgo B| > |sesgo A| = 5 de 13
+LightGBM tweedie   test: ventanas con |sesgo B| > |sesgo A| = 5 de 5
+
+--- celda 14
+Vínculo mensual EXPLORATORIO (n pequeño, autocorrelación, sin causalidad, sin ajuste por multiplicidad):
+
+--- celda 14
+                  n meses  rho (shift, B−A)  p (B−A)  rho (shift, |B−A|)  p (|B−A|)  meses con B−A < 0  autocorr lag-1 shift  autocorr lag-1 B−A
+modelo                                                                                                                                          
+TFT (ensamble)         17            -0.363    0.152              -0.002      0.993                 13                 0.927               0.307
+LightGBM tweedie       17             0.392    0.119              -0.392      0.119                 17                 0.927               0.496
+--- celda 14
+Si todos los meses tienen B−A del mismo signo, |B−A| = ±(B−A) y rho solo cambia de signo (no son dos hallazgos).
+
+--- celda 14
+<Figure size 1560x540 with 2 Axes>
+--- celda 16
+Criterios del diagnóstico (valores de este notebook, L1 salvo indicación):
+
+(i) TFT, validación: B sesga más que A -> NO se observa  [bias_rel A +1.71% / B -0.85%; bias²/MSE L1 A 0.035 / B 0.004]
+(ii) TFT, test: B sesga más que A -> se observa  [bias_rel A -0.64% / B -4.09%; bias²/MSE L1 A 0.007 / B 0.257]
+(iii) Consistencia LightGBM: B sesga más que A en val -> NO se observa, en test -> se observa; patrón INCONSISTENTE entre periodos [bias_rel A/B val +5.12/-4.48%, test -5.23/-10.45%]
+(iv) TFT (ensamble) A también sesga: subpronostica en val -> NO se observa, en test -> se observa [A val +1.71%, A test -0.64%]
+(iv) LightGBM tweedie A también sesga: subpronostica en val -> NO se observa, en test -> se observa [A val +5.12%, A test -5.23%]
+(v) Dispersión entre semillas (TFT) frente a la brecha B−A del ensamble:
+    val: brecha ensamble -2.56 pp; brechas por semilla [5.83, -4.21, -9.31] (sd 7.70 pp); mismo signo que el ensamble en 2 de 3 semillas; rango de A entre semillas -5.61..+8.88%, de B -2.36..+0.22%; |brecha ensamble| NO supera la sd de las brechas por semilla
+    test: brecha ensamble -3.45 pp; brechas por semilla [-15.31, -4.22, 9.18] (sd 12.26 pp); mismo signo que el ensamble en 2 de 3 semillas; rango de A entre semillas -6.94..+7.35%, de B -7.95..+2.24%; |brecha ensamble| NO supera la sd de las brechas por semilla
+
+Ventanas con |sesgo B| > |sesgo A| (L1): {'TFT (ensamble) val': '8/13', 'TFT (ensamble) test': '4/5', 'LightGBM tweedie val': '5/13', 'LightGBM tweedie test': '5/5'}
+
+--- celda 16
+                                        dev  full (H-24)
+cols fuera de rango (val)             27.00         27.0
+cols fuera de rango (test)            24.00         24.0
+cols |z medio|>1 (val)                29.00         29.0
+cols |z medio|>1 (test)               27.00         27.0
+cols >50% días fuera (val)            20.00         20.0
+cols >50% días fuera (test)           23.00         23.0
+|z| máx (val)                          8.19          8.2
+|z| máx (test)                        12.58         12.6
+sesgo rel. % TFT (ensamble) A val      1.71         -3.7
+sesgo rel. % TFT (ensamble) A test    -0.64         -5.0
+sesgo rel. % TFT (ensamble) B val     -0.85         -7.8
+sesgo rel. % TFT (ensamble) B test    -4.09         -1.1
+sesgo rel. % LightGBM tweedie A val    5.12          1.9
+sesgo rel. % LightGBM tweedie A test  -5.23         -3.3
+sesgo rel. % LightGBM tweedie B val   -4.48         -2.4
+sesgo rel. % LightGBM tweedie B test -10.45         -4.5
+--- celda 21
+NB_CROSSCHECK=0: verificación cruzada omitida (exportar NB_CROSSCHECK=1 para activarla).
+
