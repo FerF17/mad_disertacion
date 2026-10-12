@@ -1064,9 +1064,9 @@ Es material para el Cap. 4 como resultado negativo con mecanismo abierto.
 
 ---
 
-## H-25 · El TFT del run full pudo predecir con 112 días de historia aunque el modelo usa `input_size=168` (candidato, sin verificar)
+## H-25 · El TFT del run full predijo con 112 días de historia aunque el modelo usa `input_size=168` (confirmado el 2026-10-11; efecto sin cuantificar)
 
-**Sprint S4 (2026-10-10) · Hallazgo candidato — detectado en revisión de código, sin verificar en logs**
+**Sprint S4 (2026-10-10; verificado el 2026-10-11) · Hallazgo — detectado en revisión de código, confirmado en código de los commits de los runs y en logs**
 
 `src/models/tft.py::_model_params` aplica `results/tuning/tft_best_params.json`
 (H-21: `input_size=168`) al construir el TFT, pero `tft.predict_windows` se
@@ -1091,6 +1091,211 @@ con un historial truncado más 56 ceros al inicio de la ventana de entrada.
 - **Pendiente:** confirmar en el servidor; si se confirma, decidir con el
   director si se corrige (`predict_windows(..., input_size=model.input_size)`)
   y se reporta como análisis de sensibilidad sin reabrir el test (D-21/D-24).
+
+**Verificación (2026-10-11): CONFIRMADO.** Evidencia, toda versionada en el
+repo:
+
+1. **El modelo usó 168.** Los 12 logs de los runs finales
+   (`logs/tft_val_{A,B}_s{1,2,3}.log`, `logs/tft_test_{A,B}_s{1,2,3}.log`)
+   registran `Hiperparámetros tuneados aplicados (Optuna): {..., 'input_size':
+   168}`.
+2. **La predicción usó 112.** En los dos commits de los runs (`facc77c`,
+   validación; `cd4253d`, test), `git show <commit>:src/models/tft.py` muestra
+   la llamada `predict_windows(nf, config, windows, dev=dev, split=split)`
+   (línea 1013, sin `input_size`) y el valor por defecto
+   `int(input_size or TFT_PARAMS["input_size"])` (línea 845), con
+   `TFT_PARAMS["input_size"] = 112` en `src/config.py` (línea 394) en ambos
+   commits. `_model_params` copia `TFT_PARAMS` y no lo muta, así que el valor
+   tuneado no llega a `predict_windows`. `tft_data.window_inputs` recorta el
+   `df` a `[T − 111, T]`: 112 días por serie en cada origen.
+3. **Qué hace `neuralforecast` 3.2.1 con eso** (misma versión en el servidor y
+   en local; `common/_base_model.py`, `_create_windows`, paso `predict`): si la
+   historia es más corta que `input_size`, **siempre** rellena con ceros por la
+   izquierda hasta 168, con independencia de `start_padding_enabled`, y pone
+   `available_mask = 0` en esos 56 pasos. La predicción no falla: por eso nada
+   lo delató en los logs.
+
+**Corrección del mecanismo propuesto arriba.** El escalado `robust` **no** se
+contamina: `_normalization` calcula la mediana y la MAD con
+`available_mask`, es decir, solo sobre los 112 días reales. Lo que sí ocurre es
+que la red recibe una ventana de 168 pasos con 56 pasos artificiales: `y` = 0 y
+todas las exógenas futuras = 0, escaladas con las estadísticas de la ventana,
+o sea `(0 − mediana) / MAD`. Para las 40 columnas macro de B (valores mensuales
+casi constantes dentro de 112 días, MAD pequeña) ese valor puede quedar muy
+lejos del rango visto en entrenamiento, donde casi todas las ventanas están
+completas. **Hipótesis, sin cuantificar:** el relleno afecta a A y B, pero puede
+dañar más a B. Es un candidato más al mecanismo de H-24, no una explicación.
+
+**Lo que aporta el subset dev (H-26), con cautela por los factores de
+confusión (subset, 600 pasos frente a 3.000, jerarquía propia):** con la
+historia corregida (≥ 196 días por serie), la brecha de validación del TFT se
+reproduce casi igual (+26,6% frente a +27,5% en full), así que H-25 **no
+explica** el daño de la macro en validación. La brecha de test cae de +24,4% a
++3,3%: es compatible con que H-25 agrave el daño en test, pero el dev no
+permite atribuirlo.
+
+**Decisión pendiente (director):** el test está consumido (D-21), así que no se
+corrige retroactivamente. Una opción es un análisis de sensibilidad declarado
+sobre el run full: volver a predecir con `input_size=168` desde los modelos
+guardados, sin reentrenar, y reportarlo aparte del resultado preregistrado. La
+corrección en `src/` es pasar `input_size=params["input_size"]` (el efectivo de
+`_model_params`) a `predict_windows`.
+
+---
+
+## H-26 · Notebooks autocontenidos en `FOODS_3`: el daño de la macro al TFT se reproduce (validación casi igual, test más débil); LightGBM no generaliza ni dentro del dev
+
+**Sprint S4 (ejecución 2026-10-11, servidor) · Hallazgo — resultados dev de los
+notebooks 04/05/06 (D-29 revisada)**
+
+Ejecución con `nbconvert` en el servidor (H200), en orden 04 → 05 → 06, más
+04b. Commits de resultados: `c3db8b3` (04/04b/05/06) y `c4e1e0b` (00/02/03).
+Las salidas están en los propios `.ipynb`; los artefactos, en
+`results/notebooks_dev/` (no versionado). **Todas las cifras dev usan la
+jerarquía propia de `FOODS_3`** (pesos que suman 1 por nivel). No son
+comparables en nivel con el full ni con el 0,2847 del dev anterior (D-29):
+solo se comparan el signo, el orden y la significancia.
+
+**Integridad de la ejecución: sin errores.** Pasan todas las verificaciones
+internas: anti look-ahead en las 18 ventanas (y el control negativo con rezago
+1 falla como debe); nulos de warm-up exactos en las 14 columnas de ventas;
+verificación pandas de los rolling; Σw = 1 en los 12 niveles (val y test);
+SeasonalNaive con 8.230 × 28 × 13 filas; pronósticos del TFT sin nulos ni
+negativos; Config. C idéntica a la del repo (`fred_TOTALSL`, `fred_UNRATE`;
+H-08); rangos macro idénticos a H-24 (27/29/20 y 24/27/23 columnas; |z| máx.
+8,19 y 12,58).
+
+Avisos, ninguno bloqueante:
+
+- (a) El log de 05 trae 8 avisos `CUDACachingAllocator ... OOM` (pedía 19,7–22,6
+  GB con 7–17 GB libres de 150). Son reintentos del asignador tras liberar
+  caché, no excepciones, y los 12 runs terminaron. Antes de relanzar conviene
+  mirar `nvidia-smi` (H-22) o bajar `inference_windows_batch_size`.
+- (b) El mini-HPO dejó 2 trials COMPLETE y 4 PRUNED. Su importancia fANOVA
+  (`input_size` 0,61; `dropout` 0,29; `learning_rate` 0,11; `hidden_size`
+  0,00) no es interpretable con 2 trials: solo documenta el método. El ganador
+  (64 / 7,7e-4 / 0,21 / 112) no se usa (`USE_REPO_HPARAMS=True`).
+- (c) Con el early stopping sobre el holdout de nov–dic 2014 (H-15),
+  `regression` para muy pronto (51/68 árboles, frente a 331/312 en el full) y
+  queda peor que tweedie en validación (0,875 frente a 0,670). El holdout cae
+  en temporada navideña, que es atípica.
+- (d) La tabla de 04 usa como "val dev del repo" B/tweedie = 0,267350 (H-16),
+  mientras 04b lee 0,267206 de `results/baseline_results_dev.csv` en el
+  servidor (−6,09% frente a −6,14%; B/regression 0,291706 frente a 0,290945).
+  Probablemente el CSV dev se regeneró tras H-19. Es una discrepancia menor de
+  referencia y no afecta a ninguna conclusión.
+- (e) Detalles cosméticos para la próxima edición: el gate de 05 imprime
+  "WRMSSE(B)=0,84590 < WRMSSE(A)=0,66811 → NO CUMPLE", es decir, muestra la
+  condición evaluada y no la relación real; 06 imprime `np.int64(1)` en la
+  lista de semillas.
+
+**LightGBM (04), WRMSSE:**
+
+| Modelo | Val 2015 | Test 2016 |
+|---|---:|---:|
+| SeasonalNaive | 1,0163 | 0,9251 |
+| A tweedie | 0,6697 | **0,6343** |
+| B tweedie | 0,6674 | 0,7807 |
+| C tweedie | **0,6180** | 0,7242 |
+| A regression | 0,8753 | 0,6853 |
+| B regression | 0,8179 | 0,6819 |
+
+- **Validación:** [GATE S3] **CUMPLE** por poco (B −0,34%). El bootstrap no
+  encuentra diferencia: Δ −0,0023, IC 95% [−0,0162; +0,0114], p = 0,38. C
+  mejora −7,72% (p = 0,001) y B/regression −6,56% (p = 0,001). Por nivel, B
+  mejora L1–L9 y empeora L10–L12: **el signo es el opuesto al del full en los
+  12 niveles** (H-16), igual que en el dev anterior (04b). La macro aporta el
+  2,2% de la ganancia del booster B (full: 3,21% del |SHAP|).
+- **Test:** B/tweedie **+23,1%** peor que A, IC 95% [+0,133; +0,160], p =
+  1,000. C queda +14,2% y B/regression −0,5%. La mejora de C en validación
+  (significativa) desaparece en test: la ganancia macro en validación tampoco
+  generaliza **en el tiempo** dentro del mismo subset. Esto refuerza H-16, que
+  mostraba que no generaliza de subset a M5.
+
+**TFT (05), ensambles de 3 semillas, 600 pasos, HP de H-21, historia ≥ 196
+días (H-25 corregido):**
+
+| | Val A | Val B | Δ% val | IC 95% val | Test A | Test B | Δ% test | IC 95% test | d_z test |
+|---|---:|---:|---:|---|---:|---:|---:|---|---:|
+| Dev (`FOODS_3`) | 0,6681 | 0,8459 | +26,6 | [+0,159; +0,199] | 0,6118 | 0,6320 | +3,3 | [+0,008; +0,032] | 0,076 |
+| Full (H-22/H-23) | 0,7363 | 0,9391 | +27,5 | [+0,173; +0,233] | 0,7068 | 0,8793 | +24,4 | [+0,156; +0,190] | 0,407 |
+
+- **[GATE CRÍTICO]: NO CUMPLE.** H₁ se **rechaza** en test (p = 1,000, IC
+  enteramente positivo): mismo veredicto que el full.
+- **Δ por nivel (B − A):** positivo en los 12 niveles, tanto en val como en
+  test. Media L1–L9 frente a L10–L12: val +0,227 frente a +0,031; test +0,025
+  frente a +0,0055. **El patrón de daño concentrado en los agregados se
+  reproduce.**
+- **Semillas:** desviación típica en val A 0,057 / B 0,061 (full 0,079 /
+  0,083). En val los rangos por semilla no se solapan (A 0,694–0,806; B
+  0,840–0,962); en test sí se solapan. En val, el ensamble de A es mejor que
+  todas sus semillas; el de B (0,8459) queda por detrás de su semilla 2
+  (0,8397).
+- **TFT A frente a LightGBM A tweedie:** en dev el TFT queda igual o mejor
+  (val 0,6681 frente a 0,6697; test 0,6118 frente a 0,6343). En el full quedaba
+  peor (+12,6% / +9,4%). No es atribuible a una sola causa: cambian la
+  jerarquía, el early stopping de LightGBM (H-15) y la historia de predicción
+  del TFT (H-25).
+- **Coste:** fit A ~170 s y B ~640 s por semilla (B ×3,8). Validación 43,5
+  min, test 42,3 min y mini-HPO 1,8 min: unos 90 min en total, frente a los
+  40–50 estimados en `docs/SERVIDOR.md`.
+
+**Diagnóstico macro (06):**
+
+- **Sesgo relativo global (val / test):**
+
+  | Modelo | Dev | Full (H-24) |
+  |---|---|---|
+  | TFT A | +1,71% / −0,64% | −3,7% / −5,0% |
+  | TFT B | −0,85% / −4,09% | −7,8% / −1,1% |
+  | LightGBM A | +5,12% / −5,23% | +1,9% / −3,3% |
+  | LightGBM B | −4,48% / −10,45% | −2,4% / −4,5% |
+
+- **Hipótesis de H-22 en dev: imagen especular del full.** No se observa en
+  val (TFT B sesga menos que A y bias²/MSE en L1 es 0,004 frente a 0,035). Sí
+  se observa en test (B −4,09% frente a A −0,64%; bias²/MSE en L1 0,257 frente
+  a 0,007; |sesgo B| > |sesgo A| en 4 de 5 ventanas). La dispersión entre
+  semillas (sd de las brechas de 7,7 pp en val y 12,3 pp en test) supera la
+  brecha del ensamble en los dos periodos.
+- **Lectura conjunta dev + full.** En cada corrida hay un periodo en que el
+  TFT B es mucho peor que A **sesgando menos**: test en el full, validación en
+  dev. En la validación dev, el error de B en L1 es casi todo varianza o forma
+  y no nivel (bias²/MSE = 0,004). **El sesgo común de nivel no basta para
+  explicar el daño de la macro al TFT**; el mecanismo sigue abierto (H-24).
+  Candidatos: extrapolación a covariables fuera de rango, dinámica intra-
+  ventana y, en el full, el relleno de H-25.
+- **LightGBM: la macro baja el nivel en todas las ventanas.** B − A en L1 es
+  negativo en las 18 ventanas (entre −2,9 y −12,2 pp) y en los 17 meses. El
+  efecto se parece a un desplazamiento de nivel casi constante hacia abajo. En
+  validación compensa la sobreestimación de A (+5,1%) y el agregado mejora; en
+  test A ya subestima (−5,2%) y B lo agrava (−10,5%, bias²/MSE en L1 0,774).
+  **Esto explica la inversión validación → test de LightGBM en dev**. En el
+  full el signo es el mismo y la magnitud menor (val −4,3 pp; test −1,2 pp).
+  Es una observación descriptiva: no está contrastada.
+- **Vínculo mensual (exploratorio, n = 17):** TFT rho −0,36 (p = 0,15) y
+  LightGBM +0,39 (p = 0,12). La asociación de LightGBM del full (|rho| 0,64,
+  p = 0,005) **no se replica**.
+
+**Comparación dev frente a full: ¿la macro empeora, sobre todo en los
+agregados?**
+
+| Contraste | Dev | Full | ¿Se reproduce? |
+|---|---|---|---|
+| TFT val | +26,6%*, 12/12 niveles, agregados ≫ SKU | +27,5%*, mismo patrón | **Sí** (magnitud casi idéntica) |
+| TFT test | +3,3%*, 12/12 niveles, agregados ≫ SKU | +24,4%*, mismo patrón | **Sí en signo, significancia y patrón**; efecto ~7 veces menor |
+| LightGBM tweedie val | −0,34% (n. s.), mejora L1–L9 | +1,60% (n. s.), empeora L1–L9 | No: nulo en ambos, signo por nivel opuesto |
+| LightGBM tweedie test | +23,1%* | +4,4%* | **Sí** (más fuerte en dev) |
+| LightGBM regression test | −0,5% | +2,5%* | No |
+
+\* IC 95% del bootstrap enteramente positivo (B peor).
+
+**Conclusión.** La implementación independiente de los notebooks (sin `src/`)
+reproduce el resultado central de S4: **la macro FRED no mejora al TFT y lo
+empeora con significancia, sobre todo en los niveles agregados**, en
+validación y en test. También reproduce que en LightGBM el efecto es frágil y
+depende del periodo. La débil brecha de test del TFT en dev es compatible con
+H-25 pero no lo prueba. El resultado no cambia el diseño (D-24) ni consume
+nada del test full (D-21).
 
 ---
 

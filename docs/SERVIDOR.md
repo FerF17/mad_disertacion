@@ -393,7 +393,7 @@ orden es **04 → 05 → 06**.
 | Notebook | Recurso | Estimado (sin medir) | Qué hace |
 |---|---|---|---|
 | `04` | CPU (16 hilos, ~16–24 GB RAM) | 15–30 min | ETL, macro con rezago, features, selección MI (Config. C), SeasonalNaive, LightGBM A/B/C (+ A/B regression), WRMSSE, gate, bootstrap, test único |
-| `05` | 1 GPU (funciona en CPU como smoke) | 40–50 min en H200 | Dataset Nixtla A/B, mini-HPO Optuna (6 trials), TFT A/B × 3 semillas en val y test (600 pasos, HP de H-21), gate y H₁ |
+| `05` | 1 GPU (funciona en CPU como smoke) | **~90 min medidos** en H200 (2026-10-11: validación 43,5 + test 42,3 + mini-HPO 1,8 min; B ~640 s de fit por semilla frente a ~170 s de A) | Dataset Nixtla A/B, mini-HPO Optuna (6 trials), TFT A/B × 3 semillas en val y test (600 pasos, HP de H-21), gate y H₁ |
 | `06` | CPU | 2–5 min | Rangos macro (reproduce H-24) y sesgo por nivel sobre los pronósticos de 04/05 |
 
 ```bash

@@ -1,7 +1,7 @@
 # Referencia Técnica del Proyecto
 
-**Última actualización:** 2026-10-10
-**Sprint actual:** S4 — TFT, Config. A vs B (prueba de H₁): **técnicamente cerrado** (2026-10-08). Fases 0–4 hechas (dataset, entrenamiento, benchmark H-20, HPO H-21); Fase 5 hecha: [GATE CRÍTICO] en validación **NO CUMPLE** (B +27,5%, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23). Hecho el 2026-10-10: diagnóstico de la hipótesis de H-22 (H-24: desplazamiento macro masivo; sesgo de nivel solo explica en parte la brecha en validación y no en test; mecanismo abierto) y notebooks de documentación 04/04b/05/06 escritos (D-29); el 2026-10-10 los notebooks 04/05/06 se reescribieron como autocontenidos sobre `FOODS_3` (D-29 revisada) y se registró el candidato H-25 (historial de predicción del TFT); falta ejecutarlos en el servidor y commitearlos con salidas, ver §16. Pendiente antes de S5: validación del director (D-24/H-22/H-23/H-24)
+**Última actualización:** 2026-10-11
+**Sprint actual:** S4 — TFT, Config. A vs B (prueba de H₁): **técnicamente cerrado** (2026-10-08). Fases 0–4 hechas (dataset, entrenamiento, benchmark H-20, HPO H-21); Fase 5 hecha: [GATE CRÍTICO] en validación **NO CUMPLE** (B +27,5%, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23). Hecho el 2026-10-10: diagnóstico de la hipótesis de H-22 (H-24: desplazamiento macro masivo; sesgo de nivel solo explica en parte la brecha en validación y no en test; mecanismo abierto) y notebooks de documentación 04/04b/05/06 escritos (D-29); el 2026-10-10 los notebooks 04/05/06 se reescribieron como autocontenidos sobre `FOODS_3` (D-29 revisada). **Ejecutados en el servidor el 2026-10-11 (H-26):** el daño de la macro al TFT se reproduce en dev (val +26,6%, test +3,3%, ambos con IC enteramente positivo, Δ>0 en los 12 niveles y concentrado en los agregados; H₁ rechazada); LightGBM no generaliza ni dentro del dev (B −0,34% en val → +23,1% en test). **H-25 confirmado** (el run full predijo con 112 días + 56 de relleno de ceros; efecto sin cuantificar). Pendiente antes de S5: validación del director (D-24/H-22/H-23/H-24/H-25/H-26) y decidir el análisis de sensibilidad de H-25, ver §16
 **Sprint anterior:** S3 — Modelos Baseline: técnicamente terminado (run completo 2026-10-03; [GATE] NO CUMPLE — null finding, R04; bootstrap D-25 sin mejora macro significativa). Cierre formal pendiente solo de la conformidad del director con D-24
 **Próximo sprint:** S5 — reconciliación jerárquica (por arrancar)
 
@@ -94,7 +94,7 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | **S1** | Contratos de datos, ETL M5, capa macro alineada, Census Bureau (**retirado del alcance el 26-sep-2026, ver D-22**), Feature Store base, reporte de calidad |
 | **S2** | Census corregido (bug + categorías alineadas al M5) — luego retirado del alcance (D-22), capa gold `features_final/` (123 columnas tras el retiro de Census, antes 132), selección macro MI/CCF sin fuga, escalador z-score train-only, catálogo de features generado, notebooks 02/03, 336 tests / 83,33% cobertura |
 | **S3** | WRMSSE/RMSSE desde cero (`src/evaluation/`, 12 niveles, jerarquía verificada — 42.840 series), dataset de modelado A/B/C con la corrección H-09 (rezago macro de 2 meses) y `MODEL_TRAIN_START_EFFECTIVE`, catálogo de baselines reducido a `SeasonalNaive` + LightGBM (D-23) con 6 runs orquestados (`src/models/`), 547 tests / 81,38% cobertura. **Run completo ejecutado el 2026-10-03** en el servidor (M5 entero, 30.490 series, 13 orígenes; ~20 min el bloque baseline). [GATE]: **CUMPLE en dev** (`FOODS_3`, B < A) pero **NO CUMPLE en el M5 completo** (B +1,60% peor que A) — el resultado dev no generalizó (H-16); null finding publicable (R04). Bootstrap pareado (D-25, `results/bootstrap_lgbm_val.json`): A vs B tweedie Δ=+0,0118, IC 95% [−0,0028; +0,0254], p=0,95 — sin diferencia significativa. **Pendiente**: D-24 con el director (H-18/H-19 resueltos el 2026-10-04) — ver §11 y `docs/SERVIDOR.md` |
-| **S4** | TFT con `neuralforecast` (D-26): dataset Nixtla A/B (`tft_data.py`), entrenamiento y predicción (`tft.py`), benchmark en la H200 (H-20, D-27) y HPO con Optuna en FOODS_3/Config. A (H-21: 128 / 5,6e-4 / 0,042 / 168, congelados para A y B). Fase 5 (D-28: `run_tft.sh`, `run_dl.py`, `run_test_baselines.py`). **Validación (2026-10-08):** [GATE CRÍTICO] NO CUMPLE (WRMSSE ens. A 0,736 vs. B 0,939; B +27,5%, IC 95% [+0,173; +0,233]; H-22), tratado como null finding (D-24). **Test 2016 (evaluación única, 2026-10-08):** H₁ **rechazada** (TFT A 0,7068 vs. B 0,8793; B +24,4% peor, IC 95% [+0,156; +0,190], p=1,000; H-23); LightGBM A tweedie 0,6461 es el mejor modelo en test y la macro también empeora LightGBM (B tweedie +4,4%). **Diagnóstico (2026-10-10, H-24):** `src/evaluation/macro_shift.py`; 27/40 (val) y 24/40 (test) columnas macro con algún día fuera del rango de train; hipótesis de H-22 parcialmente apoyada en validación para el TFT y no sostenida en test (sesgo de B −1,1% frente a −5,0% de A, y aun así +24,4% peor). Notebooks `04b`, `05` y `06` escritos (D-29; ejecución en el servidor pendiente). Pendiente: validación del director (D-24/H-22/H-23/H-24). 645 tests recogidos (638 + 7 de `test_macro_shift.py`); cobertura pendiente de re-medir (83,28% con 638) |
+| **S4** | TFT con `neuralforecast` (D-26): dataset Nixtla A/B (`tft_data.py`), entrenamiento y predicción (`tft.py`), benchmark en la H200 (H-20, D-27) y HPO con Optuna en FOODS_3/Config. A (H-21: 128 / 5,6e-4 / 0,042 / 168, congelados para A y B). Fase 5 (D-28: `run_tft.sh`, `run_dl.py`, `run_test_baselines.py`). **Validación (2026-10-08):** [GATE CRÍTICO] NO CUMPLE (WRMSSE ens. A 0,736 vs. B 0,939; B +27,5%, IC 95% [+0,173; +0,233]; H-22), tratado como null finding (D-24). **Test 2016 (evaluación única, 2026-10-08):** H₁ **rechazada** (TFT A 0,7068 vs. B 0,8793; B +24,4% peor, IC 95% [+0,156; +0,190], p=1,000; H-23); LightGBM A tweedie 0,6461 es el mejor modelo en test y la macro también empeora LightGBM (B tweedie +4,4%). **Diagnóstico (2026-10-10, H-24):** `src/evaluation/macro_shift.py`; 27/40 (val) y 24/40 (test) columnas macro con algún día fuera del rango de train; hipótesis de H-22 parcialmente apoyada en validación para el TFT y no sostenida en test (sesgo de B −1,1% frente a −5,0% de A, y aun así +24,4% peor). Notebooks `04`/`05`/`06` (autocontenidos sobre `FOODS_3`, D-29) y `04b` **ejecutados en el servidor el 2026-10-11** (H-26): TFT dev val +26,6% / test +3,3% (B peor, IC enteramente positivo, daño concentrado en L1–L9; H₁ rechazada también en dev); LightGBM dev B −0,34% en val (n. s.) → +23,1% en test. **H-25 confirmado** en logs y código de `facc77c`/`cd4253d`: el run full predijo con 112 días de historia + 56 de relleno de ceros (efecto sin cuantificar). Pendiente: validación del director (D-24/H-22/H-23/H-24/H-25/H-26). 645 tests recogidos (638 + 7 de `test_macro_shift.py`); cobertura pendiente de re-medir (83,28% con 638) |
 
 ### En curso
 
@@ -133,7 +133,7 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | `results/tft_gate_val.json` | — | [GATE CRÍTICO] de validación de S4 (NO CUMPLE, H-22) |
 | `results/dl_results.csv` | — | Resultados de validación de TFT A/B (por semilla y ensamble) |
 | `results/macro_shift_ranges.csv` / `macro_shift_bias.csv` / `macro_shift_summary.json` | rangos macro por columna y periodo / sesgo por modelo, nivel y ventana / resumen | Diagnóstico H-24 (`python -m src.evaluation.macro_shift [--force]`, ~3 min, solo lectura). Versionados vía excepción en `.gitignore`; los lee el notebook 06 |
-| `notebooks/04_baseline_experiments.ipynb` / `05_dl_experiments.ipynb` / `06_macro_shift_diagnostic.ipynb` | — | Notebooks **autocontenidos** sobre `FOODS_3` (D-29 revisada, 2026-10-10): ETL desde `data/raw/`, features, LightGBM/SeasonalNaive (04), TFT A/B (05) y diagnóstico macro (06) escritos en las celdas, sin importar `src/` salvo la celda opcional `NB_CROSSCHECK=1`; salidas en `results/notebooks_dev/` (no versionado); orden 04 → 05 → 06 |
+| `notebooks/04_baseline_experiments.ipynb` / `05_dl_experiments.ipynb` / `06_macro_shift_diagnostic.ipynb` | — | Notebooks **autocontenidos** sobre `FOODS_3` (D-29 revisada, 2026-10-10): ETL desde `data/raw/`, features, LightGBM/SeasonalNaive (04), TFT A/B (05) y diagnóstico macro (06) escritos en las celdas, sin importar `src/` salvo la celda opcional `NB_CROSSCHECK=1`; salidas en `results/notebooks_dev/` (no versionado); orden 04 → 05 → 06. **Ejecutados en el servidor y commiteados con salidas el 2026-10-11** (`c3db8b3`; resultados en H-26) |
 | `notebooks/04b_baseline_full_results.ipynb` | — | Lee artefactos del run full (`NB_RECOMPUTE=1` recalcula en memoria); contraste dev vs. full |
 | `data/processed/forecasts/` (`tft_*_{val,test}.parquet`, `lgbm_*_test.parquet`, `snaive_test.parquet`) | — | Pronósticos del TFT y de los baselines en validación y test (no versionados). Los `*_val/_test.parquet` del TFT, LightGBM y SeasonalNaive ya están importados en local (2026-10-10, tarball `server_results_4a57c1060526__20261011_002908.tar.gz`) |
 
@@ -1204,10 +1204,23 @@ resultados de TFT y se justifica por H-16 (D-24).
      A/B × 3 semillas en validación y test, gate y H₁.
    - `06_macro_shift_diagnostic.ipynb`: rangos macro (reproduce H-24) y sesgo
      por nivel sobre los pronósticos de `04`/`05`.
-3. **Pendiente:** ejecutar `04` → `05` → `06` (y `04b`) en el servidor y
-   commitear los `.ipynb` con salidas (`docs/SERVIDOR.md`); verificar H-25 en
-   los logs del run full; validación del director (D-24/H-22/H-23/H-24/H-25) y
-   arranque de S5.
+3. **[HECHO 2026-10-11, H-26]** Ejecutados `04` → `05` → `06` (y `04b`) en
+   el servidor y commiteados con salidas (`c3db8b3`). Sin errores; todos los
+   asserts pasan. Resultado: el daño de la macro al TFT se reproduce en dev
+   (val +26,6% frente a +27,5% en full; test +3,3% frente a +24,4%; Δ>0 en
+   los 12 niveles, concentrado en L1–L9); en LightGBM la macro desplaza el
+   nivel hacia abajo en las 18 ventanas, lo que explica su inversión val →
+   test. El sesgo común de nivel no basta para explicar el daño al TFT
+   (mecanismo abierto, H-24).
+4. **[HECHO 2026-10-11] H-25 confirmado** con los logs (`input_size=168` en
+   el modelo) y el código de los commits de los runs (`predict_windows` con
+   112 por defecto); `neuralforecast` rellena con ceros los 56 días que faltan
+   (el escalado `robust` no se contamina: usa la máscara).
+5. **Pendiente:** validación del director (D-24/H-22/H-23/H-24/H-25/H-26);
+   decidir si se hace el análisis de sensibilidad de H-25 (volver a predecir
+   el run full con `input_size=168` desde `models/tft_*`, sin reentrenar ni
+   reabrir el test preregistrado, D-21) y corregir `predict_windows` en
+   `src/`; arranque de S5.
 
 ---
 
