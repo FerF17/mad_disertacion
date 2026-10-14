@@ -147,23 +147,65 @@
 > bases de ML por nivel el resultado podría ser otro, pero queda fuera del
 > alcance preregistrado. (b) `wls_var`/`mint_shrink` están excluidos (D-30,
 > punto 3). (c) H-27 usa los pronósticos oficiales del TFT, con 112 días de
-> historia. (d) La sensibilidad de H-25 está solo en validación; el test no se
-> ha corrido. (e) El dev (`FOODS_3`, notebook 07) coincide con el full en el
+> historia. (d) La sensibilidad de H-25 está solo en validación; el test se
+> correrá una vez bajo D-31. (e) El dev (`FOODS_3`, notebook 07) coincide con el full en el
 > signo en validación (19 de 20 combinaciones) pero solo en 10 de 20 en test,
 > la misma inversión dependiente del periodo de H-26. (f) El contraste
 > "mejor estrategia de B frente a mejor de A" es descriptivo, y los 32
 > contrastes A/B no llevan corrección por multiplicidad.
 >
-> **Decisiones que necesito de usted (H-28):**
+> **Decisiones sobre H-25 (D-31): ya tomadas por el usuario, pendientes de su
+> validación.** Sustituyen a las tres consultas que figuraban aquí:
 >
-> 1. ¿Se corre la sensibilidad de H-25 en test (`make tft-h25-test`, con
->    centinela propio `results/h25_sensitivity_test.csv`), reportada como
->    sensibilidad declarada y no como sustituto de H-23?
-> 2. ¿Se corrige `predict_windows` en `src/` para futuros runs?
-> 3. ¿Cómo se presenta en la disertación: el resultado preregistrado (H-23)
->    más la sensibilidad declarada (H-28)?
+> 1. Se corre **una sola vez** la sensibilidad de H-25 en test
+>    (`make tft-h25-test`, centinela `results/h25_sensitivity_test.csv`).
+> 2. Se corrige `predict_windows` en `src/` para futuros runs.
+> 3. En la disertación, H-23 es el resultado principal de RQ1 y H-28 va como
+>    robustez.
 >
-> Además sigue pendiente su validación de D-24/H-22..H-28/D-30.
+> Además sigue pendiente su validación de D-24/H-22..H-28/D-30/D-31/D-32.
+>
+> **D-31 en detalle (13-oct-2026).**
+>
+> - **Corrección del código.** `run_experiment` pasará a `predict_windows` el
+>   `input_size` efectivo del modelo (168) en vez del defecto de 112, con un
+>   test de regresión. Solo afecta a runs futuros: los resultados oficiales de
+>   H-22/H-23 se generaron con el defecto (commits `facc77c` en validación y
+>   `cd4253d` en test) y no cambian.
+> - **Sensibilidad en test, una sola vez**, con el mismo análisis que H-28
+>   (WRMSSE por semilla y ensamble, Δ por nivel y bootstrap pareado A/B). Lo
+>   que se leerá del resultado quedó fijado **antes** de verlo: el veredicto de
+>   H₁ es el de H-23 y no cambia, porque es un análisis de robustez y no un
+>   segundo test confirmatorio. Si el IC 95% de B − A es enteramente positivo,
+>   el rechazo es robusto al defecto. Si contiene 0, se declara que el +24,4%
+>   puede deberse en parte al defecto y su magnitud se reporta como no
+>   robusta. Si B resulta mejor que A con IC enteramente negativo, se reporta
+>   como contradicción explícita y como limitación principal, sin
+>   reinterpretar H₁.
+> - **Presentación.** H-23 es el resultado principal de RQ1; H-28 (validación
+>   y test) va en una subsección de robustez que declara el defecto, cómo se
+>   detectó, cómo se cuantificó y su efecto en magnitud y signo.
+>
+> **Enmienda de alcance (D-32): se retira la API REST (S6) y, con ella,
+> RQ2/H₂. Solicito su aprobación.** Fue decisión del usuario por calendario: S6
+> debía cerrar hoy sin haber empezado y S7 (escritura, 14-oct a 3-nov) no
+> admite más retraso. La API no aporta evidencia a RQ1 ni a la reconciliación,
+> que son el núcleo de la disertación. Se aplica el mismo procedimiento que en
+> D-22 (Census):
+>
+> - **Se retira:** el entregable (2) (API FastAPI con p95 < 200 ms, Docker y
+>   locust), el sprint S6, la capa E5 Serving y la pregunta RQ2 con su
+>   hipótesis H₂ (p95 < 200 ms y T_rep < 4 h). `src/api/` se eliminó y
+>   `fastapi`, `uvicorn` y `locust` salen del entorno.
+> - **Se mantiene:** la reproducibilidad como propiedad documentada (Makefile,
+>   semillas fijas, tests con cobertura > 80%, artefactos versionados,
+>   centinelas y los tiempos ya medidos en el servidor), no como hipótesis
+>   contrastada. No se mide T_rep nuevo. "End-to-end" se lee como datos →
+>   features → modelos → evaluación → reconciliación.
+> - **Cronograma:** S5 (cerrado) → S7 (escritura) → S8 (defensa); S6 queda como
+>   "Retirado (D-32)" sin renumerar.
+> - **Limitación a declarar:** no se evalúa la viabilidad operativa de
+>   inferencia en producción; queda como trabajo futuro.
 
 ## Novedades (4-oct-2026): bootstrap pareado, reproducibilidad y GPU
 
@@ -311,7 +353,8 @@ universidad, se creó además hoy la infraestructura de `docs/SERVIDOR.md`,
 
 ## 1. Objetivo y pregunta de investigación
 
-El proyecto diseña, implementa y evalúa un framework end-to-end reproducible para
+El proyecto diseña, implementa y evalúa un framework end-to-end reproducible (datos → features → modelos → evaluación →
+reconciliación, sin capa de serving, D-32) para
 predicción jerárquica de demanda minorista, usando el **M5 Walmart Dataset**
 (30.490 SKUs × 1.941 días, ~59 millones de observaciones) como benchmark de
 referencia en la literatura de forecasting jerárquico.
@@ -326,9 +369,10 @@ frente al mismo modelo sin dichas variables? (Alcance acotado a TFT el
 p < 0.05 (bootstrap pareado, B = 1.000). Formulación sin cambios; se acota el
 alcance de la comparación a TFT_A vs. TFT_B (antes también DeepAR, N-HiTS).
 
-Preguntas secundarias: viabilidad operativa del framework (API de inferencia
-con latencia p95 < 200 ms) y qué indicadores FRED aportan mayor poder
-predictivo incremental (mutual information / SHAP).
+Preguntas secundarias: ~~viabilidad operativa del framework (API de inferencia
+con latencia p95 < 200 ms)~~ (RQ2/H₂ retiradas el 13-oct-2026, D-32) y qué
+indicadores FRED aportan mayor poder predictivo incremental (mutual
+information / SHAP).
 
 ## 2. Alcance
 
@@ -349,8 +393,8 @@ predictivo incremental (mutual information / SHAP).
 - **Diseño experimental:** comparación controlada (config. A sin macro vs.
   config. B con macro) manteniendo constante la arquitectura, para aislar el
   efecto causal de las variables exógenas.
-- **Entregables finales:** repositorio reproducible en GitHub, API REST
-  (FastAPI) para inferencia, manuscrito de disertación (formato IMRyD,
+- **Entregables finales:** repositorio reproducible en GitHub, ~~API REST
+  (FastAPI) para inferencia~~ (retirada, D-32), manuscrito de disertación (formato IMRyD,
   60-80 páginas) y defensa oral.
 
 ## 3. Cronograma (9 sprints, 24 semanas — nominal)
@@ -362,8 +406,8 @@ predictivo incremental (mutual information / SHAP).
 | S2 | jul–ago 2026 | ✅ **Completado** (cierre real 13-sep-2026) | Feature engineering (lags, rolling stats, banderas, selección macro) |
 | S3 | ago 2026 | ✅ **Run completo ejecutado** (3-oct-2026); código completado 15-sep-2026, alcance recortado 26-sep-2026; **cierre formal pendiente** de bootstrap pareado y D-24 | Modelos baseline (`statsforecast`: SeasonalNaive; LightGBM) |
 | S4 | ago–sep 2026 | ✅ Técnicamente cerrado (8-oct-2026): gate de validación NO CUMPLE (B +27,5% peor que A, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23); pendiente de su validación; alcance acotado (26-sep-2026) | TFT (Config. A vs. B) — prueba de H1 |
-| S5 | sep 2026 | ✅ Ejecutado (12-oct-2026, H-27/H-28): BU gana en LightGBM A/B y TFT A, MinT-WLS en TFT B; pendiente su decisión sobre la sensibilidad H-25 en test | Reconciliación jerárquica |
-| S6 | sep–oct 2026 | ⬜ Pendiente | API REST y framework |
+| S5 | sep 2026 | ✅ Ejecutado (12-oct-2026, H-27/H-28): BU gana en LightGBM A/B y TFT A, MinT-WLS en TFT B; sensibilidad H-25 en test aprobada por el usuario (D-31), pendiente de su validación | Reconciliación jerárquica |
+| S6 | sep–oct 2026 | ➖ **Retirado (D-32)**, 13-oct-2026 | ~~API REST y framework~~ |
 | S7 | oct–nov 2026 | ⬜ Pendiente | Escritura de la disertación |
 | S8 | nov 2026 | ⬜ Pendiente | Defensa |
 
@@ -833,7 +877,7 @@ decisión.
 informe, ya resuelve parcialmente la opción 3 de abajo — el recorte de
 alcance en S3 (baselines) y S4 (Deep Learning) se ejecutó directamente, sin
 esperar a esta decisión. Lo que sigue sin resolverse es la fecha de fin de
-S8 y si corresponde además recortar alcance en S5/S6.
+S8 y si corresponde además recortar alcance en S5/S6 (**actualización 13-oct:** S6 se retiró, D-32).
 
 El cronograma original asigna a S3–S8 una duración conjunta de **17 semanas**
 (S3: 3, S4: 3, S5: 3, S6: 2, S7: 3, S8: 3), con fin nominal de S8 el
@@ -860,13 +904,13 @@ seguimos son las opciones concretas para que usted decida:
 1. **Comprimir S3–S8 a las ~10 semanas restantes**, manteniendo el fin nominal
    (24-nov-2026). Requiere paralelizar sprints que hoy son secuenciales (p.
    ej. empezar la escritura de metodología de S7 en paralelo con S4/S5) o
-   recortar alcance (menos modelos de reconciliación, API mínima en vez de
-   framework completo en S6).
+   recortar alcance (menos modelos de reconciliación, ~~API mínima en vez de
+   framework completo en S6~~ — S6 retirado, D-32).
 2. **Correr el fin de S8 ~7 semanas** (lo ya perdido en S1–S2), a
    ~12-ene-2027, manteniendo las 17 semanas de duración de S3–S8 sin recortar
    alcance ni paralelizar.
 3. **Combinación:** recortar alcance en 1-2 sprints (los candidatos naturales
-   son S6, API REST — podría reducirse a un servicio mínimo — y S5,
+   son ~~S6, API REST — podría reducirse a un servicio mínimo~~ (retirado, D-32) y S5,
    limitando la reconciliación jerárquica a MinT-OLS/WLS sin Bottom-up/
    Top-down como comparación completa) y correr el fin de S8 una fracción
    menor, p. ej. 3-4 semanas en vez de 7.

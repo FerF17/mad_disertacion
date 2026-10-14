@@ -54,6 +54,7 @@ _TINY_PARAMS: dict = {
     "early_stop_patience_steps": 2,
 }
 
+
 @pytest.fixture(autouse=True)
 def _no_real_tuned_file(monkeypatch, tmp_path_factory):
     """Un `results/tuning/tft_best_params.json` real no debe alterar estos tests."""
@@ -613,3 +614,35 @@ class TestTestSplit:
             assert futr_df["ds"].min() == origin_date + timedelta(days=1)
             assert futr_df["ds"].n_unique() == M5_FORECAST_HORIZON
             assert "y" not in futr_df.columns
+
+
+# ─── (h) H-25/D-31: input_size del modelo entrenado ────────────────────────────
+
+
+class _StopAfterPredict(Exception):
+    """Corta `run_experiment` justo tras llamar a `predict_windows`."""
+
+
+class TestPredictInputSize:
+    def test_run_experiment_forwards_trained_model_input_size(self, monkeypatch):
+        # Regresión H-25: antes `run_experiment` no pasaba `input_size` y
+        # `predict_windows` usaba el defecto de `TFT_PARAMS` (112) con un modelo
+        # entrenado a 168. Sin GPU ni entrenamiento real.
+        nf = SimpleNamespace(models=[SimpleNamespace(input_size=168)])
+        seen: dict = {}
+
+        def _spy(nf_, config, windows, **kwargs):
+            seen.update(kwargs)
+            raise _StopAfterPredict
+
+        monkeypatch.setattr(tft, "TFT_PARAMS", {**tft.TFT_PARAMS, "input_size": 112})
+        monkeypatch.setattr(tft, "fit", lambda *a, **k: (nf, {"peak_ram_mb": 0.0}))
+        monkeypatch.setattr(tft, "predict_windows", _spy)
+        with pytest.raises(_StopAfterPredict):
+            tft.run_experiment("A", seed=1)
+        assert seen["input_size"] == 168
+
+    def test_model_input_size_rejects_missing_value(self):
+        nf = SimpleNamespace(models=[SimpleNamespace()])
+        with pytest.raises(tft.TftError):
+            tft._model_input_size(nf)

@@ -398,11 +398,19 @@ oficiales en `data/processed/forecasts/` (`lgbm_{A,B}_tweedie_{val,test}`,
 | `make reconcile-test` | Hecho (una sola vez); centinela `results/reconciliation_test.csv` creado | 1.213 s en total; AutoETS 854 s (× 5 orígenes); 5–37 s por modelo y estrategia |
 | Notebook 07 | Ejecutado en el servidor | (sin medir aquí) |
 | `make tft-h25` (val) | Hecho; 12 modelos repredichos con `input_size=168` | ~150 s por modelo en la predicción de las 13 ventanas (p. ej. `[B s3] predicción H-25 en 148.5s`) |
-| `make tft-h25-test` | **Pendiente de decisión del director** (H-25/H-28) | — |
+| `make tft-h25-test` | **Aprobado por el usuario (D-31); pendiente de correr una vez en el servidor** (validación del director pendiente) | ~6–8 min estimados |
 
 **No volver a correr `make reconcile-test`:** el centinela existe y repetirlo
 rompe la evaluación única (solo con `FORCE=1` y una decisión explícita).
-`make tft-h25-test` no se corre hasta que el director decida.
+`make tft-h25-test` está aprobado (D-31) y se corre **una sola vez**, con la
+lectura preregistrada de D-31 punto 3 (análisis de robustez; el veredicto de H₁
+es el de H-23). La corrección de `predict_windows` en `src/` se aplica en
+paralelo y solo afecta a runs futuros; para reproducir H-22/H-23 usar los
+commits `facc77c` (val) y `cd4253d` (test).
+
+> **Enmienda D-32 (13-oct-2026):** se retira la API REST (S6) y RQ2/H₂; este
+> documento no cubre serving. Los tiempos medidos aquí son la evidencia
+> documental de reproducibilidad (no se mide T_rep nuevo).
 
 ```bash
 tmux new -s s5
@@ -419,7 +427,7 @@ N_JOBS=16 make reconcile-test
 
 # 3) Sensibilidad H-25 (independiente de 1-2; una GPU libre, ver nvidia-smi):
 GPU_IDS="0" make tft-h25
-GPU_IDS="0" make tft-h25-test       # solo si el usuario/director lo aprueba (D-30, punto 8)
+GPU_IDS="0" make tft-h25-test       # aprobado por el usuario (D-31); correr una sola vez
 
 # 4) Notebook 07 (después de 04 y 05; CPU, ~30–45 min):
 jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=10800 notebooks/07_reconciliation.ipynb

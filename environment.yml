@@ -71,12 +71,8 @@ dependencies:
     # Experiment tracking
     - mlflow==3.15.1
 
-    # API REST + serving
-    - fastapi==0.141.1
-    - "uvicorn[standard]==0.52.1"
+    # Validación de esquemas
     - pydantic==2.13.4
-    - httpx==0.28.1              # cliente HTTP para tests de la API
-    - locust==2.46.3             # benchmark de latencia (S6)
 
     # Datos externos
     - kaggle==2.2.4

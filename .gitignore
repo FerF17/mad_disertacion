@@ -92,6 +92,8 @@ results/tuning/*
 !results/bootstrap_reconciliation_test.json
 !results/h25_sensitivity_val.csv
 !results/h25_bootstrap_val.json
+!results/h25_sensitivity_test.csv
+!results/h25_bootstrap_test.json
 figures/*
 !figures/.gitkeep
 !figures/reconciliation_heatmap_val.png

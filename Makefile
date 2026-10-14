@@ -124,7 +124,6 @@ check-env:
 	@$(PYTHON) -c "import neuralforecast; print(f'  neuralforecast:     {neuralforecast.__version__}')"
 	@$(PYTHON) -c "import mlflow; print(f'  mlflow:             {mlflow.__version__}')"
 	@$(PYTHON) -c "import lightgbm as lgb; print(f'  lightgbm:           {lgb.__version__}')"
-	@$(PYTHON) -c "import fastapi; print(f'  fastapi:            {fastapi.__version__}')"
 	@$(PYTHON) -c "import pandera; print(f'  pandera:            {pandera.__version__}')"
 	@$(PYTHON) -c "import fredapi; print(f'  fredapi:            {fredapi.__version__}')"
 	@echo "  ✓ Verificación completa."

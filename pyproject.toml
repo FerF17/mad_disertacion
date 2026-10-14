@@ -77,7 +77,6 @@ source = ["src"]
 omit = [
     "tests/*",
     "*/site-packages/*",
-    "src/api/main.py",        # testeado con locust, no con pytest
 ]
 # Nota (S1): download_m5.py y etl_fred.py estaban excluidos aquí "porque
 # requieren el dataset real y llamadas a la API". La exclusión inflaba la

@@ -2469,6 +2469,76 @@ consumido) y **H-28** (sensibilidad H-25 en validación).
 
 ---
 
+## D-31 · Cierre de H-25: corrección en `src/` y sensibilidad en test preregistrada
+
+**Sprint S5 (2026-10-13) · Decisión del usuario, preregistrada antes de
+correr `make tft-h25-test`** (pendiente de validación del director)
+
+1. **Corrección del código.** `run_experiment` (`src/models/tft.py`) pasa a
+   `predict_windows` el `input_size` efectivo del modelo entrenado, en vez de
+   dejar el valor por defecto de `TFT_PARAMS` (112). Un test de regresión
+   comprueba que la historia que llega a la predicción tiene la longitud del
+   `input_size` del modelo.
+   - **Solo afecta a runs futuros.** Los resultados oficiales de H-22/H-23 se
+     generaron con el defecto, en los commits `facc77c` (val) y `cd4253d`
+     (test). Para reproducirlos bit a bit hay que usar esos commits.
+   - `src/models/tft_repredict.py` ya fijaba `input_size=168` y no cambia.
+2. **Sensibilidad H-25 en test: se corre una sola vez** (`make tft-h25-test`,
+   centinela `results/h25_sensitivity_test.csv`), con el mismo análisis que
+   H-28: WRMSSE por semilla y ensamble, Δ por nivel y bootstrap pareado A/B
+   (D-25, 1.000 réplicas, semilla 42).
+3. **Lectura fijada antes de ver el resultado.** El veredicto de H₁ es el de
+   H-23 y **no cambia** con esta sensibilidad, que es un análisis de
+   robustez y no un segundo test confirmatorio.
+   - Si el IC 95% de B − A queda **enteramente positivo**, el rechazo de H₁ es
+     robusto al defecto.
+   - Si el IC **contiene 0**, se declara que el daño en test puede deberse en
+     parte al defecto: H₁ sigue rechazada formalmente (H-23), pero la magnitud
+     del +24,4% se reporta como no robusta.
+   - Si **B es mejor que A** con IC enteramente negativo, se reporta como
+     contradicción explícita entre el resultado preregistrado y la
+     sensibilidad, y como limitación principal. No se reinterpreta H₁.
+4. **Presentación en la disertación.** H-23 es el resultado principal de RQ1.
+   H-28 (val y test) va en una subsección de robustez, que declara el defecto,
+   cómo se detectó, cómo se cuantificó y su efecto sobre la magnitud y el
+   signo.
+
+---
+
+## D-32 · Enmienda de alcance: se retira la API REST (S6) y, con ella, RQ2/H₂
+
+**Sprint S6 (2026-10-13) · Decisión del usuario por calendario** (enmienda
+pendiente de aprobación del director; mismo procedimiento que D-22)
+
+**Qué se retira.** El entregable (2) del plan (API REST FastAPI con latencia
+p95 < 200 ms, Docker y benchmark con locust), el sprint S6 completo y la
+pregunta de diseño RQ2 con su hipótesis H₂ (latencia p95 < 200 ms y tiempo
+de reproducción completa < 4 h).
+
+**Por qué.** S6 debía cerrar el 2026-10-13 sin haber empezado, y S7
+(escritura, 14-oct a 3-nov) no admite más retraso. La API no aporta evidencia
+a RQ1 ni a la reconciliación (S5), que son el núcleo de la disertación. Por
+tanto, se prioriza escribir con los resultados ya cerrados (S1–S5).
+
+**Qué se mantiene.** El carácter **reproducible** del framework se sostiene
+como propiedad documentada, no como hipótesis contrastada: pipeline con
+Makefile, semillas fijas, tests (cobertura > 80%), artefactos versionados,
+centinelas de test y los tiempos de cómputo ya medidos en el servidor
+(`docs/SERVIDOR.md`). No se hace ninguna medición nueva de T_rep.
+
+**Consecuencias.**
+- `src/api/` se elimina. `fastapi`, `uvicorn` y `locust` salen de
+  `environment.yml`, y `src/api/main.py`, de la configuración de cobertura.
+- El título y los objetivos que hablan de un framework "end-to-end" se leen
+  como pipeline de datos → features → modelos → evaluación → reconciliación,
+  sin capa de serving.
+- El cronograma pasa a S5 (cerrado) → S7 (escritura) → S8 (defensa). S6
+  queda marcado como "Retirado (D-32)" y no se renumera.
+- Limitación a declarar en la disertación: no se evalúa la viabilidad
+  operativa de inferencia en producción. Queda como trabajo futuro.
+
+---
+
 ## Referencias cruzadas con la matriz de riesgos
 
 | Riesgo | Estado tras S1 | Actualización S2 | Actualización S3 | Actualización S3 (run full, 2026-10-03) |

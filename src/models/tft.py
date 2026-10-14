@@ -30,6 +30,10 @@ filtrar, igual que LightGBM) y `futr_df` = exógenas de `T+1..T+28`. Un assert
 (`tft_data.assert_no_future_in_history`) garantiza que ningún `y` posterior a
 `T` entra en `df`. `start_padding_enabled=True` permite a las series con
 historia menor que `input_size` (altas de 2015) ser pronosticadas.
+`run_experiment` pasa el `input_size` REAL del modelo entrenado (tuneado, 168),
+no el defecto de `TFT_PARAMS` (112): con el defecto, `neuralforecast` rellenaba
+con ceros los 56 días de entrada que faltaban (H-25, corregido en D-31; los
+resultados H-22/H-23 se generaron con el defecto).
 
 Pérdida MSE, no MAE
 --------------------
@@ -802,6 +806,22 @@ def fit(
 # ─── Predicción ─────────────────────────────────────────────────────────────────
 
 
+def _model_input_size(nf: object) -> int:
+    """`input_size` efectivo del modelo ajustado (`nf.models[0].input_size`).
+
+    Es la fuente más robusta: es el valor con el que el modelo entrenó y con el
+    que `neuralforecast` recorta la entrada al predecir, sin depender de que
+    `TFT_PARAMS` o el JSON tuneado no hayan cambiado desde el `fit` (H-25/D-31).
+
+    Raises:
+        TftError: si el modelo no expone un `input_size` entero positivo.
+    """
+    size = getattr(nf.models[0], "input_size", None)
+    if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
+        raise TftError(f"El modelo ajustado no expone un input_size válido: {size!r}.")
+    return size
+
+
 def predict_windows(
     nf: object,
     config: str,
@@ -828,8 +848,13 @@ def predict_windows(
         config: `"A"` o `"B"`.
         windows: ventanas a predecir (típicamente `splits.validation_windows()`).
         dev: si es `True`, usa el feature store de desarrollo.
-        input_size: longitud de historia por predicción; por defecto el
-            `input_size` de `TFT_PARAMS`.
+        input_size: longitud de historia por predicción. Por defecto el
+            `input_size` de `TFT_PARAMS` (112), que NO coincide con el del
+            modelo si éste se entrenó con un valor tuneado (168): los
+            llamadores con un modelo entrenado o cargado DEBEN pasar el
+            `input_size` del modelo (`nf.models[0].input_size`); de lo
+            contrario `neuralforecast` rellena con ceros la historia que falta
+            (H-25/D-31).
         split: `"val"` (default; `windows` de validación) o `"test"`.
 
     Returns:
@@ -1010,7 +1035,16 @@ def run_experiment(
     nf, meta = fit(config, seed, dev=dev, max_steps=max_steps, split=split)
 
     t0 = time.perf_counter()
-    forecasts = predict_windows(nf, config, windows, dev=dev, split=split)
+    # H-25/D-31: la historia por ventana debe tener el `input_size` con que se
+    # entrenó el modelo (tuneado, 168), no el defecto de `TFT_PARAMS` (112).
+    forecasts = predict_windows(
+        nf,
+        config,
+        windows,
+        dev=dev,
+        input_size=_model_input_size(nf),
+        split=split,
+    )
     predict_seconds = time.perf_counter() - t0
     if not baseline_lgbm.verify_forecasts(forecasts, windows):
         raise TftError(

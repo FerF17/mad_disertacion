@@ -3,7 +3,7 @@
 **Disertación de Maestría en Ciencia de Datos**
 
 Marco de predicción jerárquica de demanda con integración de variables macroeconómicas
-exógenas (FRED API): un framework end-to-end reproducible sobre el M5 Walmart Dataset.
+exógenas (FRED API): un framework end-to-end reproducible (datos → features → modelos → evaluación → reconciliación) sobre el M5 Walmart Dataset.
 
 ---
 
@@ -24,8 +24,8 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 | S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado | Feature Engineering |
 | S3     | 29 Jul–18 Ago    | ✅ Completado (run completo 2026-10-03; gate NO CUMPLE → null finding R04; cierre formal pendiente de bootstrap/D-24) | Modelos Baseline |
 | S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; LightGBM también peor con macro en test, +4,4%/+2,5%, significativo; diagnóstico de H-22 hecho en H-24: hipótesis parcialmente apoyada en validación, no sostenida en test; notebooks 04/04b/05/06 ejecutados en el servidor el 2026-10-11 (04/05/06 autocontenidos sobre FOODS_3, D-29): el daño de la macro al TFT se reproduce en dev, val +26,6% / test +3,3%, H-26; H-25 confirmado: el run full predijo con 112 días de historia; pendiente: validación del director) | TFT (Config. A vs B)                 |
-| S5     | 09–29 Sep        | ✅ Ejecutado (2026-10-12 en el servidor, commit `37c90cb`; H-27/H-28): BU gana en LightGBM A/B y TFT A (WRMSSE val 0,6539 / 0,6657 / 0,7362) y MinT-WLS en TFT B (0,8187); mismo orden en test; la brecha A/B del TFT baja de +27,5% a <1% con reconciliación, pero B reconciliado sigue peor que A-BU (+11,2% val); sensibilidad H-25 en validación: la brecha baja de +27,5% a +11,2% repredicha con 168 días (B sigue peor, H₁ sin cambio); pendiente: decisión del director sobre `make tft-h25-test` y `predict_windows` | Reconciliación Jerárquica            |
-| S6     | 30 Sep–13 Oct    | ⬜ Pendiente    | API REST + Framework                 |
+| S5     | 09–29 Sep        | ✅ Ejecutado (2026-10-12 en el servidor, commit `37c90cb`; H-27/H-28): BU gana en LightGBM A/B y TFT A (WRMSSE val 0,6539 / 0,6657 / 0,7362) y MinT-WLS en TFT B (0,8187); mismo orden en test; la brecha A/B del TFT baja de +27,5% a <1% con reconciliación, pero B reconciliado sigue peor que A-BU (+11,2% val); sensibilidad H-25 en validación: la brecha baja de +27,5% a +11,2% repredicha con 168 días (B sigue peor, H₁ sin cambio); D-31: corrección de `predict_windows` en `src/` para runs futuros y `make tft-h25-test` aprobado por el usuario, pendiente de correr una vez en el servidor; pendiente: validación del director | Reconciliación Jerárquica            |
+| S6     | 30 Sep–13 Oct    | ➖ Retirado (D-32) | ~~API REST + Framework~~             |
 | S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
 | S8     | 04–24 Nov        | ⬜ Pendiente    | Defensa                              |
 
@@ -33,6 +33,8 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 > 13-sep-2026, no el 28-jul-2026 — ~7 semanas de retraso). Ver
 > [docs/INFORME_AVANCE_DIRECTOR.md](docs/INFORME_AVANCE_DIRECTOR.md) para el
 > re-baseline de S3–S8 sometido a decisión del director.
+>
+> **Enmienda de alcance (13-oct-2026, D-32):** se retira la API REST (S6) y, con ella, RQ2/H₂ (pendiente de aprobación del director). "End-to-end" se lee como datos → features → modelos → evaluación → reconciliación; la reproducibilidad se documenta, no se contrasta como hipótesis.
 
 ### Lo que existe hoy
 
@@ -233,8 +235,7 @@ hierarchical-demand-forecasting/
 │   │   └── catalog.py          #   Genera docs/feature_catalog.md desde el registro
 │   ├── models/                 # SeasonalNaive, LightGBM (S3); TFT Config A vs B (S4, cerrado técnicamente: H₁ rechazada, H-23)
 │   ├── evaluation/             # WRMSSE, RMSSE, bootstrap paired test, diagnóstico macro_shift (H-24)
-│   ├── reconciliation/         # S5 (D-30): bases AutoETS L1–L11 (base_ets.py) y Base/BU/TD/MinT-OLS/WLS (hierarchical_reconciliation.py)
-│   └── api/                    # FastAPI REST service (Sprint S6)
+│   └── reconciliation/         # S5 (D-30): bases AutoETS L1–L11 (base_ets.py) y Base/BU/TD/MinT-OLS/WLS (hierarchical_reconciliation.py)
 ├── notebooks/                  # Análisis exploratorios y experimentos
 │   ├── 00_eda_initial.ipynb            # S0 — EDA inicial
 │   ├── 02_eda_macro_correlation.ipynb  # S2 — MI/CCF, prewhitening, MSTL agregado
