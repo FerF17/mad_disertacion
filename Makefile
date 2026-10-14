@@ -8,6 +8,14 @@ PYTHON         = python
 PYTEST         = pytest
 SRC_DIRS       = src tests
 
+# Intérprete de los scripts .sh. En Windows, `bash` suele resolver al lanzador de
+# WSL (sin distro instalada falla); se usa Git Bash. Sobrescribible: make SH_BIN=...
+ifeq ($(OS),Windows_NT)
+SH_BIN ?= C:/Program Files/Git/bin/bash.exe
+else
+SH_BIN ?= bash
+endif
+
 .PHONY: all setup update-env test test-cov lint format clean \
         check-env data data-m5 data-fred data-check mlflow-ui help \
         server-setup server-run server-pack import-results \
@@ -306,11 +314,11 @@ GPU_IDS ?=
 
 tft:
 	@echo "  → TFT completo (cola paralela, N_GPUS=$(N_GPUS), MAX_PARALLEL=$(MAX_PARALLEL), semillas [$(TFT_SEEDS)])..."
-	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) GPU_IDS="$(GPU_IDS)" SEEDS="$(TFT_SEEDS)" bash scripts/server/run_tft.sh val
+	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) GPU_IDS="$(GPU_IDS)" SEEDS="$(TFT_SEEDS)" "$(SH_BIN)" scripts/server/run_tft.sh val
 
 tft-test:
 	@echo "  → TFT en TEST (D-21; N_GPUS=$(N_GPUS), MAX_PARALLEL=$(MAX_PARALLEL))..."
-	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) GPU_IDS="$(GPU_IDS)" SEEDS="$(TFT_SEEDS)" bash scripts/server/run_tft.sh test
+	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) GPU_IDS="$(GPU_IDS)" SEEDS="$(TFT_SEEDS)" "$(SH_BIN)" scripts/server/run_tft.sh test
 
 tft-gate:
 	@echo "  → [GATE CRITICO] y bootstrap TFT vs LightGBM en validación..."
@@ -336,16 +344,16 @@ N_GPUS ?= 4
 
 tft-tune:
 	@echo "  → HPO del TFT con Optuna ($(N_GPUS) worker(s), FOODS_3, Config. A)..."
-	@N_GPUS=$(N_GPUS) bash scripts/server/tune_tft.sh
+	@N_GPUS=$(N_GPUS) "$(SH_BIN)" scripts/server/tune_tft.sh
 
 # H-25: analisis de sensibilidad (no sustituye a los pronosticos oficiales); 6 predicciones por split.
 tft-h25:
 	@echo "  → H-25: re-prediccion del TFT con input_size=168 (val)..."
-	@GPU_IDS="$(GPU_IDS)" bash scripts/server/run_h25.sh val
+	@GPU_IDS="$(GPU_IDS)" "$(SH_BIN)" scripts/server/run_h25.sh val
 
 tft-h25-test:
 	@echo "  → H-25 en TEST (D-21; --allow-test)..."
-	@GPU_IDS="$(GPU_IDS)" bash scripts/server/run_h25.sh test
+	@GPU_IDS="$(GPU_IDS)" "$(SH_BIN)" scripts/server/run_h25.sh test
 
 tft-tune-summary:
 	@echo "  → Resumiendo el estudio de Optuna del TFT..."
@@ -360,15 +368,15 @@ TARBALL ?=
 
 server-setup:
 	@echo "  → Preparando el entorno en el servidor universitario..."
-	@bash scripts/server/setup_env.sh
+	@"$(SH_BIN)" scripts/server/setup_env.sh
 
 server-run:
 	@echo "  → Ejecutando el pipeline en el servidor (STAGE=$(STAGE))..."
-	@bash scripts/server/run_pipeline.sh $(STAGE)
+	@"$(SH_BIN)" scripts/server/run_pipeline.sh $(STAGE)
 
 server-pack:
 	@echo "  → Empaquetando resultados del servidor..."
-	@bash scripts/server/pack_results.sh
+	@"$(SH_BIN)" scripts/server/pack_results.sh
 
 import-results:
 ifeq ($(TARBALL),)
@@ -376,7 +384,7 @@ ifeq ($(TARBALL),)
 	@exit 1
 endif
 	@echo "  → Importando resultados desde $(TARBALL)..."
-	@bash scripts/import_results.sh $(TARBALL)
+	@"$(SH_BIN)" scripts/import_results.sh $(TARBALL)
 
 # ─── Reconciliación jerárquica (S5, D-30) ────────────────────────────────────
 # Cómputo pesado (AutoETS en 12.350 series x 18 orígenes, MinT sobre 42.840
@@ -385,19 +393,19 @@ N_JOBS ?= 16
 
 reconcile-ets:
 	@echo "  → Bases AutoETS de L1-L11 en validación (N_JOBS=$(N_JOBS))..."
-	@N_JOBS=$(N_JOBS) bash scripts/server/run_reconcile.sh val ets
+	@N_JOBS=$(N_JOBS) "$(SH_BIN)" scripts/server/run_reconcile.sh val ets
 
 reconcile-ets-test:
 	@echo "  → Bases AutoETS de L1-L11 en TEST (D-21; --allow-test; N_JOBS=$(N_JOBS))..."
-	@N_JOBS=$(N_JOBS) bash scripts/server/run_reconcile.sh test ets
+	@N_JOBS=$(N_JOBS) "$(SH_BIN)" scripts/server/run_reconcile.sh test ets
 
 reconcile:
 	@echo "  → Reconciliación jerárquica en validación (bases ETS + 4 modelos x 6 estrategias)..."
-	@N_JOBS=$(N_JOBS) bash scripts/server/run_reconcile.sh val
+	@N_JOBS=$(N_JOBS) "$(SH_BIN)" scripts/server/run_reconcile.sh val
 
 reconcile-test:
 	@echo "  → Reconciliación jerárquica en TEST (D-21/D-30; centinela results/reconciliation_test.csv)..."
-	@N_JOBS=$(N_JOBS) bash scripts/server/run_reconcile.sh test
+	@N_JOBS=$(N_JOBS) "$(SH_BIN)" scripts/server/run_reconcile.sh test
 
 reconcile-check:
 	@echo "  → Verificando los artefactos de la reconciliación (validación)..."
