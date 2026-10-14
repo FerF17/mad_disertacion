@@ -46,7 +46,8 @@
 > con ceros los 56 días restantes. Afecta por igual a A y B, y en dev no
 > explica la brecha de validación. Hay preparado un análisis de sensibilidad
 > que vuelve a predecir desde los modelos guardados, sin reentrenar, y
-> requiere su aprobación para aplicarlo al test.
+> requería su aprobación para aplicarlo al test (decidido y ejecutado después:
+> ver D-31 y el resultado 4 más abajo).
 >
 > **S5 (reconciliación jerárquica).** Arrancó el 11-oct con un diseño
 > preregistrado antes de ver resultados (D-30), que somete a su validación:
@@ -60,7 +61,7 @@
 > - La estrategia se elige en validación, y el test se evalúa una sola vez,
 >   con centinela propio y como análisis secundario que no sustituye a H₁.
 >
-> El código está listo y probado (694 tests, 83,45% de cobertura). El cómputo
+> El código está listo y probado (694 tests, 83,45% de cobertura el 11-oct; 696 y 83,47% desde el 14-oct). El cómputo
 > se ejecutó en el servidor el 12-oct (ver la actualización del 13-oct).
 
 > **Actualización (13-oct-2026): S5 ejecutado en el servidor.**
@@ -69,10 +70,13 @@
 > (validación, 2.677 s) y `make reconcile-test` (una sola vez, 1.213 s) con el
 > diseño preregistrado en D-30; BU reproduce el WRMSSE de los parquets
 > oficiales en los 4 modelos y los 2 splits (diferencia < 1e-9). (ii) El
-> notebook 07 sobre `FOODS_3`. (iii) La sensibilidad de H-25 **solo en
-> validación** (`make tft-h25`): los 12 TFT guardados se volvieron a predecir
+> notebook 07 sobre `FOODS_3`. (iii) La sensibilidad de H-25 en
+> validación (`make tft-h25`): los 12 TFT guardados se volvieron a predecir
 > con `input_size=168`, sin reentrenar. El centinela de test de S5 existe: el
-> test de S5 está consumido. Detalle en H-27 y H-28 de `DECISIONS.md`.
+> test de S5 está consumido. (iv) **14-oct, commit `9759b0b`:** la misma
+> sensibilidad en test (`make tft-h25-test`, una sola vez, bajo D-31; centinela
+> `results/h25_sensitivity_test.csv` creado). Detalle en H-27 y H-28 de
+> `DECISIONS.md`.
 >
 > **Resultado 1: BU gana en tres de los cuatro modelos.** WRMSSE de 12
 > niveles (M5 completo):
@@ -134,6 +138,24 @@
 > enteramente positivo. Esto corrige la lectura de H-26 para el M5 completo
 > (en dev, con la historia corregida, la brecha era +26,6%).
 >
+> **Resultado 4: sensibilidad de H-25 en test 2016 (ejecutada el 14-oct, una
+> sola vez, D-31).** Con 168 días, ninguna serie tiene relleno en test:
+>
+> | WRMSSE test | Oficial (112 d) | Repredicho (168 d) | Cambio |
+> |---|---:|---:|---:|
+> | TFT A | 0,7068 | 0,6567 | −7,1% |
+> | TFT B | 0,8793 | 0,6983 | −20,6% |
+> | Brecha B − A | +0,1725 (+24,4%) | +0,0416 (+6,3%) | IC 95% [+0,036; +0,047] |
+>
+> d_z pasa de 0,41 a 0,23 y p = 1,000. H-25 explica ~76% de la brecha de test
+> (~60% en validación). La brecha sigue concentrada en L1–L9 (+0,043–0,071
+> frente a +0,004–0,014 en L10–L12). **Lectura preregistrada (D-31, punto 3):
+> el IC de B − A queda enteramente positivo, así que el rechazo de H₁ es
+> robusto al defecto.** Lo que no es robusto es la magnitud: el +24,4% de H-23
+> queda en +6,3% sin el relleno, y así se reportará en la disertación.
+> Efecto colateral descriptivo: TFT A repredicho queda a +1,6% de LightGBM A
+> tweedie en test (0,6567 frente a 0,6461), no a +9,4%.
+>
 > **Conclusión.** (1) Con bases agregadas estadísticas (AutoETS), la
 > reconciliación no mejora a modelos de ML globales entrenados en la hoja: su
 > suma bottom-up ya es mejor en los agregados; MinT-WLS es la mejor estrategia
@@ -141,35 +163,38 @@
 > reconciliación no rescata el efecto de la macro: neutraliza la brecha A/B
 > solo porque reemplaza los agregados de ambos brazos por los mismos. (3) El
 > veredicto de H₁ (H-23) no cambia: B sigue peor que A, también tras corregir
-> H-25 (en validación).
+> H-25 (en validación, +11,2%, y en test, +6,3%, ambos con IC enteramente
+> positivo).
 >
 > **Limitaciones.** (a) Las bases agregadas son solo AutoETS (D-30); con
 > bases de ML por nivel el resultado podría ser otro, pero queda fuera del
 > alcance preregistrado. (b) `wls_var`/`mint_shrink` están excluidos (D-30,
 > punto 3). (c) H-27 usa los pronósticos oficiales del TFT, con 112 días de
-> historia. (d) La sensibilidad de H-25 está solo en validación; el test se
-> correrá una vez bajo D-31. (e) El dev (`FOODS_3`, notebook 07) coincide con el full en el
+> historia. (d) La sensibilidad de H-25 se hizo en validación y en test (una
+> sola vez, D-31), pero H-27 sigue usando los pronósticos oficiales. (e) El dev (`FOODS_3`, notebook 07) coincide con el full en el
 > signo en validación (19 de 20 combinaciones) pero solo en 10 de 20 en test,
 > la misma inversión dependiente del periodo de H-26. (f) El contraste
 > "mejor estrategia de B frente a mejor de A" es descriptivo, y los 32
 > contrastes A/B no llevan corrección por multiplicidad.
 >
-> **Decisiones sobre H-25 (D-31): ya tomadas por el usuario, pendientes de su
-> validación.** Sustituyen a las tres consultas que figuraban aquí:
+> **Decisiones sobre H-25 (D-31): tomadas por el usuario y ya ejecutadas;
+> solicito su validación.** Sustituyen a las tres consultas que figuraban aquí:
 >
-> 1. Se corre **una sola vez** la sensibilidad de H-25 en test
+> 1. La sensibilidad de H-25 en test se corrió **una sola vez** el 14-oct
 >    (`make tft-h25-test`, centinela `results/h25_sensitivity_test.csv`).
-> 2. Se corrige `predict_windows` en `src/` para futuros runs.
+> 2. `predict_windows` se corrigió en `src/` para futuros runs (commit
+>    `9759b0b`; 696 tests, 83,47% de cobertura).
 > 3. En la disertación, H-23 es el resultado principal de RQ1 y H-28 va como
 >    robustez.
 >
-> Además sigue pendiente su validación de D-24/H-22..H-28/D-30/D-31/D-32.
+> Sigue pendiente su validación de D-24/H-22..H-28/D-30/D-31. La enmienda D-32
+> ya fue aceptada por usted (13-oct).
 >
 > **D-31 en detalle (13-oct-2026).**
 >
-> - **Corrección del código.** `run_experiment` pasará a `predict_windows` el
+> - **Corrección del código.** `run_experiment` pasa a `predict_windows` el
 >   `input_size` efectivo del modelo (168) en vez del defecto de 112, con un
->   test de regresión. Solo afecta a runs futuros: los resultados oficiales de
+>   test de regresión (aplicado en `9759b0b`). Solo afecta a runs futuros: los resultados oficiales de
 >   H-22/H-23 se generaron con el defecto (commits `facc77c` en validación y
 >   `cd4253d` en test) y no cambian.
 > - **Sensibilidad en test, una sola vez**, con el mismo análisis que H-28
@@ -181,13 +206,15 @@
 >   puede deberse en parte al defecto y su magnitud se reporta como no
 >   robusta. Si B resulta mejor que A con IC enteramente negativo, se reporta
 >   como contradicción explícita y como limitación principal, sin
->   reinterpretar H₁.
+>   reinterpretar H₁. **Resultado:** se dio el primer caso (IC [+0,036;
+>   +0,047], enteramente positivo): el rechazo de H₁ es robusto al defecto y la
+>   magnitud se reporta corregida (+6,3%).
 > - **Presentación.** H-23 es el resultado principal de RQ1; H-28 (validación
 >   y test) va en una subsección de robustez que declara el defecto, cómo se
 >   detectó, cómo se cuantificó y su efecto en magnitud y signo.
 >
 > **Enmienda de alcance (D-32): se retira la API REST (S6) y, con ella,
-> RQ2/H₂. Solicito su aprobación.** Fue decisión del usuario por calendario: S6
+> RQ2/H₂. ACEPTADA por el director el 13-oct-2026.** Fue decisión del usuario por calendario: S6
 > debía cerrar hoy sin haber empezado y S7 (escritura, 14-oct a 3-nov) no
 > admite más retraso. La API no aporta evidencia a RQ1 ni a la reconciliación,
 > que son el núcleo de la disertación. Se aplica el mismo procedimiento que en
@@ -406,8 +433,8 @@ information / SHAP).
 | S2 | jul–ago 2026 | ✅ **Completado** (cierre real 13-sep-2026) | Feature engineering (lags, rolling stats, banderas, selección macro) |
 | S3 | ago 2026 | ✅ **Run completo ejecutado** (3-oct-2026); código completado 15-sep-2026, alcance recortado 26-sep-2026; **cierre formal pendiente** de bootstrap pareado y D-24 | Modelos baseline (`statsforecast`: SeasonalNaive; LightGBM) |
 | S4 | ago–sep 2026 | ✅ Técnicamente cerrado (8-oct-2026): gate de validación NO CUMPLE (B +27,5% peor que A, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23); pendiente de su validación; alcance acotado (26-sep-2026) | TFT (Config. A vs. B) — prueba de H1 |
-| S5 | sep 2026 | ✅ Ejecutado (12-oct-2026, H-27/H-28): BU gana en LightGBM A/B y TFT A, MinT-WLS en TFT B; sensibilidad H-25 en test aprobada por el usuario (D-31), pendiente de su validación | Reconciliación jerárquica |
-| S6 | sep–oct 2026 | ➖ **Retirado (D-32)**, 13-oct-2026 | ~~API REST y framework~~ |
+| S5 | sep 2026 | ✅ Ejecutado (12-oct-2026, H-27/H-28): BU gana en LightGBM A/B y TFT A, MinT-WLS en TFT B; sensibilidad H-25 en test ejecutada el 14-oct (D-31): brecha A/B +6,3%, rechazo de H₁ robusto; pendiente de su validación | Reconciliación jerárquica |
+| S6 | sep–oct 2026 | ➖ **Retirado (D-32)**, 13-oct-2026, aceptado por el director | ~~API REST y framework~~ |
 | S7 | oct–nov 2026 | ⬜ Pendiente | Escritura de la disertación |
 | S8 | nov 2026 | ⬜ Pendiente | Defensa |
 

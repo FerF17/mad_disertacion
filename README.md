@@ -24,7 +24,7 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 | S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado | Feature Engineering |
 | S3     | 29 Jul–18 Ago    | ✅ Completado (run completo 2026-10-03; gate NO CUMPLE → null finding R04; cierre formal pendiente de bootstrap/D-24) | Modelos Baseline |
 | S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; LightGBM también peor con macro en test, +4,4%/+2,5%, significativo; diagnóstico de H-22 hecho en H-24: hipótesis parcialmente apoyada en validación, no sostenida en test; notebooks 04/04b/05/06 ejecutados en el servidor el 2026-10-11 (04/05/06 autocontenidos sobre FOODS_3, D-29): el daño de la macro al TFT se reproduce en dev, val +26,6% / test +3,3%, H-26; H-25 confirmado: el run full predijo con 112 días de historia; pendiente: validación del director) | TFT (Config. A vs B)                 |
-| S5     | 09–29 Sep        | ✅ Ejecutado (2026-10-12 en el servidor, commit `37c90cb`; H-27/H-28): BU gana en LightGBM A/B y TFT A (WRMSSE val 0,6539 / 0,6657 / 0,7362) y MinT-WLS en TFT B (0,8187); mismo orden en test; la brecha A/B del TFT baja de +27,5% a <1% con reconciliación, pero B reconciliado sigue peor que A-BU (+11,2% val); sensibilidad H-25 en validación: la brecha baja de +27,5% a +11,2% repredicha con 168 días (B sigue peor, H₁ sin cambio); D-31: corrección de `predict_windows` en `src/` para runs futuros y `make tft-h25-test` aprobado por el usuario, pendiente de correr una vez en el servidor; pendiente: validación del director | Reconciliación Jerárquica            |
+| S5     | 09–29 Sep        | ✅ Ejecutado (2026-10-12 en el servidor, commit `37c90cb`; H-27/H-28): BU gana en LightGBM A/B y TFT A (WRMSSE val 0,6539 / 0,6657 / 0,7362) y MinT-WLS en TFT B (0,8187); mismo orden en test; la brecha A/B del TFT baja de +27,5% a <1% con reconciliación, pero B reconciliado sigue peor que A-BU (+11,2% val); sensibilidad H-25 repredicha con 168 días: la brecha A/B baja de +27,5% a +11,2% en validación y de +24,4% a +6,3% en test (IC 95% [+0,036; +0,047]; WRMSSE test A 0,6567, B 0,6983; `make tft-h25-test` corrido una vez el 2026-10-14, commit `9759b0b`); B sigue peor con IC enteramente positivo, así que el rechazo de H₁ es robusto al defecto (D-31), con la magnitud corregida; `predict_windows` corregido en `src/` para runs futuros; pendiente: validación del director | Reconciliación Jerárquica            |
 | S6     | 30 Sep–13 Oct    | ➖ Retirado (D-32) | ~~API REST + Framework~~             |
 | S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
 | S8     | 04–24 Nov        | ⬜ Pendiente    | Defensa                              |
@@ -34,7 +34,7 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 > [docs/INFORME_AVANCE_DIRECTOR.md](docs/INFORME_AVANCE_DIRECTOR.md) para el
 > re-baseline de S3–S8 sometido a decisión del director.
 >
-> **Enmienda de alcance (13-oct-2026, D-32):** se retira la API REST (S6) y, con ella, RQ2/H₂ (pendiente de aprobación del director). "End-to-end" se lee como datos → features → modelos → evaluación → reconciliación; la reproducibilidad se documenta, no se contrasta como hipótesis.
+> **Enmienda de alcance (13-oct-2026, D-32):** se retira la API REST (S6) y, con ella, RQ2/H₂ (aceptada por el director el 13-oct-2026). "End-to-end" se lee como datos → features → modelos → evaluación → reconciliación; la reproducibilidad se documenta, no se contrasta como hipótesis.
 
 ### Lo que existe hoy
 
@@ -51,7 +51,7 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 
 **Métricas verificadas:** reconstrucción completa del pipeline en **40 s**
 (criterio: < 30 min) · **0 fugas de look-ahead** en 59,2 M filas (macro y
-endógena) · **694 tests** · **83,45% de cobertura** (2026-10-11) · `features_final/`
+endógena) · **696 tests** · **83,47% de cobertura** (2026-10-14) · `features_final/`
 verificado end-to-end (V1/V2/V3 + contrato + composición) sobre 59.181.090
 filas × 123 columnas.
 
@@ -176,9 +176,12 @@ la reconciliación con bases AutoETS no mejora a los modelos de ML (la suma
 bottom-up ya es mejor en los agregados): BU gana en LightGBM A/B y TFT A y
 MinT-WLS en TFT B, en validación y en test. Reconciliando, la brecha A/B del
 TFT baja de +27,5% a menos del 1%, pero porque se sustituyen los agregados de
-ambos brazos; el veredicto de H₁ no cambia. La sensibilidad H-25 (solo
-validación) reduce la brecha del TFT de +27,5% a +11,2%. El test de S5 ya está
-consumido; no repetir `make reconcile-test`.
+ambos brazos; el veredicto de H₁ no cambia. La sensibilidad H-25
+(repredecir con 168 días) reduce la brecha del TFT de +27,5% a +11,2% en
+validación y de +24,4% a +6,3% en test (IC 95% [+0,036; +0,047]): el rechazo de
+H₁ es robusto al defecto y la magnitud se reporta corregida (D-31). Los tests
+de S5 ya están consumidos; no repetir `make reconcile-test` ni
+`make tft-h25-test`.
 
 El cómputo pesado corre en el servidor:
 
@@ -186,6 +189,7 @@ El cómputo pesado corre en el servidor:
 make reconcile          # validación (AutoETS + reconciliación)
 make reconcile-test     # test único de S5 (centinela results/reconciliation_test.csv)
 make tft-h25            # sensibilidad H-25: re-predicción del TFT con input_size=168 (1 GPU)
+# make tft-h25-test     # ya ejecutado una vez (2026-10-14, centinela results/h25_sensitivity_test.csv): no repetir
 ```
 
 En local solo hay humo: `make reconcile-dev`. Guía completa en
@@ -245,7 +249,7 @@ hierarchical-demand-forecasting/
 │   ├── 05_dl_experiments.ipynb         # S4 — autocontenido (FOODS_3): TFT A vs B, HPO, gate, H₁
 │   ├── 06_macro_shift_diagnostic.ipynb # S4 — autocontenido (FOODS_3): desplazamiento macro (H-24)
 │   └── 07_reconciliation.ipynb         # S5 — autocontenido (FOODS_3): reconciliación jerárquica (D-30)
-├── tests/                      # Suite pytest — 694 tests, 83,45% cobertura
+├── tests/                      # Suite pytest — 696 tests, 83,47% cobertura
 ├── data/                       # Datasets (no versionados — ver .gitignore)
 │   ├── raw/                    #   M5 CSV, FRED CSV
 │   └── processed/              #   m5_long, fred_daily, feature_store,

@@ -388,7 +388,7 @@ oficiales en `data/processed/forecasts/` (`lgbm_{A,B}_tweedie_{val,test}`,
 | Reconciliación de val (`make reconcile`) | 1 CPU, ~10–20 GB de RAM | ~40 min (incluye ETS si falta) | `forecasts/reconciled/`, `results/reconciliation_val.csv`, `results/bootstrap_reconciliation_val.json`, heatmap |
 | Test de S5 (`make reconcile-test`) | ídem | ETS 15–20 min + ~20 min | `results/reconciliation_test.csv` (**centinela**), `bootstrap_reconciliation_test.json` |
 | H-25 en val (`make tft-h25`) | 1 GPU | ~12–15 min | `forecasts/h25/`, `results/h25_sensitivity_val.csv`, `h25_bootstrap_val.json` |
-| H-25 en test (`make tft-h25-test`) | 1 GPU | ~6–8 min | `results/h25_sensitivity_test.csv` (**centinela propio**) |
+| H-25 en test (`make tft-h25-test`) | 1 GPU | ~6–8 min (medido: ~6 min en total, ver abajo) | `results/h25_sensitivity_test.csv` (**centinela propio**), `results/h25_bootstrap_test.json` |
 
 **Ejecutado el 2026-10-12** (commit `37c90cb`; resultados en H-27 y H-28):
 
@@ -398,17 +398,18 @@ oficiales en `data/processed/forecasts/` (`lgbm_{A,B}_tweedie_{val,test}`,
 | `make reconcile-test` | Hecho (una sola vez); centinela `results/reconciliation_test.csv` creado | 1.213 s en total; AutoETS 854 s (× 5 orígenes); 5–37 s por modelo y estrategia |
 | Notebook 07 | Ejecutado en el servidor | (sin medir aquí) |
 | `make tft-h25` (val) | Hecho; 12 modelos repredichos con `input_size=168` | ~150 s por modelo en la predicción de las 13 ventanas (p. ej. `[B s3] predicción H-25 en 148.5s`) |
-| `make tft-h25-test` | **Aprobado por el usuario (D-31); pendiente de correr una vez en el servidor** (validación del director pendiente) | ~6–8 min estimados |
+| `make tft-h25-test` | **Ejecutado el 2026-10-14** (03:07–03:13 UTC, commit `9759b0b`, una sola vez); centinela `results/h25_sensitivity_test.csv` creado; resultado en H-28 (Test 2016) | 26–33 s por modelo A y 63–71 s por modelo B (predicción con 168 días) |
 
-**No volver a correr `make reconcile-test`:** el centinela existe y repetirlo
-rompe la evaluación única (solo con `FORCE=1` y una decisión explícita).
-`make tft-h25-test` está aprobado (D-31) y se corre **una sola vez**, con la
-lectura preregistrada de D-31 punto 3 (análisis de robustez; el veredicto de H₁
-es el de H-23). La corrección de `predict_windows` en `src/` se aplica en
-paralelo y solo afecta a runs futuros; para reproducir H-22/H-23 usar los
-commits `facc77c` (val) y `cd4253d` (test).
+**No volver a correr `make reconcile-test` ni `make tft-h25-test`:** los
+centinelas existen y repetirlos rompe la evaluación única (solo con `FORCE=1` y
+una decisión explícita). `make tft-h25-test` se corrió una sola vez bajo D-31,
+con la lectura preregistrada del punto 3 (análisis de robustez; el veredicto de
+H₁ es el de H-23): brecha A/B +6,3%, IC 95% [+0,036; +0,047], el rechazo de H₁
+es robusto al defecto. La corrección de `predict_windows` en `src/` ya está
+aplicada (commit `9759b0b`) y solo afecta a runs futuros; para reproducir
+H-22/H-23 usar los commits `facc77c` (val) y `cd4253d` (test).
 
-> **Enmienda D-32 (13-oct-2026):** se retira la API REST (S6) y RQ2/H₂; este
+> **Enmienda D-32 (13-oct-2026, aceptada por el director):** se retira la API REST (S6) y RQ2/H₂; este
 > documento no cubre serving. Los tiempos medidos aquí son la evidencia
 > documental de reproducibilidad (no se mide T_rep nuevo).
 
@@ -427,7 +428,7 @@ N_JOBS=16 make reconcile-test
 
 # 3) Sensibilidad H-25 (independiente de 1-2; una GPU libre, ver nvidia-smi):
 GPU_IDS="0" make tft-h25
-GPU_IDS="0" make tft-h25-test       # aprobado por el usuario (D-31); correr una sola vez
+# GPU_IDS="0" make tft-h25-test     # YA EJECUTADO (2026-10-14, centinela existe): no repetir
 
 # 4) Notebook 07 (después de 04 y 05; CPU, ~30–45 min):
 jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=10800 notebooks/07_reconciliation.ipynb

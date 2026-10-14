@@ -1092,9 +1092,10 @@ con un historial truncado más 56 ceros al inicio de la ventana de entrada.
   director si se corrige (`predict_windows(..., input_size=model.input_size)`)
   y se reporta como análisis de sensibilidad sin reabrir el test (D-21/D-24).
 
-> **Cuantificado en validación el 2026-10-12 (ver H-28):** con 168 días, la
-> brecha A/B del TFT baja de +27,5% a +11,2% (IC 95% [+0,069; +0,095]). B
-> sigue siendo peor. El test no se ha re-predicho.
+> **Cuantificado (ver H-28):** con 168 días, la brecha A/B del TFT baja de
+> +27,5% a +11,2% en validación (IC 95% [+0,069; +0,095]) y de +24,4% a +6,3%
+> en test (IC 95% [+0,036; +0,047]). B sigue siendo peor en los dos periodos.
+> Corregido en `src/` en D-31.
 
 **Verificación (2026-10-11): CONFIRMADO.** Evidencia, toda versionada en el
 repo:
@@ -1415,7 +1416,7 @@ del TFT son los oficiales, con la historia de 112 días de H-25 (ver H-28).
 
 ---
 
-## H-28 · Sensibilidad H-25 en validación: predecir con 168 días reduce la brecha A/B del TFT de +27,5% a +11,2%; B sigue siendo peor de forma significativa
+## H-28 · Sensibilidad H-25: predecir con 168 días reduce la brecha A/B del TFT de +27,5% a +11,2% (val) y de +24,4% a +6,3% (test); B sigue siendo peor de forma significativa
 
 **Sprint S5 (ejecución 2026-10-12, servidor; registrado el 2026-10-13) ·
 Hallazgo — análisis de sensibilidad declarado en D-30 punto 8**
@@ -1424,9 +1425,9 @@ Hallazgo — análisis de sensibilidad declarado en D-30 punto 8**
 `input_size=168`, sin reentrenar, sobre las 13 ventanas de validación.
 Pronósticos íntegros (30.490 series × 13 ventanas, sin nulos) en
 `data/processed/forecasts/h25/`. Resultados en
-`results/h25_sensitivity_val.csv` y `results/h25_bootstrap_val.json`. **El
-test (`make tft-h25-test`) no se ha corrido**: depende de la decisión
-pendiente con el director (H-25). Con 168 días, entre 0 y 1.962 series por
+`results/h25_sensitivity_val.csv` y `results/h25_bootstrap_val.json`. El
+test se corrió después, bajo D-31 (ver la sección **Test 2016** más abajo).
+Con 168 días, entre 0 y 1.962 series por
 ventana (altas tardías) siguen teniendo menos historia que `input_size` y se
 rellenan, como en el run oficial.
 
@@ -1460,12 +1461,48 @@ rellenan, como en el run oficial.
 - **No cambia S5:** H-27 usa los pronósticos oficiales, como fija D-30. Con
   bases agregadas comunes, la brecha reconciliada ya era < 1%.
 
-**Decisiones pendientes (director):** (1) si se corre la sensibilidad en test
-(`make tft-h25-test`, centinela propio `results/h25_sensitivity_test.csv`),
-reportada como sensibilidad declarada y no como sustituto de H-23; (2) si se
-corrige `predict_windows` en `src/` para futuros runs; (3) cómo se presenta en
-la disertación: resultado preregistrado (H-23) más sensibilidad declarada
-(H-28).
+**Decisiones (2026-10-13):** las tres preguntas que quedaban abiertas aquí
+las resolvió el usuario en **D-31**, pendiente de validación del director:
+corregir `predict_windows`, correr el test una sola vez con lectura
+preregistrada y presentar H-23 como principal y H-28 como robustez.
+
+**Test 2016 (ejecución 2026-10-14 03:07–03:13 UTC, servidor, commit
+`9759b0b`; bajo D-31).** `make tft-h25-test`, una sola vez. El centinela
+`results/h25_sensitivity_test.csv` ya existe. Resultados en ese CSV y en
+`results/h25_bootstrap_test.json`. En test, ninguna serie tiene menos de 168
+días de historia en ningún origen, así que la corrección elimina el relleno
+por completo. Coste: 26–33 s por modelo A y 63–71 s por modelo B.
+
+| WRMSSE test | s1 | s2 | s3 | Ensamble |
+|---|---:|---:|---:|---:|
+| A oficial (112 d) | 0,7442 | 0,7945 | 0,7117 | 0,7068 |
+| A repredicho (168 d) | 0,6878 | 0,7409 | 0,6994 | **0,6567** (−7,1%) |
+| B oficial (112 d) | 1,2355 | 0,8572 | 0,8913 | 0,8793 |
+| B repredicho (168 d) | 0,7311 | 0,8040 | 0,8186 | **0,6983** (−20,6%) |
+
+- **Brecha A/B (bootstrap pareado, D-25):** Δ = +0,0416 (**+6,3%**), IC 95%
+  [+0,036; +0,047], p = 1,000, d_z = 0,23. Con el oficial era +0,1725
+  (+24,4%), d_z = 0,41. **H-25 explica el ~76% de la brecha de test.**
+- **Lectura preregistrada (D-31 punto 3): el IC queda enteramente positivo,
+  así que el rechazo de H₁ es robusto al defecto.** Lo que no es robusto es
+  la magnitud: el +24,4% de H-23 queda en +6,3% sin el relleno.
+- **Por nivel**, la brecha sigue concentrada en los agregados: +0,043–0,071 en
+  L1–L9 frente a +0,004–0,014 en L10–L12. El patrón de H-22 se mantiene.
+- **Esta vez el relleno también dañaba a A** (−7,1% en test frente a −0,9% en
+  val), pero mucho menos que a B. La semilla 1 de B es la más afectada
+  (1,2355 → 0,7311).
+- **Efecto colateral sobre la comparación con LightGBM:** TFT A repredicho
+  queda a +1,6% de LightGBM A tweedie en test (0,6567 frente a 0,6461) y a
+  +11,6% en validación (0,7298 frente a 0,6539). Con los pronósticos
+  oficiales quedaba a +9,4% / +12,6%. Es descriptivo: no hay bootstrap de esta
+  comparación y no es una pregunta preregistrada.
+
+**Conclusión de H-28.** El defecto H-25 inflaba mucho la brecha A/B en los
+dos periodos (~60% en val y ~76% en test), y sobre todo perjudicaba a B. Aun
+corregido, la macro FRED **empeora al TFT con significancia** en validación
+(+11,2%) y en test (+6,3%), con el daño concentrado en L1–L9. El resultado
+principal (H-23) se mantiene. En la disertación se reporta con la magnitud
+corregida como sensibilidad (D-31 punto 4).
 
 ---
 
@@ -2503,12 +2540,17 @@ correr `make tft-h25-test`** (pendiente de validación del director)
    cómo se detectó, cómo se cuantificó y su efecto sobre la magnitud y el
    signo.
 
+**Resultado (test corrido el 2026-10-14, commit `9759b0b`; ver H-28):** la
+brecha es +6,3%, con IC 95% [+0,036; +0,047] enteramente positivo. Aplica el
+primer caso del punto 3: **el rechazo de H₁ es robusto al defecto** y la
+magnitud se reporta corregida.
+
 ---
 
 ## D-32 · Enmienda de alcance: se retira la API REST (S6) y, con ella, RQ2/H₂
 
-**Sprint S6 (2026-10-13) · Decisión del usuario por calendario** (enmienda
-pendiente de aprobación del director; mismo procedimiento que D-22)
+**Sprint S6 (2026-10-13) · Decisión del usuario por calendario. Enmienda
+ACEPTADA por el director (2026-10-13)**; mismo procedimiento que D-22
 
 **Qué se retira.** El entregable (2) del plan (API REST FastAPI con latencia
 p95 < 200 ms, Docker y benchmark con locust), el sprint S6 completo y la
@@ -2547,5 +2589,5 @@ centinelas de test y los tiempos de cómputo ya medidos en el servidor
 | **R06** Coste de cómputo | Mitigado: subset `FOODS_3` disponible desde S1 (ver D-05) | **Ejecutado de verdad** (ver H-06): `m5_long_dev/`, `feature_store_dev/` y `features_final_dev/` confirmados en disco | **Presupuesto medido, no estimado**: 7 modelos estadísticos ≈18,8 h sobre el M5 completo × 13 ventanas (AutoARIMA solo, 12,61 h); pico de RAM de la Config. B extrapolado a ~52 GB sobre el M5 completo (medido 13,9 GB sobre 6,9 M filas de dev), por encima de los 31 GB de la máquina local — el servidor de la universidad necesita ≥64 GB o trocear la carga. Palanca de recorte disponible: 13→4 orígenes de validación divide el coste ×3,25 sin invalidar H₁ (el bootstrap remuestrea series, no ventanas) | **Cifras medidas, no extrapoladas** (H-17): run completo en ~22 min (SeasonalNaive 138,9 s; LightGBM 98-183 s por run) y pico de RAM máximo de 30,5 GB (B/regression), frente a las ~18,8 h / ~52 GB previstas; requisito corregido a ≥40 GB para S3. La palanca 13→4 orígenes ya no es necesaria. Memoria y tiempo de S4 (TFT/GPU) se miden aparte |
 | **R07** Look-ahead bias | **Mitigado y verificado**: 0 fugas en 59,2 M filas (ver D-02). Falta la revisión cruzada con el director antes de S3 | **Mitigado también en su vertiente endógena**: `assert_series_ordered` + `causal_expr(offset ≥ 1)` sobre `sales_lag_*`/`sales_roll_*` (D-12), verificado con tres mecanismos independientes V1 (nulos exactos), V2 (recomputación numpy) y V3 (cota causal + `macro_source_month` tras el re-particionado) sobre las 59.181.090 filas de `features_final/`. Revisión cruzada con el director sigue pendiente antes de S3 | **R07 cubre ahora también la disponibilidad macro a horizonte de pronóstico** (H-09): la causalidad de tabla que D-02/D-12 garantizan no bastaba para un pronóstico DIRECTO a h=28 — corregido con `MACRO_MODEL_LAG_MONTHS=2` (D-15) y verificado con `assert_macro_available_at_origin` sobre las ventanas reales de `src/models/splits.py`. La revisión cruzada con el director sigue pendiente y ahora incluye explícitamente H-09 (ver `INFORME_AVANCE_DIRECTOR.md` §5) | Sin cambios; la revisión cruzada (R07/H-09) sigue pendiente y es requisito para cerrar S3 formalmente |
 | **R01** Disponibilidad del M5 | Sin cambios: dataset descargado y con checksums MD5 | Sin cambios | Sin cambios | Sin cambios |
-| **R04** Resultado nulo/negativo de H₁ | Sin evidencia aún | Sin evidencia aún | Sin evidencia aún | **Se materializa en los baselines**: [GATE] NO CUMPLE sobre el M5 completo (B +1,60% y C +2,42% peor que A con tweedie; B −1,05% con regression), contrario a dev (H-16). Tratado como *null finding*, no como error; D-24 propone no bloquear S4 ni redefinir B a posteriori, y D-25 cierra la significancia con bootstrap. **Reconfirmado en el TFT (H-22/H-23)**: B +27,5% peor que A en validación y +24,4% en test 2016 (IC 95% [+0,156; +0,190]); H₁ rechazada. **S5 (H-27/H-28, 2026-10-12):** la reconciliación no lo revierte (B reconciliado sigue peor que A con BU) y la sensibilidad H-25 reduce la brecha de val a +11,2% sin cambiar el signo |
+| **R04** Resultado nulo/negativo de H₁ | Sin evidencia aún | Sin evidencia aún | Sin evidencia aún | **Se materializa en los baselines**: [GATE] NO CUMPLE sobre el M5 completo (B +1,60% y C +2,42% peor que A con tweedie; B −1,05% con regression), contrario a dev (H-16). Tratado como *null finding*, no como error; D-24 propone no bloquear S4 ni redefinir B a posteriori, y D-25 cierra la significancia con bootstrap. **Reconfirmado en el TFT (H-22/H-23)**: B +27,5% peor que A en validación y +24,4% en test 2016 (IC 95% [+0,156; +0,190]); H₁ rechazada. **S5 (H-27/H-28, 2026-10-12):** la reconciliación no lo revierte (B reconciliado sigue peor que A con BU) y la sensibilidad H-25 reduce la brecha a +11,2% (val) y +6,3% (test, D-31), sin cambiar el signo ni la significancia |
 | **R03** GPU disponible para S4 | Sin evidencia aún | Sin evidencia aún | Sin evidencia aún | **Mitigado (2026-10-04)**: GPU confirmada en el servidor universitario, NVIDIA H200 (141 GB HBM3e). Pendiente solo reinstalar torch con CUDA según `environment.yml` y verificar `torch.cuda.is_available()` al arrancar S4 |
