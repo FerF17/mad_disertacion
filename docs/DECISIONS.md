@@ -1092,6 +1092,10 @@ con un historial truncado más 56 ceros al inicio de la ventana de entrada.
   director si se corrige (`predict_windows(..., input_size=model.input_size)`)
   y se reporta como análisis de sensibilidad sin reabrir el test (D-21/D-24).
 
+> **Cuantificado en validación el 2026-10-12 (ver H-28):** con 168 días, la
+> brecha A/B del TFT baja de +27,5% a +11,2% (IC 95% [+0,069; +0,095]). B
+> sigue siendo peor. El test no se ha re-predicho.
+
 **Verificación (2026-10-11): CONFIRMADO.** Evidencia, toda versionada en el
 repo:
 
@@ -1296,6 +1300,172 @@ validación y en test. También reproduce que en LightGBM el efecto es frágil y
 depende del periodo. La débil brecha de test del TFT en dev es compatible con
 H-25 pero no lo prueba. El resultado no cambia el diseño (D-24) ni consume
 nada del test full (D-21).
+
+---
+
+## H-27 · Reconciliación jerárquica (S5): BU gana en los tres modelos sanos; la reconciliación anula la brecha A/B del TFT sustituyendo sus agregados, no corrigiéndolos
+
+**Sprint S5 (ejecución 2026-10-12, servidor; registrado el 2026-10-13) ·
+Hallazgo — resultados del diseño preregistrado D-30**
+
+Runs en el servidor con el commit `37c90cb`: `make reconcile` (validación,
+2.677 s, de los que 1.785 s son AutoETS sobre 12.350 series × 13 orígenes) y
+`make reconcile-test` (una sola vez, 1.213 s; AutoETS 854 s × 5 orígenes).
+`reconcile-check` termina con rc = 0 en los dos splits. Artefactos:
+`results/reconciliation_{val,test}.csv`,
+`results/bootstrap_reconciliation_{val,test}.json` y
+`figures/reconciliation_heatmap_{val,test}.png`. El centinela de test
+(`results/reconciliation_test.csv`) ya existe: **el test de S5 está
+consumido.**
+
+**Integridad.** BU reproduce el WRMSSE de los parquets oficiales en los 4
+modelos y los 2 splits (assert < 1e-9). La única diferencia con las tablas
+oficiales es la conocida de H-19: LightGBM B tweedie en validación vale
+0,665709 (reentrenamiento de SHAP, el mismo run del bootstrap de S3) y no el
+0,664427 de `baseline_results.csv`. En test coincide (0,674401).
+
+**WRMSSE de 12 niveles (M5 completo):**
+
+| Modelo | Split | Base | **BU** | TD | TD_avg | MinT-OLS | MinT-WLS |
+|---|---|---:|---:|---:|---:|---:|---:|
+| LightGBM A | val | 0,8507 | **0,6539** | 0,8575 | 0,9360 | 0,8404 | 0,7974 |
+| LightGBM B | val | 0,8507 | **0,6657** | 0,8566 | 0,9360 | 0,8419 | 0,8015 |
+| TFT A | val | 0,8491 | **0,7362** | 0,8482 | 0,9360 | 0,8406 | 0,8112 |
+| TFT B | val | 0,8499 | 0,9391 | 0,8483 | 0,9360 | 0,8431 | **0,8187** |
+| LightGBM A | test | 0,7841 | **0,6461** | 0,7810 | 0,8138 | 0,7717 | 0,7402 |
+| LightGBM B | test | 0,7844 | **0,6744** | 0,7815 | 0,8138 | 0,7725 | 0,7433 |
+| TFT A | test | 0,7826 | **0,7068** | 0,7743 | 0,8138 | 0,7730 | 0,7445 |
+| TFT B | test | 0,7835 | 0,8793 | 0,7755 | 0,8138 | 0,7740 | **0,7507** |
+
+1. **Regla de selección preregistrada (validación):** BU para LightGBM A,
+   LightGBM B y TFT A; MinT-WLS para TFT B (−12,8% frente a su BU, IC 95%
+   [−0,146; −0,095]). En test (secundario, D-30 punto 7) el orden se mantiene:
+   BU sigue siendo la mejor para los tres primeros y MinT-WLS para TFT B
+   (−14,6%, IC [−0,153; −0,101]). La selección no cambia entre periodos.
+2. **Frente a BU, ninguna estrategia mejora a LightGBM ni a TFT A.** Todas
+   empeoran con IC enteramente positivo, en val y en test (de +5,3% para TFT A
+   con MinT-WLS en test a +43,1% para LightGBM A con TD_avg en val). El orden
+   entre estrategias es estable: MinT-WLS < MinT-OLS ≈ TD ≈ Base < TD_avg.
+3. **Causa: las bases AutoETS agregadas son mucho peores que la suma de la
+   hoja.** Con LightGBM A en validación, el WRMSSE de L1 es 0,775 con
+   AutoETS frente a 0,396 con BU. Por nivel, MinT-WLS empeora a BU un +38% de
+   media en L1–L9 (LightGBM A, val), pero **mejora L10–L12** (−3,1% de media;
+   L12 −1,35%, de 0,8264 a 0,8153). El patrón se repite en LightGBM B y en
+   test (L10–L12 −2,2% / −2,5%). En los modelos de ML fuertes, la información
+   útil de la reconciliación fluye hacia abajo (de los agregados a los SKU), no
+   hacia arriba. TD y TD_avg empeoran todos los niveles.
+4. **TFT B es el único caso en que reconciliar ayuda**, y es porque su BU es
+   malo en los agregados: cualquier estrategia que use las bases AutoETS
+   comunes en L1–L9 lo mejora (TD −9,7%, MinT-OLS −10,2%, MinT-WLS −12,8% en
+   val; todas con p = 0,001). TD_avg no lo mejora en validación (−0,3%, n. s.)
+   y sí en test (−7,4%).
+5. **Brecha A/B bajo cada estrategia (análisis (c) de D-30).**
+
+   | Δ% B − A | Base | BU | TD | MinT-OLS | MinT-WLS |
+   |---|---:|---:|---:|---:|---:|
+   | TFT val | +0,09 | **+27,55** | +0,02 | +0,29 | +0,93 |
+   | TFT test | +0,11 | **+24,41** | +0,16 | +0,12 | +0,83 |
+   | LightGBM val | −0,01 | +1,80 | −0,10 | +0,18 | +0,51 |
+   | LightGBM test | +0,03 | +4,39 | +0,07 | +0,10 | +0,42 |
+
+   (TD_avg es idéntico en los cuatro modelos y su contraste A/B es degenerado.)
+   - **B nunca es mejor que A de forma relevante.** El único Δ < 0
+     "significativo" es LightGBM TD en validación (−0,10%, p = 0,009, sin
+     corrección por multiplicidad sobre 32 contrastes): es despreciable.
+     Bajo MinT-OLS y MinT-WLS, B sigue siendo peor que A con IC enteramente
+     positivo en los dos splits y los dos modelos.
+   - **Lectura según la hipótesis de trabajo de D-30:** la brecha del TFT
+     baja de +27,5% a menos del 1% en cuanto L1–L9 dejan de venir de la hoja.
+     El daño de la macro vive en los agregados de la suma de la hoja de B, no
+     en la hoja misma (L12: 0,8068 frente a 0,8161 en val, +1,2%). **Pero la
+     reconciliación no lo corrige: lo sustituye.** TFT B reconciliado con
+     MinT-WLS (0,8187 val / 0,7507 test) sigue peor que TFT A con BU (0,7362 /
+     0,7068). Si se elige la mejor estrategia de cada brazo, como fija la regla
+     preregistrada, B queda +11,2% peor que A en validación y +6,2% en test.
+     Este último contraste no es un bootstrap preregistrado; son cifras
+     descriptivas.
+6. **Coste.** Reconciliar y evaluar las 13 ventanas de validación sobre los
+   42.840 nodos cuesta 13–94 s por modelo y estrategia (MinT-OLS es la más
+   cara, ~94 s; en test, 5–37 s). AutoETS domina el run: ~135–170 s por
+   origen sobre 12.350 series.
+
+**Dev (`FOODS_3`, notebook 07, ejecutado en el servidor).** BU reproduce
+04/05 (|Δ| máx. 4,9e-07). En validación, el signo del cambio frente a BU
+coincide con el full en 19 de 20 combinaciones, y la regla elige las mismas
+estrategias (BU ×3, MinT-WLS para TFT B, −5,8%, p Holm = 0,054). En test solo
+coincide en 10 de 20: en dev, el BU de TFT B es bueno (0,632) y el de
+LightGBM B es malo (0,781, donde MinT-WLS lo mejora un −10,6%, p Holm =
+0,028). Es la misma inversión periodo-dependiente de H-26. Los niveles
+absolutos no son comparables (jerarquía propia).
+
+**Conclusión para la disertación (RQ de S5).** Con bases agregadas
+estadísticas (AutoETS), la reconciliación no mejora a modelos de ML globales
+entrenados en la hoja: su suma bottom-up ya es mejor en los agregados que
+cualquier base agregada. MinT-WLS es la mejor estrategia coherente no trivial
+y la única que mejora sistemáticamente L10–L12. La reconciliación no rescata
+el efecto de la macro: neutraliza la brecha A/B solo porque reemplaza los
+agregados de los dos brazos por los mismos. El veredicto de H₁ (H-23) no
+cambia.
+
+**Limitaciones declaradas.** (a) Las bases agregadas son solo AutoETS (D-30);
+con bases agregadas de ML (por ejemplo, LightGBM entrenado por nivel) el
+resultado podría ser otro. Queda fuera del alcance preregistrado. (b)
+`wls_var`/`mint_shrink` están excluidos (D-30 punto 3). (c) Los pronósticos
+del TFT son los oficiales, con la historia de 112 días de H-25 (ver H-28).
+
+---
+
+## H-28 · Sensibilidad H-25 en validación: predecir con 168 días reduce la brecha A/B del TFT de +27,5% a +11,2%; B sigue siendo peor de forma significativa
+
+**Sprint S5 (ejecución 2026-10-12, servidor; registrado el 2026-10-13) ·
+Hallazgo — análisis de sensibilidad declarado en D-30 punto 8**
+
+`make tft-h25` (commit `37c90cb`) volvió a predecir los 12 TFT guardados con
+`input_size=168`, sin reentrenar, sobre las 13 ventanas de validación.
+Pronósticos íntegros (30.490 series × 13 ventanas, sin nulos) en
+`data/processed/forecasts/h25/`. Resultados en
+`results/h25_sensitivity_val.csv` y `results/h25_bootstrap_val.json`. **El
+test (`make tft-h25-test`) no se ha corrido**: depende de la decisión
+pendiente con el director (H-25). Con 168 días, entre 0 y 1.962 series por
+ventana (altas tardías) siguen teniendo menos historia que `input_size` y se
+rellenan, como en el run oficial.
+
+| WRMSSE val | s1 | s2 | s3 | Ensamble |
+|---|---:|---:|---:|---:|
+| A oficial (112 d) | 0,8587 | 0,7068 | 0,7474 | 0,7362 |
+| A repredicho (168 d) | 0,8323 | 0,7044 | 0,7361 | **0,7298** (−0,9%) |
+| B oficial (112 d) | 1,1254 | 1,0212 | 0,9612 | 0,9391 |
+| B repredicho (168 d) | 0,9623 | 0,7940 | 0,8721 | **0,8117** (−13,6%) |
+
+- **La hipótesis de H-25 se confirma en validación:** el relleno daña mucho
+  más a B que a A. Las tres semillas de B mejoran entre 0,089 y 0,227; las de
+  A, entre 0,002 y 0,026. Es coherente con el mecanismo propuesto: las 40
+  columnas macro, casi constantes en 112 días, tienen una MAD pequeña y el
+  relleno con ceros queda muy fuera de rango tras el escalado.
+- **Brecha A/B (bootstrap pareado, D-25):** con 168 días, Δ = +0,0819
+  (**+11,2%**), IC 95% [+0,069; +0,095], p = 1,000, d_z = 0,17. Con el
+  oficial era +0,2028 (+27,5%), d_z = 0,35. **H-25 explica el ~60% de la
+  brecha de validación**, pero B sigue siendo peor que A con IC enteramente
+  positivo: **el veredicto de H₁ no cambia.**
+- **Por nivel**, la brecha corregida sigue concentrada en los agregados:
+  +0,08–0,13 en L1–L9 frente a +0,002–0,012 en L10–L12. El patrón de H-22 se
+  mantiene.
+- **Contraste con el dev (H-26).** Con la historia corregida, el dev daba
+  +26,6% en validación, casi lo mismo que el full oficial. En el full, la
+  corrección baja la brecha a +11,2%. La lectura de H-26 ("H-25 no explica el
+  daño en validación") **queda corregida para el full**: allí H-25 explica una
+  parte grande, aunque no todo. El dev y el full difieren en subset,
+  jerarquía y pasos de entrenamiento, así que la discrepancia no se puede
+  atribuir.
+- **No cambia S5:** H-27 usa los pronósticos oficiales, como fija D-30. Con
+  bases agregadas comunes, la brecha reconciliada ya era < 1%.
+
+**Decisiones pendientes (director):** (1) si se corre la sensibilidad en test
+(`make tft-h25-test`, centinela propio `results/h25_sensitivity_test.csv`),
+reportada como sensibilidad declarada y no como sustituto de H-23; (2) si se
+corrige `predict_windows` en `src/` para futuros runs; (3) cómo se presenta en
+la disertación: resultado preregistrado (H-23) más sensibilidad declarada
+(H-28).
 
 ---
 
@@ -2294,6 +2464,9 @@ preregistrado.**
   (`results/h25_sensitivity_test.csv`). `run_experiment` de `tft.py` **no** se
   corrige: depende de la decisión del director (H-25).
 
+**Resultados (2026-10-12):** ver **H-27** (reconciliación, val y test
+consumido) y **H-28** (sensibilidad H-25 en validación).
+
 ---
 
 ## Referencias cruzadas con la matriz de riesgos
@@ -2304,5 +2477,5 @@ preregistrado.**
 | **R06** Coste de cómputo | Mitigado: subset `FOODS_3` disponible desde S1 (ver D-05) | **Ejecutado de verdad** (ver H-06): `m5_long_dev/`, `feature_store_dev/` y `features_final_dev/` confirmados en disco | **Presupuesto medido, no estimado**: 7 modelos estadísticos ≈18,8 h sobre el M5 completo × 13 ventanas (AutoARIMA solo, 12,61 h); pico de RAM de la Config. B extrapolado a ~52 GB sobre el M5 completo (medido 13,9 GB sobre 6,9 M filas de dev), por encima de los 31 GB de la máquina local — el servidor de la universidad necesita ≥64 GB o trocear la carga. Palanca de recorte disponible: 13→4 orígenes de validación divide el coste ×3,25 sin invalidar H₁ (el bootstrap remuestrea series, no ventanas) | **Cifras medidas, no extrapoladas** (H-17): run completo en ~22 min (SeasonalNaive 138,9 s; LightGBM 98-183 s por run) y pico de RAM máximo de 30,5 GB (B/regression), frente a las ~18,8 h / ~52 GB previstas; requisito corregido a ≥40 GB para S3. La palanca 13→4 orígenes ya no es necesaria. Memoria y tiempo de S4 (TFT/GPU) se miden aparte |
 | **R07** Look-ahead bias | **Mitigado y verificado**: 0 fugas en 59,2 M filas (ver D-02). Falta la revisión cruzada con el director antes de S3 | **Mitigado también en su vertiente endógena**: `assert_series_ordered` + `causal_expr(offset ≥ 1)` sobre `sales_lag_*`/`sales_roll_*` (D-12), verificado con tres mecanismos independientes V1 (nulos exactos), V2 (recomputación numpy) y V3 (cota causal + `macro_source_month` tras el re-particionado) sobre las 59.181.090 filas de `features_final/`. Revisión cruzada con el director sigue pendiente antes de S3 | **R07 cubre ahora también la disponibilidad macro a horizonte de pronóstico** (H-09): la causalidad de tabla que D-02/D-12 garantizan no bastaba para un pronóstico DIRECTO a h=28 — corregido con `MACRO_MODEL_LAG_MONTHS=2` (D-15) y verificado con `assert_macro_available_at_origin` sobre las ventanas reales de `src/models/splits.py`. La revisión cruzada con el director sigue pendiente y ahora incluye explícitamente H-09 (ver `INFORME_AVANCE_DIRECTOR.md` §5) | Sin cambios; la revisión cruzada (R07/H-09) sigue pendiente y es requisito para cerrar S3 formalmente |
 | **R01** Disponibilidad del M5 | Sin cambios: dataset descargado y con checksums MD5 | Sin cambios | Sin cambios | Sin cambios |
-| **R04** Resultado nulo/negativo de H₁ | Sin evidencia aún | Sin evidencia aún | Sin evidencia aún | **Se materializa en los baselines**: [GATE] NO CUMPLE sobre el M5 completo (B +1,60% y C +2,42% peor que A con tweedie; B −1,05% con regression), contrario a dev (H-16). Tratado como *null finding*, no como error; D-24 propone no bloquear S4 ni redefinir B a posteriori, y D-25 cierra la significancia con bootstrap. **Reconfirmado en el TFT (H-22/H-23)**: B +27,5% peor que A en validación y +24,4% en test 2016 (IC 95% [+0,156; +0,190]); H₁ rechazada |
+| **R04** Resultado nulo/negativo de H₁ | Sin evidencia aún | Sin evidencia aún | Sin evidencia aún | **Se materializa en los baselines**: [GATE] NO CUMPLE sobre el M5 completo (B +1,60% y C +2,42% peor que A con tweedie; B −1,05% con regression), contrario a dev (H-16). Tratado como *null finding*, no como error; D-24 propone no bloquear S4 ni redefinir B a posteriori, y D-25 cierra la significancia con bootstrap. **Reconfirmado en el TFT (H-22/H-23)**: B +27,5% peor que A en validación y +24,4% en test 2016 (IC 95% [+0,156; +0,190]); H₁ rechazada. **S5 (H-27/H-28, 2026-10-12):** la reconciliación no lo revierte (B reconciliado sigue peor que A con BU) y la sensibilidad H-25 reduce la brecha de val a +11,2% sin cambiar el signo |
 | **R03** GPU disponible para S4 | Sin evidencia aún | Sin evidencia aún | Sin evidencia aún | **Mitigado (2026-10-04)**: GPU confirmada en el servidor universitario, NVIDIA H200 (141 GB HBM3e). Pendiente solo reinstalar torch con CUDA según `environment.yml` y verificar `torch.cuda.is_available()` al arrancar S4 |

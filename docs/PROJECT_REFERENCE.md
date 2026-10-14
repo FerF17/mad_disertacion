@@ -1,7 +1,7 @@
 # Referencia Técnica del Proyecto
 
-**Última actualización:** 2026-10-11
-**Sprint actual:** S5 — Reconciliación jerárquica: **código listo, runs pendientes en el servidor** (2026-10-11). Diseño preregistrado en D-30 antes de ver resultados: pronósticos base de la hoja = oficiales de S3/S4 (TFT A/B ensambles, LightGBM A/B tweedie); bases L1–L11 = AutoETS por nodo y origen (sin macro, comunes a A y B); estrategias Base/BU/TD/TD_avg/MinT-OLS/MinT-WLS (`hierarchicalforecast` 1.5.1); selección en validación 2015 y **un único test de S5** con centinela `results/reconciliation_test.csv` (no sustituye H₁). Hecho: `src/reconciliation/` (`base_ets.py`, `hierarchical_reconciliation.py`), `tests/test_reconciliation.py`, `scripts/server/run_reconcile.sh`, targets `make reconcile*`, notebook `07_reconciliation.ipynb` (autocontenido sobre `FOODS_3`, D-29) y el script de sensibilidad H-25 (`src/models/tft_repredict.py`, `make tft-h25`). Pendiente: correr en el servidor `make reconcile` → revisar val → `make reconcile-test`, notebook 07 y (si se aprueba) `make tft-h25[-test]`; validación del director (D-24/H-22..H-26/D-30). Ver §16 bis y `docs/SERVIDOR.md`
+**Última actualización:** 2026-10-13
+**Sprint actual:** S5 — Reconciliación jerárquica: **runs ejecutados en el servidor el 2026-10-12 (commit `37c90cb`; H-27/H-28)**. Diseño preregistrado en D-30: pronósticos base de la hoja = oficiales de S3/S4; bases L1–L11 = AutoETS (sin macro, comunes a A y B); estrategias Base/BU/TD/TD_avg/MinT-OLS/MinT-WLS. Resultado (H-27): **BU gana en LightGBM A/B (val 0,6539 / 0,6657) y TFT A (0,7362); MinT-WLS en TFT B (0,8187)**, y el orden se mantiene en test; la brecha A/B del TFT baja de +27,5% a <1% bajo reconciliación, pero B reconciliado sigue peor que A-BU (+11,2% val, +6,2% test, descriptivo). Val y test de S5 consumidos (centinela `results/reconciliation_test.csv`: **no repetir `make reconcile-test`**). Notebook `07_reconciliation.ipynb` ejecutado en el servidor. Sensibilidad H-25 (H-28) hecha **solo en validación**: repredecir con 168 días baja la brecha del TFT de +27,5% a +11,2% (B sigue peor, IC enteramente positivo; H₁ sin cambio). Pendiente: decisión con el director sobre `make tft-h25-test` y sobre corregir `predict_windows` en `src/`; validación del director (D-24/H-22..H-28/D-30). Ver §16 bis y `docs/SERVIDOR.md`
 **Sprint anterior:** S4 — S4 — TFT, Config. A vs B (prueba de H₁): **técnicamente cerrado** (2026-10-08). Fases 0–4 hechas (dataset, entrenamiento, benchmark H-20, HPO H-21); Fase 5 hecha: [GATE CRÍTICO] en validación **NO CUMPLE** (B +27,5%, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23). Hecho el 2026-10-10: diagnóstico de la hipótesis de H-22 (H-24: desplazamiento macro masivo; sesgo de nivel solo explica en parte la brecha en validación y no en test; mecanismo abierto) y notebooks de documentación 04/04b/05/06 escritos (D-29); el 2026-10-10 los notebooks 04/05/06 se reescribieron como autocontenidos sobre `FOODS_3` (D-29 revisada). **Ejecutados en el servidor el 2026-10-11 (H-26):** el daño de la macro al TFT se reproduce en dev (val +26,6%, test +3,3%, ambos con IC enteramente positivo, Δ>0 en los 12 niveles y concentrado en los agregados; H₁ rechazada); LightGBM no generaliza ni dentro del dev (B −0,34% en val → +23,1% en test). **H-25 confirmado** (el run full predijo con 112 días + 56 de relleno de ceros; efecto sin cuantificar). Pendiente antes de S5: validación del director (D-24/H-22/H-23/H-24/H-25/H-26) y decidir el análisis de sensibilidad de H-25, ver §16
 **Próximo sprint:** S6 — API REST + framework (por arrancar). S3 sigue técnicamente terminado con cierre formal pendiente de D-24
 
@@ -98,9 +98,9 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 
 ### En curso
 
-| Sprint | Estado (2026-10-11) |
+| Sprint | Estado (2026-10-13) |
 |--------|---------------------|
-| **S5** | Reconciliación jerárquica (D-30): código, tests (33), script de servidor y notebook 07 listos el 2026-10-11; **pendiente** ejecutar en el servidor `make reconcile` (val), revisar, `make reconcile-test` (test único con centinela) y el notebook 07. Sensibilidad H-25 (`make tft-h25`) lista, pendiente de aprobación para test |
+| **S5** | Reconciliación jerárquica (D-30): **runs ejecutados el 2026-10-12 en el servidor** (`make reconcile` val 2.677 s; `make reconcile-test` 1.213 s, una sola vez; centinela de test creado) y notebook 07 ejecutado (H-27). Sensibilidad H-25 (`make tft-h25`) hecha en validación (H-28); **pendiente** decisión del director sobre `make tft-h25-test` y la corrección de `predict_windows`. Falta cerrar el sprint con la validación del director |
 
 ### Artefactos de datos disponibles
 
@@ -144,6 +144,8 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 - Suite de tests: **694 tests**, **83,45% de cobertura** (2026-10-11, tras S5: +33 de `test_reconciliation.py` y +16 de `test_tft_repredict.py`); en S3 eran **547 tests**, **81,38% de cobertura** sin exclusiones (S3; ver §13; flake8 limpio) — antes 531/81,58%; había bajado de 554/81,89% al retirar `test_etl_census.py` junto con Census (D-22)
 - Conteo exacto del M5: 30.490 × 1.941 = 59.181.090 ✓ (verificado también en `features_final/`, 123 columnas tras D-22)
 - `features_final/` verificado end-to-end con `--check-only`: V1 (nulos exactos), V2 (recomputación numpy), V3 (cota causal + R07 tras re-particionado), contrato pandera y composición idéntica a la capa base — todo OK
+- S5 (2026-10-12, H-27): BU reproduce el WRMSSE de los parquets oficiales en los 4 modelos y 2 splits (assert < 1e-9; única diferencia, LightGBM B val 0,665709 frente a 0,664427, por el reentrenamiento de SHAP, H-19). Mejor estrategia por modelo (val / test): LightGBM A **BU** 0,6539 / 0,6461; LightGBM B **BU** 0,6657 / 0,6744; TFT A **BU** 0,7362 / 0,7068; TFT B **MinT-WLS** 0,8187 / 0,7507 (BU: 0,9391 / 0,8793). Brecha A/B del TFT bajo MinT-WLS: +0,93% val / +0,83% test
+- Sensibilidad H-25 (2026-10-12, H-28, solo validación): WRMSSE del ensamble TFT repredicho con 168 días: A 0,7298 (−0,9%), B 0,8117 (−13,6%); brecha A/B +27,5% → +11,2%, IC 95% [+0,069; +0,095]
 - Jerarquía del M5 verificada (S3): **42.840 series en 12 niveles** (1, 3, 10, 3, 7, 9, 21, 30, 70, 3.049, 9.147, 30.490) — ver `src/evaluation/hierarchy.py`
 - [GATE] de S3 sobre el subset dev `FOODS_3`, reentrenado el 26-sep-2026 sin Census: **CUMPLE** (WRMSSE(B)=0,267350 < WRMSSE(A)=0,284674, −6,1%); superado por el run completo. El valor de B previo, con Census, era 0,266499 — una diferencia de ~0,0009, prácticamente nula (D-22)
 - [GATE] de S3 sobre el **M5 completo** (servidor, 2026-10-03, 13 orígenes de validación 2015): **NO CUMPLE** (WRMSSE(B,tweedie)=0,664427 ≥ WRMSSE(A,tweedie)=0,653950; B +1,60% peor que A; C +2,42% peor que A). Null finding publicable contemplado por R04, no un error; bootstrap pareado (D-25): ninguna comparación macro mejora a A con significancia (A vs B tweedie p=0,95; A vs C tweedie, C significativamente peor; A vs B regression p=0,10) — ver §11, H-16 y H-19
@@ -158,6 +160,7 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | Validar con el director: ventana canónica `d ≥ 366`/`MODEL_TRAIN_START_EFFECTIVE`, bandera `is_active`, categorías Census, déficit de Config. C (2 de 10 columnas), sustitución statsmodels→statsforecast | S4 | D-13, D-14, D-16, D-18, H-05, H-08 — ver `INFORME_AVANCE_DIRECTOR.md` |
 | Regenerar/corregir `docs/feature_catalog.md` y el docstring de `FLAG_SPECS` (`registry.py`): afirman que `is_active` es el denominador oficial del WRMSSE, es incorrecto | S4 (no bloquea el run, sí la redacción del Cap. 3) | H-11 |
 | Re-baseline del cronograma S3–S8 (más urgente: 17 semanas nominales de S3–S8 contra ~10 semanas de calendario restante) | S4+ | Decisión #9 de S2, ver `INFORME_AVANCE_DIRECTOR.md` §7 |
+| Decidir con el director: (1) correr o no la sensibilidad H-25 en test (`make tft-h25-test`, centinela propio `results/h25_sensitivity_test.csv`); (2) corregir `predict_windows` en `src/` para futuros runs; (3) cómo se presenta H-28 junto a H-23 en la disertación | Cierre de S5 / redacción del Cap. 4 | H-25, H-27, H-28, D-30 |
 
 **Resueltos en S2** (ya no bloquean nada): `CENSUS_API_KEY` solicitada y funcionando
 (H-02 cerrado); rezago macro confirmado en 1 mes (D-03); subset dev confirmado en
@@ -942,6 +945,8 @@ escribe `results/macro_shift_*`), y los notebooks de documentación
 | `make reconcile-dev` | Humo en `FOODS_3` (2 orígenes, 1 hilo, ~18 min; no reportable) | Local |
 | `make tft-h25` / `tft-h25-test` | Re-predice los 12 TFT guardados con `input_size=168` (H-25) → `results/h25_sensitivity_{val,test}.csv` (centinela propio en test) | Servidor (1 GPU) |
 
+**Estado (2026-10-12):** `make reconcile` y `make reconcile-test` ya se ejecutaron (centinela de test creado: **no repetir `reconcile-test`**); `make tft-h25` se ejecutó en validación y `make tft-h25-test` sigue **pendiente de decisión del director** (H-27/H-28).
+
 CLI equivalentes: `python -m src.reconciliation.base_ets --split val|test
 [--allow-test] [--dev] [--force] [--n-jobs N]`, `python -m
 src.reconciliation.hierarchical_reconciliation --split val|test [--allow-test]
@@ -1244,7 +1249,7 @@ resultados de TFT y se justifica por H-16 (D-24).
 
 ---
 
-## 16 bis. S5 — Reconciliación jerárquica (D-30, 2026-10-11)
+## 16 bis. S5 — Reconciliación jerárquica (D-30, 2026-10-11; ejecutada el 2026-10-12, H-27/H-28)
 
 **Punto de partida.** El evaluador del WRMSSE agrega la hoja (L12) a los 12
 niveles, así que **todos los WRMSSE de S3/S4 son bottom-up por construcción**.
@@ -1285,17 +1290,48 @@ de Base/TD/MinT con 2 ventanas. Las bases AutoETS agregadas parecen peores que
 la agregación de la hoja, así que es posible que la reconciliación no mejore a
 BU. El resultado real lo dará el run full.
 
-**Pasos pendientes, en orden:**
+**Pasos, en orden (estado al 2026-10-13):**
 
-1. En el servidor: `make reconcile` (≈ 1,5 h con ETS) y `make reconcile-check`.
-2. Revisar `results/reconciliation_val.csv`.
-3. `make reconcile-test` (una vez).
-4. Notebook 07 (después de 04/05).
-5. `make server-pack` e importar en local.
-6. Registrar los resultados como hallazgo nuevo (H-27) y actualizar este
-   documento, el README y `docs/INFORME_AVANCE_DIRECTOR.md`.
-7. Decidir con el director la sensibilidad H-25 (`make tft-h25[-test]`) y la
-   corrección de `predict_windows` en `src/`.
+1. **[HECHO 2026-10-12]** En el servidor: `make reconcile` (2.677 s en total;
+   AutoETS 1.785 s) y `make reconcile-check` (rc = 0).
+2. **[HECHO]** Revisado `results/reconciliation_val.csv`: la regla preregistrada
+   elige BU para LightGBM A/B y TFT A, y MinT-WLS para TFT B.
+3. **[HECHO 2026-10-12]** `make reconcile-test` (una vez, 1.213 s; AutoETS 854 s).
+   El centinela `results/reconciliation_test.csv` existe: **no volver a correrlo**.
+4. **[HECHO]** Notebook 07 ejecutado en el servidor (BU reproduce 04/05, |Δ|
+   máx. 4,9e-07; misma selección en validación).
+5. **[HECHO]** `make server-pack` e importación en local.
+6. **[HECHO 2026-10-13]** Resultados registrados como H-27 (reconciliación) y
+   H-28 (sensibilidad H-25 en validación); este documento, el README y
+   `docs/INFORME_AVANCE_DIRECTOR.md` actualizados.
+7. **Pendiente (director):** decidir la sensibilidad H-25 en test
+   (`make tft-h25-test`) y la corrección de `predict_windows` en `src/`.
+
+**Resultados (H-27, WRMSSE de 12 niveles):**
+
+| Modelo | Val BU | Val mejor | Test BU | Test mejor |
+|---|---:|---|---:|---|
+| LightGBM A | **0,6539** | BU | **0,6461** | BU |
+| LightGBM B | **0,6657** | BU | **0,6744** | BU |
+| TFT A | **0,7362** | BU | **0,7068** | BU |
+| TFT B | 0,9391 | MinT-WLS 0,8187 (−12,8%) | 0,8793 | MinT-WLS 0,7507 (−14,6%) |
+
+- Frente a BU, ninguna estrategia mejora a LightGBM ni a TFT A (todas peores
+  con IC enteramente positivo): las bases AutoETS agregadas son mucho peores
+  que la suma de la hoja (L1 de LightGBM A en val: 0,775 frente a 0,396). MinT-WLS
+  solo mejora L10–L12 (−3,1% de media en LightGBM A, val).
+- Brecha A/B del TFT bajo reconciliación: +27,55% (BU) → +0,02% (TD) / +0,29%
+  (MinT-OLS) / +0,93% (MinT-WLS) en val; +24,41% → +0,83% con MinT-WLS en test.
+  La reconciliación **sustituye** los agregados de B, no los corrige: TFT B
+  con MinT-WLS sigue peor que TFT A con BU (+11,2% val, +6,2% test; cifras
+  descriptivas, sin bootstrap preregistrado). El veredicto de H₁ (H-23) no cambia.
+- **Sensibilidad H-25 (H-28, solo validación):** repredecir con `input_size=168`
+  baja la brecha del TFT de +27,5% a +11,2% (IC 95% [+0,069; +0,095]; H-25
+  explica ~60%), A mejora −0,9% y B −13,6%. B sigue peor con IC enteramente
+  positivo.
+- Limitaciones: bases agregadas solo AutoETS; `wls_var`/`mint_shrink`
+  excluidos; los pronósticos del TFT usados en H-27 son los oficiales (112
+  días de historia).
 
 ---
 

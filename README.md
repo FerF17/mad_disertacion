@@ -24,7 +24,7 @@ frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 
 | S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado | Feature Engineering |
 | S3     | 29 Jul–18 Ago    | ✅ Completado (run completo 2026-10-03; gate NO CUMPLE → null finding R04; cierre formal pendiente de bootstrap/D-24) | Modelos Baseline |
 | S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; LightGBM también peor con macro en test, +4,4%/+2,5%, significativo; diagnóstico de H-22 hecho en H-24: hipótesis parcialmente apoyada en validación, no sostenida en test; notebooks 04/04b/05/06 ejecutados en el servidor el 2026-10-11 (04/05/06 autocontenidos sobre FOODS_3, D-29): el daño de la macro al TFT se reproduce en dev, val +26,6% / test +3,3%, H-26; H-25 confirmado: el run full predijo con 112 días de historia; pendiente: validación del director) | TFT (Config. A vs B)                 |
-| S5     | 09–29 Sep        | 🔄 En curso (2026-10-11: diseño preregistrado D-30; código, tests, script de servidor y notebook 07 listos; runs `make reconcile` → `make reconcile-test` pendientes en el servidor) | Reconciliación Jerárquica            |
+| S5     | 09–29 Sep        | ✅ Ejecutado (2026-10-12 en el servidor, commit `37c90cb`; H-27/H-28): BU gana en LightGBM A/B y TFT A (WRMSSE val 0,6539 / 0,6657 / 0,7362) y MinT-WLS en TFT B (0,8187); mismo orden en test; la brecha A/B del TFT baja de +27,5% a <1% con reconciliación, pero B reconciliado sigue peor que A-BU (+11,2% val); sensibilidad H-25 en validación: la brecha baja de +27,5% a +11,2% repredicha con 168 días (B sigue peor, H₁ sin cambio); pendiente: decisión del director sobre `make tft-h25-test` y `predict_windows` | Reconciliación Jerárquica            |
 | S6     | 30 Sep–13 Oct    | ⬜ Pendiente    | API REST + Framework                 |
 | S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
 | S8     | 04–24 Nov        | ⬜ Pendiente    | Defensa                              |
@@ -168,6 +168,15 @@ Diseño preregistrado en D-30 ([docs/DECISIONS.md](docs/DECISIONS.md)):
   (`hierarchicalforecast`).
 - **Protocolo:** la estrategia se elige en validación 2015 y el test 2016 se
   evalúa una sola vez, con centinela.
+
+**Resultados (2026-10-12, [H-27](docs/DECISIONS.md) y [H-28](docs/DECISIONS.md)):**
+la reconciliación con bases AutoETS no mejora a los modelos de ML (la suma
+bottom-up ya es mejor en los agregados): BU gana en LightGBM A/B y TFT A y
+MinT-WLS en TFT B, en validación y en test. Reconciliando, la brecha A/B del
+TFT baja de +27,5% a menos del 1%, pero porque se sustituyen los agregados de
+ambos brazos; el veredicto de H₁ no cambia. La sensibilidad H-25 (solo
+validación) reduce la brecha del TFT de +27,5% a +11,2%. El test de S5 ya está
+consumido; no repetir `make reconcile-test`.
 
 El cómputo pesado corre en el servidor:
 

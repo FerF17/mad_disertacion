@@ -7,7 +7,7 @@
 | Tesista | Fernando Escobar |
 | Director de tesis | Alejandro Proaño |
 | Programa | Maestría en Ciencia de Datos, USFQ |
-| Fecha de informe | 4 de octubre de 2026 (actualiza el informe del 26 de septiembre de 2026 con el run completo de S3 sobre el M5 y el bootstrap pareado — ver "Novedades", debajo; el ajuste de alcance de S3/S4 y el retiro de US Census Bureau del 26-sep siguen vigentes) |
+| Fecha de informe | 4 de octubre de 2026, con actualizaciones hasta el 13-oct-2026 (S5 ejecutado, ver las notas de actualización; actualiza el informe del 26 de septiembre de 2026 con el run completo de S3 sobre el M5 y el bootstrap pareado — ver "Novedades", debajo; el ajuste de alcance de S3/S4 y el retiro de US Census Bureau del 26-sep siguen vigentes) |
 
 ---
 
@@ -61,7 +61,109 @@
 >   con centinela propio y como análisis secundario que no sustituye a H₁.
 >
 > El código está listo y probado (694 tests, 83,45% de cobertura). El cómputo
-> se ejecutará en el servidor.
+> se ejecutó en el servidor el 12-oct (ver la actualización del 13-oct).
+
+> **Actualización (13-oct-2026): S5 ejecutado en el servidor.**
+>
+> **Qué se corrió (12-oct, commit `37c90cb`).** (i) `make reconcile`
+> (validación, 2.677 s) y `make reconcile-test` (una sola vez, 1.213 s) con el
+> diseño preregistrado en D-30; BU reproduce el WRMSSE de los parquets
+> oficiales en los 4 modelos y los 2 splits (diferencia < 1e-9). (ii) El
+> notebook 07 sobre `FOODS_3`. (iii) La sensibilidad de H-25 **solo en
+> validación** (`make tft-h25`): los 12 TFT guardados se volvieron a predecir
+> con `input_size=168`, sin reentrenar. El centinela de test de S5 existe: el
+> test de S5 está consumido. Detalle en H-27 y H-28 de `DECISIONS.md`.
+>
+> **Resultado 1: BU gana en tres de los cuatro modelos.** WRMSSE de 12
+> niveles (M5 completo):
+>
+> | Modelo | Split | Base | **BU** | TD | TD_avg | MinT-OLS | MinT-WLS |
+> |---|---|---:|---:|---:|---:|---:|---:|
+> | LightGBM A | val | 0,8507 | **0,6539** | 0,8575 | 0,9360 | 0,8404 | 0,7974 |
+> | LightGBM B | val | 0,8507 | **0,6657** | 0,8566 | 0,9360 | 0,8419 | 0,8015 |
+> | TFT A | val | 0,8491 | **0,7362** | 0,8482 | 0,9360 | 0,8406 | 0,8112 |
+> | TFT B | val | 0,8499 | 0,9391 | 0,8483 | 0,9360 | 0,8431 | **0,8187** |
+> | LightGBM A | test | 0,7841 | **0,6461** | 0,7810 | 0,8138 | 0,7717 | 0,7402 |
+> | LightGBM B | test | 0,7844 | **0,6744** | 0,7815 | 0,8138 | 0,7725 | 0,7433 |
+> | TFT A | test | 0,7826 | **0,7068** | 0,7743 | 0,8138 | 0,7730 | 0,7445 |
+> | TFT B | test | 0,7835 | 0,8793 | 0,7755 | 0,8138 | 0,7740 | **0,7507** |
+>
+> La regla preregistrada (menor WRMSSE en validación) elige BU para LightGBM
+> A/B y TFT A, y MinT-WLS para TFT B (−12,8% frente a su BU, IC 95%
+> [−0,146; −0,095]). En test el orden se mantiene (TFT B con MinT-WLS −14,6%).
+> Frente a BU, ninguna estrategia mejora a LightGBM ni a TFT A: todas empeoran
+> con IC enteramente positivo. La causa es que las bases AutoETS agregadas son
+> mucho peores que la suma de la hoja (L1 de LightGBM A en validación: 0,775
+> con AutoETS frente a 0,396 con BU). MinT-WLS sí mejora L10–L12 (−3,1% de
+> media en LightGBM A), es decir, la información útil fluye de los agregados
+> hacia los SKU y no al revés. TFT B es el único caso en que reconciliar
+> ayuda, porque su BU es malo en los agregados.
+>
+> **Resultado 2: la brecha A/B del TFT desaparece al reconciliar, pero
+> sustituyendo, no corrigiendo.** Δ% de B frente a A:
+>
+> | Δ% B − A | Base | BU | TD | MinT-OLS | MinT-WLS |
+> |---|---:|---:|---:|---:|---:|
+> | TFT val | +0,09 | **+27,55** | +0,02 | +0,29 | +0,93 |
+> | TFT test | +0,11 | **+24,41** | +0,16 | +0,12 | +0,83 |
+> | LightGBM val | −0,01 | +1,80 | −0,10 | +0,18 | +0,51 |
+> | LightGBM test | +0,03 | +4,39 | +0,07 | +0,10 | +0,42 |
+>
+> Con L1–L9 comunes a A y B (las mismas bases AutoETS) la brecha del TFT baja
+> de +27,5% a menos del 1%: el daño de la macro vive en los agregados que
+> salen de la suma de la hoja de B, no en la hoja (L12: 0,8068 frente a 0,8161
+> en validación, +1,2%). Pero TFT B reconciliado con MinT-WLS (0,8187 val /
+> 0,7507 test) sigue peor que TFT A con BU (0,7362 / 0,7068); eligiendo la
+> mejor estrategia de cada brazo, B queda +11,2% peor en validación y +6,2% en
+> test (cifras descriptivas, sin bootstrap preregistrado). B no es mejor que A
+> de forma relevante en ninguna estrategia.
+>
+> **Resultado 3: sensibilidad de H-25 en validación.** Repredecir con 168 días
+> (WRMSSE del ensamble TFT):
+>
+> | WRMSSE val | Oficial (112 d) | Repredicho (168 d) | Cambio |
+> |---|---:|---:|---:|
+> | TFT A | 0,7362 | 0,7298 | −0,9% |
+> | TFT B | 0,9391 | 0,8117 | −13,6% |
+> | Brecha B − A | +0,2028 (+27,5%) | +0,0819 (+11,2%) | IC 95% [+0,069; +0,095] |
+>
+> El relleno con ceros dañaba mucho más a B que a A (las 40 columnas macro,
+> casi constantes en 112 días, quedan fuera de rango tras el escalado), lo
+> que es coherente con el mecanismo propuesto en H-25. H-25 explica cerca del
+> 60% de la brecha de validación, pero B sigue siendo peor que A con IC
+> enteramente positivo. Esto corrige la lectura de H-26 para el M5 completo
+> (en dev, con la historia corregida, la brecha era +26,6%).
+>
+> **Conclusión.** (1) Con bases agregadas estadísticas (AutoETS), la
+> reconciliación no mejora a modelos de ML globales entrenados en la hoja: su
+> suma bottom-up ya es mejor en los agregados; MinT-WLS es la mejor estrategia
+> coherente no trivial y la única que mejora sistemáticamente L10–L12. (2) La
+> reconciliación no rescata el efecto de la macro: neutraliza la brecha A/B
+> solo porque reemplaza los agregados de ambos brazos por los mismos. (3) El
+> veredicto de H₁ (H-23) no cambia: B sigue peor que A, también tras corregir
+> H-25 (en validación).
+>
+> **Limitaciones.** (a) Las bases agregadas son solo AutoETS (D-30); con
+> bases de ML por nivel el resultado podría ser otro, pero queda fuera del
+> alcance preregistrado. (b) `wls_var`/`mint_shrink` están excluidos (D-30,
+> punto 3). (c) H-27 usa los pronósticos oficiales del TFT, con 112 días de
+> historia. (d) La sensibilidad de H-25 está solo en validación; el test no se
+> ha corrido. (e) El dev (`FOODS_3`, notebook 07) coincide con el full en el
+> signo en validación (19 de 20 combinaciones) pero solo en 10 de 20 en test,
+> la misma inversión dependiente del periodo de H-26. (f) El contraste
+> "mejor estrategia de B frente a mejor de A" es descriptivo, y los 32
+> contrastes A/B no llevan corrección por multiplicidad.
+>
+> **Decisiones que necesito de usted (H-28):**
+>
+> 1. ¿Se corre la sensibilidad de H-25 en test (`make tft-h25-test`, con
+>    centinela propio `results/h25_sensitivity_test.csv`), reportada como
+>    sensibilidad declarada y no como sustituto de H-23?
+> 2. ¿Se corrige `predict_windows` en `src/` para futuros runs?
+> 3. ¿Cómo se presenta en la disertación: el resultado preregistrado (H-23)
+>    más la sensibilidad declarada (H-28)?
+>
+> Además sigue pendiente su validación de D-24/H-22..H-28/D-30.
 
 ## Novedades (4-oct-2026): bootstrap pareado, reproducibilidad y GPU
 
@@ -260,7 +362,7 @@ predictivo incremental (mutual information / SHAP).
 | S2 | jul–ago 2026 | ✅ **Completado** (cierre real 13-sep-2026) | Feature engineering (lags, rolling stats, banderas, selección macro) |
 | S3 | ago 2026 | ✅ **Run completo ejecutado** (3-oct-2026); código completado 15-sep-2026, alcance recortado 26-sep-2026; **cierre formal pendiente** de bootstrap pareado y D-24 | Modelos baseline (`statsforecast`: SeasonalNaive; LightGBM) |
 | S4 | ago–sep 2026 | ✅ Técnicamente cerrado (8-oct-2026): gate de validación NO CUMPLE (B +27,5% peor que A, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23); pendiente de su validación; alcance acotado (26-sep-2026) | TFT (Config. A vs. B) — prueba de H1 |
-| S5 | sep 2026 | 🔄 En curso (11-oct-2026): diseño preregistrado (D-30), código y notebook listos; runs pendientes en el servidor | Reconciliación jerárquica |
+| S5 | sep 2026 | ✅ Ejecutado (12-oct-2026, H-27/H-28): BU gana en LightGBM A/B y TFT A, MinT-WLS en TFT B; pendiente su decisión sobre la sensibilidad H-25 en test | Reconciliación jerárquica |
 | S6 | sep–oct 2026 | ⬜ Pendiente | API REST y framework |
 | S7 | oct–nov 2026 | ⬜ Pendiente | Escritura de la disertación |
 | S8 | nov 2026 | ⬜ Pendiente | Defensa |

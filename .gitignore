@@ -84,8 +84,18 @@ results/tuning/*
 !results/macro_shift_ranges.csv
 !results/macro_shift_bias.csv
 !results/macro_shift_summary.json
+# Resultados de S5 (H-27/H-28): reconciliación y sensibilidad H-25.
+# reconciliation_test.csv es además el centinela del test de S5 (D-30).
+!results/reconciliation_val.csv
+!results/reconciliation_test.csv
+!results/bootstrap_reconciliation_val.json
+!results/bootstrap_reconciliation_test.json
+!results/h25_sensitivity_val.csv
+!results/h25_bootstrap_val.json
 figures/*
 !figures/.gitkeep
+!figures/reconciliation_heatmap_val.png
+!figures/reconciliation_heatmap_test.png
 
 # ─── Testing y cobertura ─────────────────────────────────────────────────────
 .pytest_cache/

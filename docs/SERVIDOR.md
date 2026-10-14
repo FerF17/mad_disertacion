@@ -382,13 +382,27 @@ oficiales en `data/processed/forecasts/` (`lgbm_{A,B}_tweedie_{val,test}`,
 `results/wrmsse_weights.parquet` y, para H-25, los modelos TFT guardados en
 `models/tft_{A,B}_s{1,2,3}[_test]`.
 
-| Paso | Recurso | Estimado (sin medir en full) | Salidas |
+| Paso | Recurso | Estimado previo (los tiempos medidos están abajo) | Salidas |
 |---|---|---|---|
 | Bases AutoETS de val (`make reconcile-ets`) | CPU, `N_JOBS=16`, RAM baja | 40–55 min (13 orígenes × 12.350 series) | `data/processed/forecasts/ets_levels_val.parquet` |
 | Reconciliación de val (`make reconcile`) | 1 CPU, ~10–20 GB de RAM | ~40 min (incluye ETS si falta) | `forecasts/reconciled/`, `results/reconciliation_val.csv`, `results/bootstrap_reconciliation_val.json`, heatmap |
 | Test de S5 (`make reconcile-test`) | ídem | ETS 15–20 min + ~20 min | `results/reconciliation_test.csv` (**centinela**), `bootstrap_reconciliation_test.json` |
 | H-25 en val (`make tft-h25`) | 1 GPU | ~12–15 min | `forecasts/h25/`, `results/h25_sensitivity_val.csv`, `h25_bootstrap_val.json` |
 | H-25 en test (`make tft-h25-test`) | 1 GPU | ~6–8 min | `results/h25_sensitivity_test.csv` (**centinela propio**) |
+
+**Ejecutado el 2026-10-12** (commit `37c90cb`; resultados en H-27 y H-28):
+
+| Paso | Estado | Tiempo medido |
+|---|---|---|
+| `make reconcile` (val) | Hecho; `reconcile-check` rc = 0 | 2.677 s en total; AutoETS 1.785 s (12.350 series × 13 orígenes); reconciliar y evaluar 13–94 s por modelo y estrategia (MinT-OLS la más cara) |
+| `make reconcile-test` | Hecho (una sola vez); centinela `results/reconciliation_test.csv` creado | 1.213 s en total; AutoETS 854 s (× 5 orígenes); 5–37 s por modelo y estrategia |
+| Notebook 07 | Ejecutado en el servidor | (sin medir aquí) |
+| `make tft-h25` (val) | Hecho; 12 modelos repredichos con `input_size=168` | ~150 s por modelo en la predicción de las 13 ventanas (p. ej. `[B s3] predicción H-25 en 148.5s`) |
+| `make tft-h25-test` | **Pendiente de decisión del director** (H-25/H-28) | — |
+
+**No volver a correr `make reconcile-test`:** el centinela existe y repetirlo
+rompe la evaluación única (solo con `FORCE=1` y una decisión explícita).
+`make tft-h25-test` no se corre hasta que el director decida.
 
 ```bash
 tmux new -s s5
