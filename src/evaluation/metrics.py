@@ -776,7 +776,7 @@ def save_weights(
     if path.exists():
         existing = pl.read_parquet(path).filter(pl.col("scope") != scope)
         combined = pl.concat([existing, combined])
-    combined.write_parquet(path)
+    combined.write_parquet(path, compression="snappy")
 
 
 def load_weights(path: Path = WRMSSE_WEIGHTS_PATH) -> pl.DataFrame:

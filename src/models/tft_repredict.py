@@ -234,7 +234,7 @@ def repredict_one(
             short[0][2],
         )
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    forecasts.write_parquet(out_path)
+    forecasts.write_parquet(out_path, compression="snappy")
     logger.info("  ✓ [%s s%d] predicción H-25 en %.1fs -> %s", config, seed, seconds, out_path)
     del nf, forecasts
     gc.collect()
@@ -365,7 +365,7 @@ def run(
         ens = mean_ensemble(frames, c)
         out = h25_ensemble_path(c, split)
         out.parent.mkdir(parents=True, exist_ok=True)
-        ens.write_parquet(out)
+        ens.write_parquet(out, compression="snappy")
         logger.info("  ✓ Ensamble H-25 %s (semillas %s) -> %s", c, seeds, out)
         del frames, ens
     gc.collect()

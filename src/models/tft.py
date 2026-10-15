@@ -1064,7 +1064,7 @@ def run_experiment(
     # se reconstruye desde `features_final`; guardarlo solo duplicaría disco.
     nf.save(path=str(model_dir), save_dataset=False, overwrite=True)
     forecasts_path.parent.mkdir(parents=True, exist_ok=True)
-    forecasts.write_parquet(forecasts_path)
+    forecasts.write_parquet(forecasts_path, compression="snappy")
 
     futr_list, _ = tft_data.tft_exog_columns(config)
     with tracking.start_baseline_run(
@@ -1229,7 +1229,7 @@ def ensemble_seeds(
 
     out_path = ensemble_path(config, dev=dev, split=split)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    ensemble.write_parquet(out_path)
+    ensemble.write_parquet(out_path, compression="snappy")
 
     with tracking.start_baseline_run(
         name=f"tft_{config}_ensemble" + ("_test" if split == "test" else ""),

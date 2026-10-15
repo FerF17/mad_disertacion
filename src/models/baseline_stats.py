@@ -468,7 +468,7 @@ def write_forecasts(frame: pl.DataFrame, out_dir: Path = FORECASTS_DIR) -> int:
         model_name, origin_d = keys
         part_dir = out_dir / f"model={model_name}" / f"origin_d={origin_d}"
         part_dir.mkdir(parents=True, exist_ok=True)
-        part.write_parquet(part_dir / "part-0.parquet")
+        part.write_parquet(part_dir / "part-0.parquet", compression="snappy")
         n_written += part.height
     return n_written
 

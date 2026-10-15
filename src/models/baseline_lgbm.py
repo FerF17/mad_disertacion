@@ -1111,7 +1111,7 @@ def run_experiment(
     save_booster(booster, model_path)
 
     forecasts_path.parent.mkdir(parents=True, exist_ok=True)
-    forecasts.write_parquet(forecasts_path)
+    forecasts.write_parquet(forecasts_path, compression="snappy")
 
     meta = booster._baseline_meta
     result: dict = {

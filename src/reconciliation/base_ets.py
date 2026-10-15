@@ -346,7 +346,7 @@ def run(
         t0 = time.time()
         fc = forecast_origin(y_df, window.origin_date, n_jobs=n_jobs, start=start)
         frame = _origin_frame(fc, y_df, window.origin_d)
-        frame.write_parquet(part)
+        frame.write_parquet(part, compression="snappy")
         frames.append(frame)
         logger.info(
             "  [%d/%d] origen %s (d=%d): %d series en %.1f s.",
@@ -364,7 +364,7 @@ def run(
         .sort(["level", "series_id", "origin_d", "date"])
     )
     out.parent.mkdir(parents=True, exist_ok=True)
-    result.write_parquet(out, compression="zstd")
+    result.write_parquet(out, compression="snappy")
     shutil.rmtree(parts, ignore_errors=True)
     logger.info(
         "  ✓ %s: %d filas, %d series, %d origen(es) en %.1f s.",

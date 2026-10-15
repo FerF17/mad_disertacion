@@ -967,7 +967,7 @@ def run(
                 if strategy in COHERENT_STRATEGIES:
                     frame.write_parquet(
                         reconciled_path(model, strategy, split, dev),
-                        compression="zstd",
+                        compression="snappy",
                     )
                 del frame
             contribs[(model, strategy)] = contrib

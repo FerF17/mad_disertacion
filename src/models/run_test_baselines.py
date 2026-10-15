@@ -334,7 +334,7 @@ def _write_checked(
             "los ERROR anteriores."
         )
     path.parent.mkdir(parents=True, exist_ok=True)
-    forecasts.write_parquet(path)
+    forecasts.write_parquet(path, compression="snappy")
 
 
 # ─── Un run de LightGBM ─────────────────────────────────────────────────────────
