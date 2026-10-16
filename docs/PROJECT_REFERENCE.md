@@ -1,6 +1,6 @@
 # Referencia Técnica del Proyecto
 
-**Última actualización:** 2026-10-14
+**Última actualización:** 2026-10-15
 **Sprint actual:** S5 — Reconciliación jerárquica: **cerrado técnicamente; runs ejecutados en el servidor el 2026-10-12 (commit `37c90cb`; H-27/H-28) y sensibilidad H-25 en test el 2026-10-14 (commit `9759b0b`)**. Diseño preregistrado en D-30: pronósticos base de la hoja = oficiales de S3/S4; bases L1–L11 = AutoETS (sin macro, comunes a A y B); estrategias Base/BU/TD/TD_avg/MinT-OLS/MinT-WLS. Resultado (H-27): **BU gana en LightGBM A/B (val 0,6539 / 0,6657) y TFT A (0,7362); MinT-WLS en TFT B (0,8187)**, y el orden se mantiene en test; la brecha A/B del TFT baja de +27,5% a <1% bajo reconciliación, pero B reconciliado sigue peor que A-BU (+11,2% val, +6,2% test, descriptivo). Val y test de S5 consumidos (centinela `results/reconciliation_test.csv`: **no repetir `make reconcile-test`**). Notebook `07_reconciliation.ipynb` ejecutado en el servidor. Sensibilidad H-25 (H-28) hecha en validación y en test: repredecir con 168 días baja la brecha A/B del TFT de +27,5% a +11,2% en val (IC 95% [+0,069; +0,095]) y de +24,4% a +6,3% en test (IC 95% [+0,036; +0,047], d_z 0,23; WRMSSE test A 0,6567 frente a 0,7068 oficial, B 0,6983 frente a 0,8793); H-25 explica ~60% de la brecha de val y ~76% de la de test. D-31 (lectura preregistrada): el IC queda enteramente positivo, así que **el rechazo de H₁ es robusto al defecto**; la magnitud se reporta corregida. `make tft-h25-test` se corrió una sola vez el 2026-10-14 (centinela creado: **no repetir**). La corrección de `predict_windows` en `run_experiment` ya está aplicada en `src/` (commit `9759b0b`; 696 tests, 83,47% de cobertura; solo runs futuros). Pendiente: validación del director (D-24/H-22..H-28/D-30/D-31); D-32 ya fue aceptada (2026-10-13). Ver §16 bis y `docs/SERVIDOR.md`
 **Sprint anterior:** S4 — S4 — TFT, Config. A vs B (prueba de H₁): **técnicamente cerrado** (2026-10-08). Fases 0–4 hechas (dataset, entrenamiento, benchmark H-20, HPO H-21); Fase 5 hecha: [GATE CRÍTICO] en validación **NO CUMPLE** (B +27,5%, H-22) y **H₁ rechazada en test 2016** (B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23). Hecho el 2026-10-10: diagnóstico de la hipótesis de H-22 (H-24: desplazamiento macro masivo; sesgo de nivel solo explica en parte la brecha en validación y no en test; mecanismo abierto) y notebooks de documentación 04/04b/05/06 escritos (D-29); el 2026-10-10 los notebooks 04/05/06 se reescribieron como autocontenidos sobre `FOODS_3` (D-29 revisada). **Ejecutados en el servidor el 2026-10-11 (H-26):** el daño de la macro al TFT se reproduce en dev (val +26,6%, test +3,3%, ambos con IC enteramente positivo, Δ>0 en los 12 niveles y concentrado en los agregados; H₁ rechazada); LightGBM no generaliza ni dentro del dev (B −0,34% en val → +23,1% en test). **H-25 confirmado** (el run full predijo con 112 días + 56 de relleno de ceros; efecto sin cuantificar). Pendiente antes de S5: validación del director (D-24/H-22/H-23/H-24/H-25/H-26) y decidir el análisis de sensibilidad de H-25, ver §16
 **Próximo sprint:** S7 — escritura de la disertación (S6, API REST, **retirado por D-32**; ver "Enmienda de alcance (13-oct-2026)"). S3 sigue técnicamente terminado con cierre formal pendiente de D-24
@@ -138,7 +138,7 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | `results/macro_scaler.json` | 20 columnas | Escalador z-score (train-only, `train_end=2014-12-31`, `ddof=0`, `n_days=1433`) — antes 23 columnas (3 `census_*` retiradas, D-22) |
 | `results/macro_feature_selection.json` | 20 indicadores | Selección MI/CCF (`n_months=48`), `config_c_columns`, `config_c_deficit` (ver H-07/H-08) — antes 23 indicadores (D-22) |
 | `results/macro_selection_matrix.csv` | 20 × 16 × 3 | Matriz completa de MI/CCF por serie agregada y transformación |
-| `docs/feature_catalog.md` | 242 líneas, 90 columnas | Catálogo generado (no editar a mano) — afirma que `is_active` coincide con el denominador oficial del WRMSSE; **es incorrecto**, ver H-11, pendiente de regenerar/corregir. También pendiente de regenerar tras D-22 (aún referencia columnas `census_*`) |
+| `docs/feature_catalog.md` | 236 líneas, 84 columnas derivadas | Catálogo generado (no editar a mano). **Corregido y regenerado el 2026-10-15:** el rationale de `is_active` en `registry.py` ya no afirma que sea el denominador oficial del WRMSSE (H-11). Desde el 26-sep ya no contiene columnas `census_*` (D-22) |
 | `results/wrmsse_weights.parquet` | 2 scopes (`validation`/`test`) × 12 niveles | Escalas + pesos del WRMSSE, commiteado (S3) — ver H-11/H-12/D-20 |
 | `results/baseline_results_dev.csv` / `baseline_metrics_dev.json` | 6 filas (dev, `FOODS_3`) | Resultado del ensayo en dev (no commiteado, no comparable con la literatura del M5) — ver la sección de módulos de S3. Reentrenado el 26-sep-2026 sin Census (antes 12 filas / 7 modelos, D-23). **Superado por el run completo: el resultado dev no generalizó (H-16)** |
 | `results/baseline_results.csv` / `baseline_metrics.json` / `shap_baseline_lgbm.csv` | 6 filas (M5 completo) | **Generados** el 2026-10-03 en el servidor y commiteados en `d4121df` (`make import-results`). `shap_baseline_lgbm.csv` se calcula sobre LightGBM Config. B forzado (H-14) |
@@ -152,6 +152,7 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | `results/macro_shift_ranges.csv` / `macro_shift_bias.csv` / `macro_shift_summary.json` | rangos macro por columna y periodo / sesgo por modelo, nivel y ventana / resumen | Diagnóstico H-24 (`python -m src.evaluation.macro_shift [--force]`, ~3 min, solo lectura). Versionados vía excepción en `.gitignore`; los lee el notebook 06 |
 | `notebooks/04_baseline_experiments.ipynb` / `05_dl_experiments.ipynb` / `06_macro_shift_diagnostic.ipynb` | — | Notebooks **autocontenidos** sobre `FOODS_3` (D-29 revisada, 2026-10-10): ETL desde `data/raw/`, features, LightGBM/SeasonalNaive (04), TFT A/B (05) y diagnóstico macro (06) escritos en las celdas, sin importar `src/` salvo la celda opcional `NB_CROSSCHECK=1`; salidas en `results/notebooks_dev/` (no versionado); orden 04 → 05 → 06. **Ejecutados en el servidor y commiteados con salidas el 2026-10-11** (`c3db8b3`; resultados en H-26) |
 | `notebooks/04b_baseline_full_results.ipynb` | — | Lee artefactos del run full (`NB_RECOMPUTE=1` recalcula en memoria); contraste dev vs. full |
+| `notebooks/01_etl_pipeline.ipynb` | — | **Añadido el 2026-10-15.** Prototipo del ETL de S1 que se estandarizó en `src/data/`: verificación de crudos (MD5, catálogo FRED), contratos pandera, `m5_long`, `fred_daily` (rezago de 1 mes, sin look-ahead) y `feature_store` sobre el M5 completo, más auditoría de calidad. Sin importar `src.data` (salvo `NB_CROSSCHECK=1`); escribe en `results/notebooks_dev/01/` y compara partición por partición contra `data/processed/`. Pendiente de ejecutar |
 | `data/processed/forecasts/` (`tft_*_{val,test}.parquet`, `lgbm_*_test.parquet`, `snaive_test.parquet`) | — | Pronósticos del TFT y de los baselines en validación y test (no versionados). Los `*_val/_test.parquet` del TFT, LightGBM y SeasonalNaive ya están importados en local (2026-10-10, tarball `server_results_4a57c1060526__20261011_002908.tar.gz`) |
 
 ### Métricas verificadas
@@ -175,7 +176,6 @@ con `SeasonalNaive` + LightGBM, y S4 compara únicamente TFT Config. A vs B
 | Decidir la librería TFT y el protocolo de HPO (D-26), más la propuesta de media de 3 semillas, con el director | Arranque de S4 | D-26 (propuesta, pendiente), §16 |
 | Revisión cruzada de R07 con el director, ahora incluyendo explícitamente H-09 (disponibilidad macro a horizonte) | S4 | D-02, D-12, H-09, D-15 — ver `INFORME_AVANCE_DIRECTOR.md` §5 |
 | Validar con el director: ventana canónica `d ≥ 366`/`MODEL_TRAIN_START_EFFECTIVE`, bandera `is_active`, categorías Census, déficit de Config. C (2 de 10 columnas), sustitución statsmodels→statsforecast | S4 | D-13, D-14, D-16, D-18, H-05, H-08 — ver `INFORME_AVANCE_DIRECTOR.md` |
-| Regenerar/corregir `docs/feature_catalog.md` y el docstring de `FLAG_SPECS` (`registry.py`): afirman que `is_active` es el denominador oficial del WRMSSE, es incorrecto | S4 (no bloquea el run, sí la redacción del Cap. 3) | H-11 |
 | Re-baseline del cronograma S3–S8 (más urgente: 17 semanas nominales de S3–S8 contra ~10 semanas de calendario restante) | S4+ | Decisión #9 de S2, ver `INFORME_AVANCE_DIRECTOR.md` §7 |
 | **Decidido por el usuario (D-31), pendiente de validación del director:** (1) sensibilidad H-25 en test (`make tft-h25-test`, centinela propio `results/h25_sensitivity_test.csv`; **hecho el 2026-10-14, una sola vez**); (2) `predict_windows` corregido en `src/` para futuros runs (**hecho**, commit `9759b0b`); (3) presentar H-23 como resultado principal de RQ1 y H-28 (val y test) como robustez. La enmienda D-32 (retiro de la API/S6 y RQ2/H₂) **ya fue aceptada por el director (2026-10-13)** | Cierre de S5 / redacción del Cap. 4 | H-25, H-27, H-28, D-30 |
 
@@ -189,6 +189,13 @@ tarball y aislamiento dev/full) y H-19 (`shap-analysis` ya no reentrena;
 `LGBM_PARAMS` determinista), 2026-10-04; **GPU confirmada** en el servidor
 (NVIDIA H200, 141 GB; R03 mitigado) — queda reinstalar torch con CUDA y
 verificar `torch.cuda.is_available()` al arrancar S4.
+
+**Resueltos el 2026-10-15** (ya no bloquean nada): rationale de `is_active` en
+`registry.py` corregido y `docs/feature_catalog.md` regenerado (H-11; el
+catálogo ya no tenía columnas `census_*` desde el 26-sep); `setup.md` actualizado
+(numpy 2.4.6 fijado y receta de `torch` con CUDA por pip); excepciones explícitas
+en `.gitignore` para los resultados de S4 que ya estaban versionados con
+`git add -f`; `notebooks/01_etl_pipeline.ipynb` añadido (prototipo del ETL de S1).
 
 **Resueltos en S3** (ya no bloquean nada): cobertura efectiva del test set —
 143 días, `M5_TEST_END_EFFECTIVE`/`M5_TEST_N_DAYS` (H-01, cerrado); columnas
@@ -948,7 +955,7 @@ H-14 y H-19 en `DECISIONS.md`.
 No hay targets de `make` para estos pasos: el diagnóstico se lanza con
 `python -m src.evaluation.macro_shift [--force]` (~3 min, solo lectura,
 escribe `results/macro_shift_*`), y los notebooks de documentación
-(`04`, `04b`, `05`, `06`, `07`) con `jupyter nbconvert --to notebook --execute
+(`01`, `04`, `04b`, `05`, `06`, `07`) con `jupyter nbconvert --to notebook --execute
 --inplace` en el servidor; ver `docs/SERVIDOR.md`.
 
 ### Reconciliación (S5, D-30) y sensibilidad H-25

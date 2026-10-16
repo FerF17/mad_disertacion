@@ -80,6 +80,25 @@ results/*
 results/tuning/*
 !results/tuning/tft_best_params.json
 !results/tuning/tft_trials.csv
+!results/tuning/tft_tune_log_excerpt.txt
+# Resultados de S4 (H-22/H-23): gate crítico, test único 2016 y su evidencia.
+# test_results.csv es además el centinela del test de S4 (D-21/D-28). Estos
+# archivos ya estaban versionados con `git add -f`; la excepción lo hace explícito.
+!results/dl_results.csv
+!results/tft_gate_val.json
+!results/bootstrap_tft_val.json
+!results/test_results.csv
+!results/baseline_results_test.csv
+!results/bootstrap_tft_test.json
+!results/bootstrap_lgbm_test.json
+# Extractos de logs y estado de GPU de los runs del servidor (evidencia de H-20..H-23).
+!results/tft_val_log_excerpt.txt
+!results/tft_test_log_excerpt.txt
+!results/make_tft_test_tail.txt
+!results/nvidia_smi_2026-10-08.txt
+!results/nvidia_smi_test.txt
+# Salidas impresas de los notebooks 04/04b/05/06 (scripts/dump_notebook_outputs.py).
+!results/prompt_bundle.txt
 # Diagnóstico del desplazamiento macro (H-24): artefactos que lee el notebook 06.
 !results/macro_shift_ranges.csv
 !results/macro_shift_bias.csv
@@ -96,6 +115,8 @@ results/tuning/*
 !results/h25_bootstrap_test.json
 figures/*
 !figures/.gitkeep
+!figures/tft_tuning_history.png
+!figures/tft_tuning_param_importances.png
 !figures/reconciliation_heatmap_val.png
 !figures/reconciliation_heatmap_test.png
 

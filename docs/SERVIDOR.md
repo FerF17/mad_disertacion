@@ -450,9 +450,17 @@ Notas:
   run aborta antes de escribir resultados: revisa que los pronósticos
   oficiales sean los importados de S3/S4.
 
-## Notebooks de documentación (04, 04b, 05, 06, 07)
+## Notebooks de documentación (01, 04, 04b, 05, 06, 07)
 
-Política D-29 (revisada el 2026-10-10) en `docs/DECISIONS.md`. Hay dos tipos:
+Política D-29 (revisada el 2026-10-10) en `docs/DECISIONS.md`. Hay tres tipos:
+
+- **`01`: prototipo del ETL de S1 sobre el M5 completo** (añadido el
+  2026-10-15). Replica celda a celda `src/data/*` (verificación de crudos,
+  contratos, `m5_long`, `fred_daily` sin look-ahead, `feature_store` y auditoría
+  de calidad), sin importar `src.data` salvo la celda opcional
+  `NB_CROSSCHECK=1`. Escribe **solo** en `results/notebooks_dev/01/` (~400 MB) y
+  compara partición por partición contra `data/processed/{m5_long,feature_store,fred_daily.parquet}`
+  si existen (solo lectura). `NB01_SUBSET=FOODS_3` lo corre sobre el subset dev.
 
 - **`04`, `05`, `06`, `07`: autocontenidos sobre el subset dev `FOODS_3`** (8.230
   series). Cada celda escribe el proceso paso a paso desde el dato crudo; no
@@ -471,6 +479,7 @@ orden es **04 → 05 → 06/07**.
 
 | Notebook | Recurso | Estimado (sin medir) | Qué hace |
 |---|---|---|---|
+| `01` | CPU (~10–15 GB RAM) | 3–6 min | ETL de S1 sobre el M5 completo: MD5 de los crudos, contratos pandera, ancho → largo por tienda, FRED diario con rezago de 1 mes, feature store, auditoría de calidad y contraste con los artefactos oficiales |
 | `04` | CPU (16 hilos, ~16–24 GB RAM) | 15–30 min | ETL, macro con rezago, features, selección MI (Config. C), SeasonalNaive, LightGBM A/B/C (+ A/B regression), WRMSSE, gate, bootstrap, test único |
 | `05` | 1 GPU (funciona en CPU como smoke) | **~90 min medidos** en H200 (2026-10-11: validación 43,5 + test 42,3 + mini-HPO 1,8 min; B ~640 s de fit por semilla frente a ~170 s de A) | Dataset Nixtla A/B, mini-HPO Optuna (6 trials), TFT A/B × 3 semillas en val y test (600 pasos, HP de H-21), gate y H₁ |
 | `06` | CPU | 2–5 min | Rangos macro (reproduce H-24) y sesgo por nivel sobre los pronósticos de 04/05 |
@@ -481,6 +490,9 @@ tmux new -s notebooks
 conda activate hierarchical-forecasting
 git pull
 python -c "import torch; print(torch.cuda.is_available())"   # 05 usa GPU si está
+
+# 01 (independiente; ETL de S1, compara contra data/processed/ si existe):
+jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=3600 notebooks/01_etl_pipeline.ipynb
 
 # Orden obligatorio 04 -> 05 -> 06/07; salidas guardadas en el propio .ipynb.
 jupyter nbconvert --to notebook --execute --inplace   --ExecutePreprocessor.timeout=7200 notebooks/04_baseline_experiments.ipynb

@@ -16,8 +16,8 @@ desde cero. Tiempo estimado: 15–20 minutos en conexión estándar.
 ### 1. Clonar el repositorio
 
 ```bash
-git clone <URL-del-repositorio>
-cd hierarchical-demand-forecasting
+git clone https://github.com/FerF17/mad_disertacion.git
+cd mad_disertacion
 ```
 
 ### 2. Crear el entorno conda
@@ -66,32 +66,38 @@ Todos los tests deben pasar con cobertura ≥ 80%.
 
 ## Configuración para Servidor Cloud Universitario (GPU)
 
-> Esta sección cubre solo el ajuste de `environment.yml` para GPU. Para la
-> guía completa de cómo ejecutar el pipeline completo (M5 entero, no el
-> subset `--dev`) en el servidor universitario — setup, `tmux`/`nohup`/SLURM,
-> empaquetado de resultados e importación de vuelta al repo local — ver
+> Esta sección cubre solo cómo habilitar la GPU. Para la guía completa de cómo
+> ejecutar el pipeline completo (M5 entero, no el subset `--dev`) en el
+> servidor universitario — setup, `tmux`/`nohup`/SLURM, empaquetado de
+> resultados e importación de vuelta al repo local — ver
 > [docs/SERVIDOR.md](docs/SERVIDOR.md).
 
-En el servidor universitario, reemplazar `cpuonly` en `environment.yml` por el
-meta-paquete correspondiente a la versión CUDA disponible:
+`environment.yml` instala `torch==2.13.0` por **pip** en su build de CPU (no
+usa el paquete conda `pytorch` ni `cpuonly`). En el servidor, con el entorno ya
+creado, se reinstala `torch` con la build CUDA que corresponda.
+`make server-setup` (`scripts/server/setup_env.sh`) detecta la GPU con
+`nvidia-smi` e imprime el comando exacto:
 
 ```bash
-# Verificar versión CUDA del servidor:
+# Verificar la versión CUDA del servidor:
 nvidia-smi
 
-# Editar environment.yml: reemplazar 'cpuonly' por, e.g.:
-# - pytorch-cuda=12.1   (para CUDA 12.1)
-# - pytorch-cuda=11.8   (para CUDA 11.8)
+# Reinstalar torch con soporte CUDA (misma versión fijada en environment.yml):
+pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu121   # CUDA 12.x
+# pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu118 # CUDA 11.x
 
-# Recrear el entorno:
-make update-env
+# Comprobar (esperado en el servidor: True NVIDIA H200):
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
 
 ## Solución de Problemas Comunes
 
-**Error: `numpy` incompatible con `pytorch-forecasting`**
-→ Verificar que `numpy < 2.0` está instalado: `python -c "import numpy; print(numpy.__version__)"`
-→ Si es ≥ 2.0, ejecutar: `pip install "numpy>=1.26,<2.0"`
+**Versión de `numpy` distinta de la fijada**
+→ El entorno fija `numpy==2.4.6` (junto con pandas 2.3.3, polars 1.43.2 y el resto del
+  stack, compatibles con numpy 2.x). Comprobar con
+  `python -c "import numpy; print(numpy.__version__)"`.
+→ Si difiere (p. ej. tras un `pip install` manual), recrear el entorno con
+  `make update-env` en lugar de forzar otra versión de numpy a mano.
 
 **Error: `FRED_API_KEY not set`**
 → Verificar que el archivo `.env` existe y contiene la key.

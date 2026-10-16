@@ -2,7 +2,7 @@
 
 > Generado automáticamente por `python -m src.features.catalog` desde `src/features/registry.py`. **No editar a mano**: cualquier cambio debe hacerse en el registro y regenerarse con `make feature-catalog`.
 >
-> Generado: 2026-09-26T12:51:31 · 84 columnas derivadas (29 sales + 12 calendario + 3 banderas + 40 macro derivada).
+> Generado: 2026-10-15T21:04:50 · 84 columnas derivadas (29 sales + 12 calendario + 3 banderas + 40 macro derivada).
 
 ## Sales causales — familia H1 (autoregresivo, un paso)
 
@@ -174,7 +174,7 @@ Hace ejecutable la política de warm-up: `lag_365` deja nulos los primeros 365 d
 
 **`is_active`**
 
-Marca las filas posteriores a la introducción del ítem en esa tienda. Resuelve el 20,78% de `sell_price` nulo, que NO son datos faltantes sino filas anteriores a que el ítem existiera en esa tienda. Coincide con el denominador oficial del WRMSSE del M5, que arranca en la primera venta observada. Nota obligatoria: técnicamente el mínimo se toma sobre toda la serie, lo que ES uso de información futura desde el punto de vista de una fila temprana. Como se usa SOLO para excluir filas de entrenamiento y NUNCA como input del modelo, no sesga el pronóstico.
+Marca las filas posteriores a la introducción del ítem en esa tienda. Resuelve el 20,78% de `sell_price` nulo, que NO son datos faltantes sino filas anteriores a que el ítem existiera en esa tienda. NO es el denominador oficial del WRMSSE: se activa con el primer `sell_price` publicado, no con la primera venta no nula, y solo coincide con ella en el 32,8% de las series (H-11); la escala del RMSSE se calcula en `src/evaluation/metrics.py` desde la primera venta. Nota obligatoria: técnicamente el mínimo se toma sobre toda la serie, lo que ES uso de información futura desde el punto de vista de una fila temprana. Como se usa SOLO para excluir filas de entrenamiento y NUNCA como input del modelo, no sesga el pronóstico.
 
 **`sell_price_available`**
 

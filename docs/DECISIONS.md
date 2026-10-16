@@ -407,6 +407,12 @@ es un uso distinto. **Corrige la afirmación del catálogo en el texto de
 H-11**, señalando que `docs/feature_catalog.md` y el docstring de
 `registry.py` quedan pendientes de regenerar/corregir.
 
+*(Anotación, 2026-10-15: cerrado. El rationale de `is_active` en
+`src/features/registry.py` ahora dice que NO es el denominador oficial y
+remite a `metrics.py`; `docs/feature_catalog.md` se regeneró con
+`make feature-catalog`. `tests/test_catalog.py` y `tests/test_registry.py`
+pasan.)*
+
 ---
 
 ## H-12 · Desbordamiento de Int16 al calcular la escala del RMSSE

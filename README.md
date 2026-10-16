@@ -86,8 +86,8 @@ pendientes del director: D-24 a D-26 en [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ```bash
 # 1. Clonar el repositorio
-git clone <repo-url>
-cd hierarchical-demand-forecasting
+git clone https://github.com/FerF17/mad_disertacion.git
+cd mad_disertacion
 
 # 2. Crear el entorno conda
 make setup
@@ -197,6 +197,12 @@ En local solo hay humo: `make reconcile-dev`. Guía completa en
 
 ### Notebooks de documentación
 
+`01_etl_pipeline.ipynb` es el prototipo del ETL de S1 que luego se estandarizó en
+`src/data/`: replica celda a celda la verificación de los crudos, los contratos,
+`m5_long`, `fred_daily` (rezago de 1 mes, sin look-ahead) y el `feature_store` sobre
+el M5 completo, escribe en `results/notebooks_dev/01/` y comprueba que sus
+artefactos son idénticos a los de `make etl-all`.
+
 Los notebooks `04`, `05` y `06` son **autocontenidos sobre el subset dev
 `FOODS_3`** (8.230 series): cada celda escribe paso a paso lo que hacen los
 `.py` de `src/` con el M5 completo (ETL desde `data/raw/`, rezago macro,
@@ -242,6 +248,7 @@ hierarchical-demand-forecasting/
 │   └── reconciliation/         # S5 (D-30): bases AutoETS L1–L11 (base_ets.py) y Base/BU/TD/MinT-OLS/WLS (hierarchical_reconciliation.py)
 ├── notebooks/                  # Análisis exploratorios y experimentos
 │   ├── 00_eda_initial.ipynb            # S0 — EDA inicial
+│   ├── 01_etl_pipeline.ipynb           # S1 — prototipo del ETL (src/data): crudos → m5_long, fred_daily, feature_store
 │   ├── 02_eda_macro_correlation.ipynb  # S2 — MI/CCF, prewhitening, MSTL agregado
 │   ├── 03_feature_engineering.ipynb    # S2 — regla causal, warm-up, z-score train-only
 │   ├── 04_baseline_experiments.ipynb   # S3 — autocontenido (FOODS_3): dato crudo → baselines, gate, test
