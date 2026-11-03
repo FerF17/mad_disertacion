@@ -118,9 +118,9 @@ if [[ -n "${RAM_GB:-}" ]]; then
     if [[ "$RAM_GB" -lt 40 ]]; then
         echo "  ⚠ ADVERTENCIA: RAM detectada (~${RAM_GB} GB) < 40 GB recomendados."
         echo "    El pico medido de LightGBM sobre el M5 completo es 30,5 GB (B/regression,"
-        echo "    H-17; ver docs/PROJECT_REFERENCE.md §11). Si el run"
+        echo "    H-17). Si el run"
         echo "    falla por OOM, usar un nodo con más RAM o reducir los orígenes de"
-        echo "    validación (ver docs/SERVIDOR.md, sección de troubleshooting)."
+        echo "    validación (ver docs/SERVER.md, sección de troubleshooting)."
     else
         echo "  ✓ RAM detectada (~${RAM_GB} GB) ≥ 40 GB recomendados."
     fi

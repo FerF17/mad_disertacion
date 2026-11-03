@@ -1,0 +1,56 @@
+\section{Materials and Methods}
+\label{sec:methods}
+
+\subsection{Data}
+% TODO: M5 (Walmart, 3 states, 10 stores, 3,049 items, 1,913 training days + evaluation) \cite{kaggle2020m5}.
+% TODO: FRED macro indicators \cite{mccracken2016fredmd}; list of series, frequency, release lag.
+% TODO: EDA summary: zero rate, sales distribution, STL seasonality, events/prices.
+
+\subsection{Pipeline Overview}
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  node distance=7mm and 8mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=9mm, inner sep=3pt, font=\footnotesize, fill=gray!8},
+  arr/.style={-{Stealth[length=2mm]}, thick}
+]
+\node[box] (raw)  {M5 raw\\+ FRED raw};
+\node[box, right=of raw]  (etl)  {ETL \& publication-lag\\alignment};
+\node[box, right=of etl]  (fs)   {Feature\\store};
+\node[box, right=of fs]   (fe)   {Feature engineering\\(lags/rolling/calendar/flags;\\macro z-score \& YoY,\\2-month modeling lag;\\MI/CCF filter)};
+\node[box, below=of fe]   (mod)  {Models\\SeasonalNaive,\\LightGBM A/B/C,\\TFT A/B};
+\node[box, left=of mod]   (ev)   {WRMSSE\\evaluation};
+\node[box, left=of ev]    (rec)  {Hierarchical reconciliation\\(AutoETS L1--L11;\\BU/TD/MinT)};
+\node[box, left=of rec]   (bs)   {Paired\\bootstrap};
+\draw[arr] (raw) -- (etl);
+\draw[arr] (etl) -- (fs);
+\draw[arr] (fs) -- (fe);
+\draw[arr] (fe) -- (mod);
+\draw[arr] (mod) -- (ev);
+\draw[arr] (ev) -- (rec);
+\draw[arr] (rec) -- (bs);
+\end{tikzpicture}}
+\caption{Experimental Pipeline (Placeholder; No k-Fold Stage: Evaluation Uses Temporal Splits and Rolling Origins)}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Leakage-Prevention Protocol}
+% TODO: publication-lag alignment per FRED series; 2-month modeling lag; no vintage revisions; features computed using only data available at forecast origin.
+% TODO: filter-type feature selection (MI/CCF) fitted on training window only \cite{kraskov2004mi}.
+
+\subsection{Experimental Design}
+% TODO: configurations A (no macro), B (macro), C (macro + selected/other variant) -- confirm definitions with the pipeline code.
+% TODO: temporal splits (train/validation/test), rolling origins, single test evaluation; no k-fold (temporal data \cite{bergmeir2018cv}).
+
+\subsection{Experimental Setup}
+% TODO: table of fixed vs tuned hyperparameters per model (tuning with Optuna \cite{akiba2019optuna}).
+% TODO: seeds and ensemble size; metrics (WRMSSE, per level); statistical test.
+
+\subsection{Software and Hardware}
+% TODO: Python 3.11.8, polars 1.43.2 \cite{polars}, scikit-learn 1.9.0 \cite{pedregosa2011sklearn}, LightGBM 4.7.0 \cite{lightgbmsoftware,ke2017lightgbm}, PyTorch 2.13.0 \cite{paszke2019pytorch},
+%       neuralforecast 3.2.1 \cite{nixtla2025neuralforecast}, statsforecast 2.1.1 \cite{nixtla2025statsforecast}, hierarchicalforecast 1.5.1 \cite{nixtla2025hierarchicalforecast}, SHAP \cite{lundberg2017shap}.
+% TODO: hardware of the university server (GPU model, RAM) -- see docs/SERVIDOR.md.
+
+\subsection{Code Availability}
+Code, configuration, and result tables are available at \url{https://github.com/FerF17/mad_disertacion}.

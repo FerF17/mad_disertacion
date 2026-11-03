@@ -20,13 +20,23 @@ env/
 ENV/
 # NOTA: .env.example SÍ se commitea (es el template)
 
-# ─── Files ───────────────────────────────────────────────────────
-Dissertation Research Tracks_ Data Architecture.docx
-plan_disertacion_track_a.docx
-plan_disertacion.md
-docs/INFORME_AVANCE_DIRECTOR.md
-docs/INFORME_AVANCE_DIRECTOR.pdf
+# ─── Archivo local de planificación (fuera del repo; recuperable con el tag design-log) ───
+_archivo/
 AGENTS.md
+
+# ─── Manuscrito: el plan de redacción es un documento de trabajo ──────────────
+docs/manuscript/WRITING_PLAN.md
+docs/manuscript/*.aux
+docs/manuscript/*.bbl
+docs/manuscript/*.blg
+docs/manuscript/*.log
+docs/manuscript/*.out
+docs/manuscript/*.toc
+docs/manuscript/*.lof
+docs/manuscript/*.lot
+docs/manuscript/*.synctex.gz
+docs/manuscript/*.fdb_latexmk
+docs/manuscript/*.fls
 
 # ─── Jupyter Notebooks ────────────────────────────────────────────────────────
 .ipynb_checkpoints/
@@ -97,8 +107,6 @@ results/tuning/*
 !results/make_tft_test_tail.txt
 !results/nvidia_smi_2026-10-08.txt
 !results/nvidia_smi_test.txt
-# Salidas impresas de los notebooks 04/04b/05/06 (scripts/dump_notebook_outputs.py).
-!results/prompt_bundle.txt
 # Diagnóstico del desplazamiento macro (H-24): artefactos que lee el notebook 06.
 !results/macro_shift_ranges.csv
 !results/macro_shift_bias.csv
@@ -119,6 +127,10 @@ figures/*
 !figures/tft_tuning_param_importances.png
 !figures/reconciliation_heatmap_val.png
 !figures/reconciliation_heatmap_test.png
+!figures/fig1_ranking_test.png
+!figures/fig2_brecha_por_nivel.png
+!figures/fig3_sensibilidad_h25.png
+!figures/fig4_reconciliacion_test.png
 
 # ─── Testing y cobertura ─────────────────────────────────────────────────────
 .pytest_cache/

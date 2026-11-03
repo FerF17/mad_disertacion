@@ -9,8 +9,7 @@
 #
 # Ajustar --mem, --cpus-per-task, --time y --partition según la cola real
 # del cluster de la universidad (esto es un punto de partida razonable para
-# el baseline S1-S3; ver docs/PROJECT_REFERENCE.md §11 para el presupuesto
-# de cómputo medido).
+# el baseline S1-S3; los tiempos medidos están en docs/SERVER.md).
 # =============================================================================
 #SBATCH --job-name=hier-forecasting
 #SBATCH --output=logs/slurm_%j.out

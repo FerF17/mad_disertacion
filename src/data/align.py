@@ -31,7 +31,7 @@ el día 1 del mes *m+1*. En la práctica, varias series se publican a mitad del
 mes siguiente (el CPI de enero aparece a mediados de febrero). Para esos días
 el rezago nominal de 1 mes es algo optimista. El parámetro `lag_months` existe
 precisamente para poder endurecer el criterio a 2 meses si el director de
-tesis lo considera necesario. Ver docs/PROJECT_REFERENCE.md.
+tesis lo considera necesario.
 """
 
 from __future__ import annotations

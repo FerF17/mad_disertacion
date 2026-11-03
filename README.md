@@ -1,294 +1,317 @@
-# Hierarchical Demand Forecasting with Macroeconomic Integration
+# Pronóstico jerárquico de demanda con variables macroeconómicas exógenas
 
-**Disertación de Maestría en Ciencia de Datos**
+**Un framework end-to-end reproducible sobre el M5 Dataset**
 
-Marco de predicción jerárquica de demanda con integración de variables macroeconómicas
-exógenas (FRED API): un framework end-to-end reproducible (datos → features → modelos → evaluación → reconciliación) sobre el M5 Walmart Dataset.
+Este repositorio contiene el código, los resultados y la documentación de una disertación de la Maestría en Ciencia de Datos (USFQ). El proyecto es un experimento controlado que pone a prueba si 20 indicadores macroeconómicos de FRED mejoran el pronóstico de un Temporal Fusion Transformer (TFT) sobre la jerarquía de ventas del M5 de Walmart. La arquitectura y los hiperparámetros se mantienen fijos y solo cambia el conjunto de variables de entrada. El pipeline controla la fuga de información de principio a fin y cubre datos → variables → modelos → evaluación → reconciliación jerárquica. Cada etapa se reproduce con un Makefile, versiones fijas de las dependencias y semillas fijas.
 
----
+## 1. Pregunta de investigación e hipótesis
 
-## Hipótesis Central
+**Pregunta principal.** ¿La incorporación de indicadores macroeconómicos de FRED en un TFT reduce de forma estadísticamente significativa el WRMSSE frente al mismo modelo sin dichas variables?
 
-$H_1$: La incorporación de indicadores macroeconómicos FRED produce una reducción
-estadísticamente significativa del WRMSSE en el modelo TFT sobre el M5 dataset,
-frente al baseline sin variables exógenas ($p < 0.05$, bootstrap pareado, $B = 1.000$).
+**Hipótesis H₁:** WRMSSE(TFT B) < WRMSSE(TFT A), con p < 0,05 mediante bootstrap pareado de 1.000 réplicas.
 
----
+**Pregunta secundaria.** ¿Qué indicadores FRED aportan mayor poder predictivo incremental? Se mide con información mutua y SHAP.
 
-## Estado del Proyecto
+| Config. | Variables de entrada | Rol |
+|---|---|---|
+| A | Historia de ventas, calendario, precio y SNAP | Control |
+| B | A + 20 indicadores FRED (z-score y variación interanual: 40 columnas) | Tratamiento |
+| C | A + indicadores seleccionados por información mutua (2 superaron el filtro) | Pregunta secundaria, solo LightGBM |
 
-| Sprint | Período          | Estado          | Descripción                          |
-|--------|------------------|-----------------|--------------------------------------|
-| S0     | 03–16 Jun 2026   | ✅ Completado   | Fundaciones y configuración de entorno |
-| S1     | 17 Jun–07 Jul    | ✅ Completado   | Pipeline ETL (M5 + FRED)              |
-| S2     | 08–28 Jul (real: cierre 13-sep) | ✅ Completado | Feature Engineering |
-| S3     | 29 Jul–18 Ago    | ✅ Completado (run completo 2026-10-03; gate NO CUMPLE → null finding R04; cierre formal pendiente de bootstrap/D-24) | Modelos Baseline |
-| S4     | 19 Ago–08 Sep    | ✅ Técnicamente cerrado (2026-10-08; gate de validación NO CUMPLE, H-22; **H₁ rechazada en test 2016**: B +24,4% peor que A, IC 95% [+0,156; +0,190], H-23; LightGBM también peor con macro en test, +4,4%/+2,5%, significativo; diagnóstico de H-22 hecho en H-24: hipótesis parcialmente apoyada en validación, no sostenida en test; notebooks 04/04b/05/06 ejecutados en el servidor el 2026-10-11 (04/05/06 autocontenidos sobre FOODS_3, D-29): el daño de la macro al TFT se reproduce en dev, val +26,6% / test +3,3%, H-26; H-25 confirmado: el run full predijo con 112 días de historia; pendiente: validación del director) | TFT (Config. A vs B)                 |
-| S5     | 09–29 Sep        | ✅ Ejecutado (2026-10-12 en el servidor, commit `37c90cb`; H-27/H-28): BU gana en LightGBM A/B y TFT A (WRMSSE val 0,6539 / 0,6657 / 0,7362) y MinT-WLS en TFT B (0,8187); mismo orden en test; la brecha A/B del TFT baja de +27,5% a <1% con reconciliación, pero B reconciliado sigue peor que A-BU (+11,2% val); sensibilidad H-25 repredicha con 168 días: la brecha A/B baja de +27,5% a +11,2% en validación y de +24,4% a +6,3% en test (IC 95% [+0,036; +0,047]; WRMSSE test A 0,6567, B 0,6983; `make tft-h25-test` corrido una vez el 2026-10-14, commit `9759b0b`); B sigue peor con IC enteramente positivo, así que el rechazo de H₁ es robusto al defecto (D-31), con la magnitud corregida; `predict_windows` corregido en `src/` para runs futuros; pendiente: validación del director | Reconciliación Jerárquica            |
-| S6     | 30 Sep–13 Oct    | ➖ Retirado (D-32) | ~~API REST + Framework~~             |
-| S7     | 14 Oct–03 Nov    | ⬜ Pendiente    | Escritura de Disertación             |
-| S8     | 04–24 Nov        | ⬜ Pendiente    | Defensa                              |
+## 2. Datos
 
-> El cronograma nominal quedó desfasado **~2 sprints** (S2 cerró el
-> 13-sep-2026, no el 28-jul-2026 — ~7 semanas de retraso). Ver
-> [docs/INFORME_AVANCE_DIRECTOR.md](docs/INFORME_AVANCE_DIRECTOR.md) para el
-> re-baseline de S3–S8 sometido a decisión del director.
->
-> **Enmienda de alcance (13-oct-2026, D-32):** se retira la API REST (S6) y, con ella, RQ2/H₂ (aceptada por el director el 13-oct-2026). "End-to-end" se lee como datos → features → modelos → evaluación → reconciliación; la reproducibilidad se documenta, no se contrasta como hipótesis.
+- **M5 (Walmart):** 30.490 series producto-tienda, 1.941 días y una jerarquía de 12 niveles con 42.840 series en total.
+- **FRED:** 20 series macroeconómicas (catálogo y variables derivadas en [`docs/feature_catalog.md`](docs/feature_catalog.md)).
+- **Partición temporal:** entrenamiento 2011–2014, validación 2015 (13 orígenes rodantes) y prueba 2016 (5 orígenes, 143 días). El horizonte es de 28 días, el oficial del M5. No se usa validación cruzada aleatoria porque mezclaría pasado y futuro.
+- **Métrica:** WRMSSE, la métrica oficial del M5, implementada y verificada desde cero. Pondera cada serie por su peso en ventas y promedia los 12 niveles de la jerarquía.
+- **Evaluación única en prueba:** el conjunto de prueba se evalúa una sola vez. Un archivo centinela en el código impide repetirla. Los criterios para interpretar cada análisis se fijaron antes de ver sus resultados.
+- **Prevención de fuga de información en tres capas:**
+  1. cada dato macro entra según su fecha real de publicación;
+  2. las variables de ventas usan solo información disponible en el origen del pronóstico;
+  3. la macro lleva un rezago adicional de 2 meses para estar disponible en los 28 días del horizonte.
 
-### Lo que existe hoy
+## 3. Resultados principales
 
-| Artefacto | Contenido |
-|-----------|-----------|
-| `data/processed/m5_long/` (+ `_dev`) | 59.181.090 filas — ventas SKU × día + calendario + precio. Subset dev `FOODS_3` confirmado en disco |
-| `data/processed/fred_daily.parquet` | 1.969 días × 20 indicadores macro, alineados sin look-ahead |
-| `data/processed/feature_store/` (+ `_dev`) | 59.181.090 filas × 39 columnas — capa base *silver* |
-| `data/processed/features_final/` (+ `_dev`) | **59.181.090 filas × 123 columnas**, ~2,0 GB, 60 Parquet — capa gold de S2: lags, rolling, calendario, banderas, macro z-score/YoY |
-| `results/macro_scaler.json` / `results/macro_feature_selection.json` | Escalador y selección macro (MI/CCF), ajustados solo sobre train |
-| `results/baseline_results.csv` / `baseline_metrics.json` / `shap_baseline_lgbm.csv` / `wrmsse_weights.parquet` | Resultados de S3 sobre el M5 completo (6 runs, WRMSSE en validación 2015, SHAP de LightGBM Config. B) y pesos/escalas del WRMSSE |
-| `docs/feature_catalog.md` | Catálogo de las 90 columnas derivadas, generado desde el registro |
-| `results/data_quality_report.html` | Auditoría del feature store: gates, splits, nulos, macro |
+WRMSSE, menor es mejor. TFT: ensamble de 3 semillas por configuración.
 
-**Métricas verificadas:** reconstrucción completa del pipeline en **40 s**
-(criterio: < 30 min) · **0 fugas de look-ahead** en 59,2 M filas (macro y
-endógena) · **696 tests** · **83,47% de cobertura** (2026-10-14) · `features_final/`
-verificado end-to-end (V1/V2/V3 + contrato + composición) sobre 59.181.090
-filas × 123 columnas.
+| Indicador | Validación 2015 | Prueba 2016 |
+|---|---:|---:|
+| TFT A, sin macro | 0,7362 | 0,7068 |
+| TFT B, con macro | 0,9391 | 0,8793 |
+| **Brecha B − A, evaluación principal** | **+27,5 %** | **+24,4 %** |
+| Brecha B − A, con el defecto de predicción corregido | +11,2 % | +6,3 % |
+| Mejor modelo: LightGBM A (tweedie) | 0,6540 | 0,6461 |
 
-Los hallazgos y decisiones de diseño están en [docs/DECISIONS.md](docs/DECISIONS.md).
-La referencia técnica completa, en [docs/PROJECT_REFERENCE.md](docs/PROJECT_REFERENCE.md).
+Contrastes en prueba 2016 (bootstrap pareado de 1.000 réplicas):
 
-### Resultado de S3 (M5 completo, validación 2015, 13 orígenes)
+| Contraste | WRMSSE A | WRMSSE B | Δ (B − A) | IC 95 % de Δ |
+|---|---:|---:|---:|---:|
+| TFT (resultado principal) | 0,7068 | 0,8793 | +24,4 % | [+0,156; +0,190] |
+| LightGBM tweedie | 0,6461 | 0,6744 | +4,4 % | [+0,022; +0,036] |
+| LightGBM regression | 0,6476 | 0,6638 | +2,5 % | [+0,012; +0,021] |
 
-Run ejecutado el 2026-10-03 en el servidor universitario (~22 min el pipeline
-completo). WRMSSE en validación:
+En los tres contrastes el intervalo es enteramente positivo: la Config. B es significativamente peor.
 
-| Modelo | Config | Objetivo | WRMSSE |
-|--------|--------|----------|-------:|
-| LightGBM | A (sin macro) | tweedie | 0,653950 |
-| LightGBM | B (macro completa) | tweedie | 0,664427 |
-| LightGBM | C (top-K MI) | tweedie | 0,669796 |
-| SeasonalNaive | — | — | 1,018983 |
+![Figura 1. WRMSSE en prueba 2016 por modelo y configuración.](figures/fig1_ranking_test.png)
 
-**[GATE] de S3: NO CUMPLE** — WRMSSE(B) ≥ WRMSSE(A) (B +1,60% peor). Es un
-*null finding* publicable contemplado por el riesgo R04, y contradice el
-ensayo en dev (`FOODS_3`), que no generalizó (H-16). Con objetivo `regression`
-el signo se invierte (−1,05%). El bootstrap pareado (D-25) no encuentra
-ninguna mejora significativa de la macro en validación; en test 2016, con
-macro LightGBM es significativamente peor en ambas variantes (H-23). Detalle, delta por nivel y SHAP en
-[docs/INFORME_AVANCE_DIRECTOR.md](docs/INFORME_AVANCE_DIRECTOR.md) y en
-[docs/PROJECT_REFERENCE.md](docs/PROJECT_REFERENCE.md) §11. Decisiones
-pendientes del director: D-24 a D-26 en [docs/DECISIONS.md](docs/DECISIONS.md).
+*Figura 1. WRMSSE en prueba 2016 por modelo y configuración.*
 
----
+![Figura 2. Diferencia de WRMSSE (B − A) por nivel jerárquico.](figures/fig2_brecha_por_nivel.png)
 
-## Reproducción Rápida
+*Figura 2. Diferencia de WRMSSE (B − A) por nivel jerárquico en prueba 2016. El daño se concentra en los niveles agregados.*
+
+![Figura 3. Brecha B − A antes y después de corregir el defecto de predicción.](figures/fig3_sensibilidad_h25.png)
+
+*Figura 3. Brecha B − A antes y después de corregir el defecto de predicción, con IC 95 % del bootstrap pareado.*
+
+![Figura 4. WRMSSE en prueba 2016 por modelo y estrategia de reconciliación.](figures/fig4_reconciliacion_test.png)
+
+*Figura 4. WRMSSE en prueba 2016 por modelo y estrategia de reconciliación (en negrita, la mejor de cada modelo).*
+
+## 4. Hallazgos
+
+- **H₁ se rechaza.** La macro no reduce el error del TFT: lo aumenta de forma significativa (+24,4 % en prueba). El orden A < B se mantiene en cada una de las tres semillas.
+- **El rechazo es robusto al defecto de tamaño de entrada.** El TFT se entrenó con 168 días de historia pero predijo con 112, y la librería completó con ceros los días faltantes sin avisar. Al repredecir con 168 días sin reentrenar, la brecha baja a +6,3 % (IC 95 % [+0,036; +0,047]). Cambia la magnitud, no la conclusión.
+- **Se replica en otra familia de modelos.** LightGBM con macro también empeora en prueba (+4,4 % con tweedie, +2,5 % con regression), con un efecto mucho menor. LightGBM sin macro es el mejor modelo.
+- **El daño se concentra en los niveles agregados (L1–L9).** En el nivel producto-tienda (L10–L12) es casi nulo. El patrón es el mismo en TFT y LightGBM.
+- **La reconciliación no mejora a los modelos de ML.** Con bases AutoETS en los agregados, bottom-up es la mejor estrategia en tres de los cuatro modelos. MinT-WLS es la mejor no trivial. TFT B es el único caso en que reconciliar ayuda (−14,6 % frente a su bottom-up), y aun así sigue siendo peor que TFT A. La reconciliación no corrige el efecto de la macro.
+- **Pocos indicadores aportan.** Solo 2 de los 20 superan la prueba de información mutua: `TOTALSL` (crédito al consumo) y `UNRATE` (desempleo). En LightGBM B, las 40 columnas macro suman el 3,2 % de la importancia SHAP. La Config. C tampoco mejora (+2,4 % frente a A en validación).
+- **Desplazamiento de la distribución macro.** En 2015–2016, 24 de las 40 columnas macro salen del rango de entrenamiento, con valores z de hasta 12,6 (índice del dólar). Este desplazamiento no explica por sí solo todo el daño: **el mecanismo exacto queda abierto**.
+- **El subconjunto de desarrollo puede invertir el signo.** En FOODS_3 el resultado de LightGBM en validación tiene el signo contrario al del M5 completo. Un ensayo en un subconjunto no es evidencia del resultado completo.
+
+## 5. Contribuciones y limitaciones
+
+**Contribuciones**
+
+1. Un resultado negativo riguroso sobre el valor de la macro FRED en el pronóstico jerárquico del M5, consistente en dos periodos, dos familias de modelos y una replicación independiente.
+2. Un protocolo de prevención de fuga en tres capas para variables exógenas en pronóstico a horizonte.
+3. Un framework reproducible de datos a reconciliación, con Makefile, versiones exactas, semillas fijas, pruebas automatizadas y un bloqueo que impide reevaluar la prueba.
+4. Evidencia metodológica: un ensayo en subconjunto puede invertir el signo del resultado, y un defecto silencioso de predicción puede multiplicar por cuatro una brecha entre modelos.
+
+**Limitaciones**
+
+- La prueba cubre 143 días porque los últimos 28 días del M5 no son públicos, así que no es comparable con la tabla de la competencia. La selección de la macro se basa en solo 48 meses efectivos.
+- Se evaluó una sola arquitectura de deep learning. Los hiperparámetros se optimizaron sobre un subconjunto, solo con la Config. A, y el óptimo quedó en el borde del espacio de búsqueda. No se incluyeron modelos de demanda intermitente, aunque el 78 % de las series lo es.
+- El bootstrap trata las series de cada nivel como independientes, por lo que los intervalos son algo optimistas.
+- Las bases de los agregados en la reconciliación son solo AutoETS.
+- El mecanismo del daño queda abierto y no se evalúa el despliegue en producción.
+
+## 6. Estructura del repositorio
+
+```text
+.
+├── src/
+│   ├── config.py            # Rutas, semillas y constantes (lee .env)
+│   ├── data/                # Descarga, ETL de M5 y FRED, Feature Store, reporte de calidad
+│   ├── features/            # Variables derivadas, selección de macro, escalado, catálogo
+│   ├── models/              # SeasonalNaive, LightGBM, TFT, HPO con Optuna, splits
+│   ├── evaluation/          # WRMSSE, jerarquía, bootstrap pareado, desplazamiento macro
+│   └── reconciliation/      # Bases AutoETS y reconciliación jerárquica (BU, TD, MinT)
+├── notebooks/
+│   ├── 00_eda_initial.ipynb            # EDA inicial del M5
+│   ├── 01_etl_pipeline.ipynb           # Prototipo del ETL (lo estandarizado vive en src/data)
+│   ├── 02_eda_macro_correlation.ipynb  # Correlación macro-ventas y selección por MI + CCF
+│   ├── 03_feature_engineering.ipynb    # Verificación visual de las variables sobre series reales
+│   ├── 04_baseline_experiments.ipynb   # Baselines sobre el subconjunto FOODS_3
+│   ├── 04b_baseline_full_results.ipynb # Baselines sobre el M5 completo frente a FOODS_3
+│   ├── 05_dl_experiments.ipynb         # TFT A vs. B sobre FOODS_3
+│   ├── 06_macro_shift_diagnostic.ipynb # Desplazamiento de la macro y sesgo por nivel
+│   ├── 07_reconciliation.ipynb         # Reconciliación jerárquica
+│   └── 08_final_results.ipynb          # Resultados oficiales sobre el M5 completo
+├── tests/                   # Suite pytest (~700 tests, cobertura > 80 %)
+├── scripts/
+│   ├── server/              # Scripts del servidor (setup, pipeline, TFT, HPO, reconciliación, H-25, empaquetado)
+│   ├── make_figures.py      # Genera figures/fig1..fig4 desde results/
+│   └── import_results.sh    # Importa en local el tarball del servidor
+├── results/                 # Artefactos versionados por etapa (métricas, bootstrap, HPO, reconciliación)
+├── figures/                 # Figuras finales (fig1..fig4) y de EDA, HPO y reconciliación
+├── docs/
+│   ├── SERVER.md            # Anexo operativo del servidor y solución de problemas
+│   ├── feature_catalog.md   # Catálogo de variables generado desde el registro
+│   ├── template.tex         # Plantilla del manuscrito
+│   └── manuscript/          # Manuscrito
+├── data/                    # NO versionado: datos crudos y procesados
+├── models/                  # NO versionado: modelos entrenados
+├── environment.yml          # Entorno conda con versiones fijadas
+├── Makefile                 # Un target por etapa del pipeline
+└── .env.example             # Plantilla de credenciales y rutas
+```
+
+## 7. Reproducción paso a paso
+
+### 7.1 Requisitos
+
+| | Local (desarrollo) | Servidor (corridas completas) |
+|---|---|---|
+| Referencia usada | Portátil de 16 núcleos, 31 GB de RAM, sin GPU CUDA | NVIDIA H200 de 141 GB, 128 GB de RAM |
+| Qué permite | Pruebas, datos, variables y el subconjunto FOODS_3 | M5 completo, TFT, HPO y reconciliación |
+| RAM mínima | 16 GB para el subconjunto de desarrollo | 40 GB para datos, variables y baselines; más para el TFT (ver `docs/SERVER.md`) |
+| GPU | No necesaria | CUDA, solo para el TFT |
+
+Además se necesitan:
+
+- conda o mamba y git;
+- una clave de la [API de FRED](https://fred.stlouisfed.org/docs/api/api_key.html);
+- credenciales de la API de Kaggle (<https://www.kaggle.com/settings>, sección API, "Create New Token").
+
+### 7.2 Entorno local
 
 ```bash
-# 1. Clonar el repositorio
 git clone https://github.com/FerF17/mad_disertacion.git
 cd mad_disertacion
 
-# 2. Crear el entorno conda
-make setup
+make setup                              # con conda
+# o, más rápido:  mamba env create -f environment.yml
 conda activate hierarchical-forecasting
 
-# 3. Configurar credenciales
-cp .env.example .env
-# Editar .env: FRED_API_KEY, KAGGLE_USERNAME/KAGGLE_KEY
-
-# 4. Verificar instalación
-make check-env
-make test
-
-# 6. Descargar los datos crudos (~476 MB, una sola vez)
-make data
-
-# 7. Construir todas las capas procesadas de S1 (~40 s)
-make etl-all
-
-# 8. Construir la capa gold de feature engineering (S2)
-make macro-selection && make macro-scaler
-make features && make feature-catalog
-
-# 9. Verificar la integridad de todos los artefactos (S1 + S2)
-make etl-check
-make features-check
+cp .env.example .env                    # completar FRED_API_KEY, KAGGLE_USERNAME y KAGGLE_KEY
+make check-env                          # imprime las versiones clave sin errores
+make test                               # suite pytest; exige cobertura >= 80 %
 ```
 
----
+El archivo `.env` está en `.gitignore`: no se commitea nunca. El entorno instala `torch` en su build de CPU. Si cambia una versión (por ejemplo `numpy`), recrear el entorno con `make update-env` en lugar de forzarla a mano.
 
-## Comandos principales
+### 7.3 Local: datos y variables
 
-| Comando | Qué hace |
-|---------|----------|
-| `make data` | Descarga M5 (Kaggle) + series FRED |
-| `make etl-m5` | Transforma el M5 de formato wide a long particionado |
-| `make etl-fred-daily` | Alinea las 20 series FRED a frecuencia diaria (anti look-ahead) |
-| `make feature-store` | Construye la capa base del Feature Store |
-| `make quality-report` | Genera `results/data_quality_report.html` |
-| `make etl-all` | Encadena las cuatro etapas anteriores |
-| `make etl-check` | Verifica la integridad de todas las capas procesadas (S1 + `features_final`) |
-| `make macro-selection` | Selecciona covariables macro (MI + CCF, solo train) |
-| `make macro-scaler` | Ajusta el escalador z-score macro (solo train) |
-| `make features` | Construye la capa gold `features_final/` (S2) |
-| `make features-dev` | Igual, solo `FOODS_3` (subset de desarrollo) |
-| `make features-check` | Verifica `features_final/` (V1/V2/V3 + contrato) |
-| `make feature-catalog` | Genera `docs/feature_catalog.md` desde el registro |
-| `make features-all` | Encadena las cinco etapas de feature engineering |
-| `make baselines` | Orquesta los 6 runs de S3 (`SeasonalNaive` + LightGBM) y evalúa el [GATE] |
-| `make baselines-dev` | Igual, solo `FOODS_3` (subset de desarrollo) |
-| `make baselines-check` | Verifica los resultados de los 6 runs |
-| `make shap-analysis` | Importancia SHAP de LightGBM Config. B (RQ3) |
-| `make baselines-all` | Encadena `wrmsse-weights`, `baselines` y `shap-analysis` |
-| `make server-run STAGE=...` | Ejecuta el pipeline por etapas (solo en el servidor; ver `docs/SERVIDOR.md`) |
-| `make test` | Suite pytest con cobertura (umbral: 80%, real: 81,38%) |
-| `make lint` | Ejecuta flake8 sobre `src/` y `tests/` (`make format` aplica black + isort) |
-
-Todos los comandos de ETL aceptan `--dev` para operar sobre el subset
-`FOODS_3`, que reduce el dataset a 15,9 M filas para iterar en segundos.
-
----
-
-## Ejecución en Servidores Universitarios
-
-El desarrollo local (`--dev`, subset `FOODS_3`) alcanza para iterar, pero el
-pipeline completo (M5 entero + baselines LightGBM, y a futuro TFT) requiere
-más RAM/cómputo del que tiene una máquina de desarrollo típica. Para esos
-runs completos se usa un servidor de la universidad: ver la guía paso a paso
-en [docs/SERVIDOR.md](docs/SERVIDOR.md) (`make server-setup`, `make server-run
-STAGE=...`, `make server-pack`, `make import-results TARBALL=...`).
-
-### Reconciliación jerárquica (S5)
-
-Diseño preregistrado en D-30 ([docs/DECISIONS.md](docs/DECISIONS.md)):
-
-- **Hoja (L12):** los pronósticos oficiales de S3/S4 (TFT A/B y LightGBM A/B
-  tweedie).
-- **Nodos agregados (L1–L11):** AutoETS por nodo y origen, sin macro.
-- **Estrategias comparadas:** Base, Bottom-up, Top-down y MinT-OLS/WLS
-  (`hierarchicalforecast`).
-- **Protocolo:** la estrategia se elige en validación 2015 y el test 2016 se
-  evalúa una sola vez, con centinela.
-
-**Resultados (2026-10-12, [H-27](docs/DECISIONS.md) y [H-28](docs/DECISIONS.md)):**
-la reconciliación con bases AutoETS no mejora a los modelos de ML (la suma
-bottom-up ya es mejor en los agregados): BU gana en LightGBM A/B y TFT A y
-MinT-WLS en TFT B, en validación y en test. Reconciliando, la brecha A/B del
-TFT baja de +27,5% a menos del 1%, pero porque se sustituyen los agregados de
-ambos brazos; el veredicto de H₁ no cambia. La sensibilidad H-25
-(repredecir con 168 días) reduce la brecha del TFT de +27,5% a +11,2% en
-validación y de +24,4% a +6,3% en test (IC 95% [+0,036; +0,047]): el rechazo de
-H₁ es robusto al defecto y la magnitud se reporta corregida (D-31). Los tests
-de S5 ya están consumidos; no repetir `make reconcile-test` ni
-`make tft-h25-test`.
-
-El cómputo pesado corre en el servidor:
+Descarga del M5 (~3 GB) y de FRED, y construcción de las capas procesadas:
 
 ```bash
-make reconcile          # validación (AutoETS + reconciliación)
-make reconcile-test     # test único de S5 (centinela results/reconciliation_test.csv)
-make tft-h25            # sensibilidad H-25: re-predicción del TFT con input_size=168 (1 GPU)
-# make tft-h25-test     # ya ejecutado una vez (2026-10-14, centinela results/h25_sensitivity_test.csv): no repetir
+make data              # M5 + FRED (idempotente)
+make etl-all           # ETL, Feature Store y reporte de calidad
+make features-all      # selección de macro, escalador, features_final y catálogo
+make etl-check         # verifica las capas procesadas
+make features-check    # verifica features_final (V1/V2/V3 y contrato)
 ```
 
-En local solo hay humo: `make reconcile-dev`. Guía completa en
-[docs/SERVIDOR.md](docs/SERVIDOR.md).
+**Subconjunto de desarrollo FOODS_3** (8.230 series de un solo departamento) para iterar rápido:
 
-### Notebooks de documentación
-
-`01_etl_pipeline.ipynb` es el prototipo del ETL de S1 que luego se estandarizó en
-`src/data/`: replica celda a celda la verificación de los crudos, los contratos,
-`m5_long`, `fred_daily` (rezago de 1 mes, sin look-ahead) y el `feature_store` sobre
-el M5 completo, escribe en `results/notebooks_dev/01/` y comprueba que sus
-artefactos son idénticos a los de `make etl-all`.
-
-Los notebooks `04`, `05` y `06` son **autocontenidos sobre el subset dev
-`FOODS_3`** (8.230 series): cada celda escribe paso a paso lo que hacen los
-`.py` de `src/` con el M5 completo (ETL desde `data/raw/`, rezago macro,
-features, LightGBM/SeasonalNaive, TFT A/B, WRMSSE, gate, bootstrap y test),
-sin importar los módulos de `src/` (salvo una celda opcional
-`NB_CROSSCHECK=1` que contrasta cifras). Solo necesitan los CSV crudos del M5
-y de FRED, escriben en `results/notebooks_dev/` y se ejecutan en orden
-04 → 05 → 06/07 (`07` = reconciliación de S5 sobre `FOODS_3`). `04b` lee los artefactos del run full y sirve de contraste.
-Se ejecutan en el servidor con `jupyter nbconvert --to notebook --execute
---inplace` y se commitean con sus salidas (ver
-[docs/SERVIDOR.md](docs/SERVIDOR.md), D-29 en
-[docs/DECISIONS.md](docs/DECISIONS.md)). El diagnóstico full de H-24 se
-regenera con `python -m src.evaluation.macro_shift [--force]` (~3 min, solo
-lectura).
-
----
-
-## Estructura del Repositorio
-
-```
-hierarchical-demand-forecasting/
-├── src/                        # Código fuente Python (paquete principal)
-│   ├── config.py               # Configuración centralizada — única fuente de constantes
-│   ├── data/                   # ETL: M5 + FRED + Feature Store  ✅ S1
-│   │   ├── schemas.py          #   Contratos de datos formales (pandera)
-│   │   ├── align.py            #   Regla anti look-ahead (única implementación)
-│   │   ├── download_m5.py      #   Descarga e integridad del M5 (Kaggle)
-│   │   ├── etl_m5.py           #   Wide → long particionado
-│   │   ├── etl_fred.py         #   Series FRED + capa diaria alineada
-│   │   ├── build_feature_store.py  # Join de las dos capas
-│   │   └── quality_report.py   #   Reporte de calidad en HTML
-│   ├── features/                ✅ S2 — Feature engineering (features_final)
-│   │   ├── temporal.py         #   Regla causal: FeatureSpec, causal_expr, assert_horizon_safe
-│   │   ├── registry.py         #   Única fuente de verdad de las 90 columnas derivadas
-│   │   ├── calendar.py         #   12 columnas de calendario (known future covariates)
-│   │   ├── flags.py            #   3 banderas de régimen (has_full_history, is_active, ...)
-│   │   ├── scaling.py          #   Escalador z-score macro, solo train
-│   │   ├── macro_selection.py  #   Selección MI + CCF sin fuga (Config. C)
-│   │   ├── build_features.py   #   El constructor: escribe features_final/, verify_integrity
-│   │   └── catalog.py          #   Genera docs/feature_catalog.md desde el registro
-│   ├── models/                 # SeasonalNaive, LightGBM (S3); TFT Config A vs B (S4, cerrado técnicamente: H₁ rechazada, H-23)
-│   ├── evaluation/             # WRMSSE, RMSSE, bootstrap paired test, diagnóstico macro_shift (H-24)
-│   └── reconciliation/         # S5 (D-30): bases AutoETS L1–L11 (base_ets.py) y Base/BU/TD/MinT-OLS/WLS (hierarchical_reconciliation.py)
-├── notebooks/                  # Análisis exploratorios y experimentos
-│   ├── 00_eda_initial.ipynb            # S0 — EDA inicial
-│   ├── 01_etl_pipeline.ipynb           # S1 — prototipo del ETL (src/data): crudos → m5_long, fred_daily, feature_store
-│   ├── 02_eda_macro_correlation.ipynb  # S2 — MI/CCF, prewhitening, MSTL agregado
-│   ├── 03_feature_engineering.ipynb    # S2 — regla causal, warm-up, z-score train-only
-│   ├── 04_baseline_experiments.ipynb   # S3 — autocontenido (FOODS_3): dato crudo → baselines, gate, test
-│   ├── 04b_baseline_full_results.ipynb # S3 — run completo + test, contraste dev vs. full
-│   ├── 05_dl_experiments.ipynb         # S4 — autocontenido (FOODS_3): TFT A vs B, HPO, gate, H₁
-│   ├── 06_macro_shift_diagnostic.ipynb # S4 — autocontenido (FOODS_3): desplazamiento macro (H-24)
-│   └── 07_reconciliation.ipynb         # S5 — autocontenido (FOODS_3): reconciliación jerárquica (D-30)
-├── tests/                      # Suite pytest — 696 tests, 83,47% cobertura
-├── data/                       # Datasets (no versionados — ver .gitignore)
-│   ├── raw/                    #   M5 CSV, FRED CSV
-│   └── processed/              #   m5_long, fred_daily, feature_store,
-│                                #   features_final (+ variantes _dev de cada capa)
-├── scripts/server/             # Scripts del servidor (run_pipeline.sh, pack_results.sh, ...)
-├── models/                     # Checkpoints de modelos entrenados
-├── results/                    # Métricas, reportes y resultados
-│   ├── macro_scaler.json               # Escalador z-score macro (commiteado)
-│   ├── macro_feature_selection.json    # Selección MI/CCF + Config. C (commiteado)
-│   ├── macro_selection_matrix.csv      # Matriz completa 20 × 16 × 3
-│   ├── wrmsse_weights.parquet          # Escalas + pesos del WRMSSE (S3, commiteado)
-│   ├── baseline_results.csv            # S3: WRMSSE de los 6 runs, M5 completo
-│   ├── baseline_metrics.json           # S3: métricas y [GATE]
-│   ├── shap_baseline_lgbm.csv          # S3: SHAP de LightGBM Config. B
-│   └── macro_shift_*.{csv,json}        # S4: diagnóstico del desplazamiento macro (H-24, commiteado)
-├── figures/                    # Figuras para la disertación (300 DPI)
-├── docs/
-│   ├── PROJECT_REFERENCE.md    # Referencia técnica completa
-│   ├── DECISIONS.md            # Decisiones de diseño y hallazgos
-│   ├── SERVIDOR.md             # Guía de ejecución en el servidor universitario
-│   ├── feature_catalog.md      # Catálogo de features, generado (S2)
-│   └── INFORME_AVANCE_DIRECTOR.md  # Informe de avance para el director
-├── environment.yml             # Entorno conda reproducible (versiones fijas)
-├── Makefile                    # Comandos de automatización
-└── setup.md                    # Guía de reproducción completa
+```bash
+make etl-m5-dev feature-store-dev features-dev
+make baselines-dev     # baselines en dev
+make tft-dev           # TFT A y B, semilla 1 (TFT_MAX_STEPS=N limita los pasos)
+make reconcile-dev     # humo de la reconciliación sobre FOODS_3
 ```
 
----
+> Los resultados en dev son pruebas de humo para verificar que el código funciona. **No son reportables**: en este mismo proyecto el subconjunto llegó a invertir el signo del resultado del M5 completo.
 
-## Referencias Clave
+### 7.4 Servidor: pipeline completo
 
-- Lim, B. et al. (2021). Temporal Fusion Transformers. *Int. J. Forecasting*, 37(4).
-- Makridakis, S. et al. (2022). M5 Accuracy Competition. *Int. J. Forecasting*, 38(4).
-- McCracken, M. & Ng, S. (2020). FRED-MD. *J. Business & Economic Statistics*, 38(4).
-- Wickramasuriya, S. et al. (2019). Optimal MinT reconciliation. *JASA*, 114(526).
+Las corridas largas (M5 completo, TFT, HPO, reconciliación) se ejecutan en el servidor. Recursos, tiempos medidos y solución de problemas: [`docs/SERVER.md`](docs/SERVER.md).
+
+```bash
+# En el servidor (requiere git, conda, y un .env copiado con scp desde local)
+git clone https://github.com/FerF17/mad_disertacion.git && cd mad_disertacion
+make server-setup                 # entorno, GPU, .env y RAM; imprime cómo reinstalar torch con CUDA
+
+tmux new -s pipeline              # recomendado: sobrevive a la desconexión SSH
+make server-run STAGE=data        # descarga + ETL (= bash scripts/server/run_pipeline.sh data)
+make server-run STAGE=features    # feature engineering
+make server-run STAGE=baselines   # SeasonalNaive + LightGBM A/B/C + SHAP
+                                  # STAGE admite: all | data | features | baselines | tft | tft-test | check
+                                  # (all = data + features + baselines + TFT de validación + empaquetado;
+                                  #  no incluye el HPO, así que úsese solo con results/tuning/ ya presente)
+
+make etl-m5-dev feature-store-dev features-dev   # subconjunto FOODS_3, requerido por el HPO
+make tft-tune                     # HPO con Optuna (FOODS_3, Config. A, 4 GPU) -> results/tuning/
+make tft                          # TFT A y B x 3 semillas, ensambles y gate (validación)
+make tft-test                     # TFT en prueba 2016 (una sola vez, ver aviso)
+make reconcile                    # reconciliación en validación
+make reconcile-test               # reconciliación en prueba (una sola vez)
+make tft-h25                      # sensibilidad al tamaño de entrada (validación)
+make tft-h25-test                 # sensibilidad en prueba (una sola vez)
+make server-pack                  # empaqueta resultados, logs y modelos en un .tar.gz
+```
+
+Luego, en la máquina local, se traen y se importan los resultados:
+
+```bash
+scp usuario@servidor:~/mad_disertacion/server_results_*.tar.gz .
+make import-results TARBALL=server_results_<host>_<timestamp>.tar.gz
+```
+
+> **Aviso: la prueba 2016 está protegida por archivos centinela.** `make tft-test`, `make reconcile-test` y `make tft-h25-test` se niegan a correr si ya existen `results/test_results.csv`, `results/reconciliation_test.csv` y `results/h25_sensitivity_test.csv`, respectivamente. Los resultados reportados salen de una única evaluación. No se deben repetir. `FORCE=1` existe solo para repetirlas deliberadamente, y eso invalida la garantía de evaluación única.
+
+### 7.5 Regenerar figuras y notebooks
+
+Las figuras finales se generan solo desde los resultados versionados, sin GPU ni datos crudos:
+
+```bash
+python scripts/make_figures.py        # regenera figures/fig1..fig4
+```
+
+Para ejecutar un notebook y guardar sus salidas:
+
+```bash
+jupyter nbconvert --to notebook --execute --inplace notebooks/08_final_results.ipynb
+```
+
+| Notebooks | Dónde correrlos |
+|---|---|
+| `00`–`03` | Local; requieren `make data etl-all features-all` |
+| `04`, `04b` | Local (04 sobre FOODS_3); 04b contrasta el M5 completo con los resultados de `results/` |
+| `05`, `06`, `07` | Subconjunto FOODS_3; el `05` con GPU entra al perfil completo y sin GPU a un perfil de humo no reportable |
+| `08` | Local, sin GPU: lee solo los artefactos versionados de `results/` |
+
+### 7.6 Verificar resultados sin reentrenar
+
+Los artefactos versionados de `results/` permiten comprobar las tablas del README sin reentrenar nada:
+
+- `make baselines-check` verifica `results/baseline_results.csv` (6 corridas de los baselines). Funciona sobre un clon limpio.
+- El notebook `08_final_results.ipynb` recalcula tablas y figuras desde los CSV y JSON versionados.
+- `make tft-check`, `make tft-test-check` y `make reconcile-check` necesitan los modelos y pronósticos por serie, que **no están versionados** (pesan cientos de MB). Solo funcionan después de `make import-results` con un tarball del servidor, o tras reproducir la corrida en él.
+
+## 8. Comandos make principales
+
+| Comando | Qué hace |
+|---|---|
+| `make setup` / `make update-env` | Crea o actualiza el entorno conda |
+| `make check-env` | Verifica las versiones clave del entorno |
+| `make test` / `make test-cov` | Suite pytest, con o sin reporte de cobertura |
+| `make lint` / `make format` | flake8; black e isort |
+| `make data` | Descarga M5 y FRED (idempotente) |
+| `make etl-all` / `make etl-check` | ETL completo / verificación de las capas |
+| `make features-all` / `make features-check` | Variables derivadas / verificación de `features_final` |
+| `make etl-m5-dev feature-store-dev features-dev` | Subconjunto de desarrollo FOODS_3 |
+| `make baselines-all` / `make baselines-check` | Baselines (SeasonalNaive y LightGBM), pesos WRMSSE y SHAP / verificación |
+| `make bootstrap-lgbm` | Bootstrap pareado de LightGBM A vs. B/C |
+| `make tft-dev` / `make tft` / `make tft-serial` | TFT en dev / completo con 3 semillas en paralelo / completo en serie |
+| `make tft-tune` / `make tft-tune-summary` | HPO con Optuna / resumen del estudio |
+| `make tft-gate` | Gate y bootstrap TFT vs. LightGBM en validación |
+| `make tft-test` / `make tft-test-check` | TFT en prueba (centinela) / verificación |
+| `make tft-h25` / `make tft-h25-test` | Sensibilidad al tamaño de entrada en validación / prueba |
+| `make reconcile-ets` / `make reconcile` / `make reconcile-test` | Bases AutoETS / reconciliación en validación / en prueba |
+| `make reconcile-check` / `make reconcile-dev` | Verificación / humo en FOODS_3 |
+| `make server-setup` / `make server-run` / `make server-pack` | Entorno, pipeline y empaquetado en el servidor |
+| `make import-results TARBALL=...` | Importa en local el tarball del servidor |
+| `make mlflow-ui` | UI de MLflow en `localhost:5000` |
+| `make help` | Lista todos los comandos |
+
+## 9. Identificadores en el código
+
+Los comentarios del código citan decisiones de diseño y hallazgos con identificadores `D-xx` y `H-xx`. El registro completo de diseño se conserva en el tag de git `design-log`:
+
+```bash
+git show design-log:docs/DECISIONS.md
+```
+
+## 10. Referencias clave
+
+[1] B. Lim, S. Ö. Arık, N. Loeff y T. Pfister, "Temporal Fusion Transformers for interpretable multi-horizon time series forecasting," *Int. J. Forecasting*, vol. 37, no. 4, pp. 1748–1764, 2021.
+
+[2] S. Makridakis, E. Spiliotis y V. Assimakopoulos, "M5 accuracy competition: Results, findings, and conclusions," *Int. J. Forecasting*, vol. 38, no. 4, pp. 1346–1364, 2022.
+
+[3] M. W. McCracken y S. Ng, "FRED-MD: A monthly database for macroeconomic research," *J. Business & Economic Statistics*, vol. 34, no. 4, pp. 574–589, 2016.
+
+[4] S. L. Wickramasuriya, G. Athanasopoulos y R. J. Hyndman, "Optimal forecast reconciliation for hierarchical and grouped time series through trace minimization," *J. Amer. Statistical Assoc.*, vol. 114, no. 526, pp. 804–819, 2019.
+
+[5] G. Ke *et al.*, "LightGBM: A highly efficient gradient boosting decision tree," en *Proc. Adv. Neural Inf. Process. Syst. (NeurIPS)*, 2017, pp. 3146–3154.
+
+[6] T. Akiba, S. Sano, T. Yanase, T. Ohta y M. Koyama, "Optuna: A next-generation hyperparameter optimization framework," en *Proc. 25th ACM SIGKDD Int. Conf. Knowledge Discovery & Data Mining*, 2019, pp. 2623–2631.
+
+## 11. Autor y licencia
+
+- **Autor:** Fernando Escobar
+- **Programa:** Maestría en Ciencia de Datos, Universidad San Francisco de Quito (USFQ)
+- **Director:** Alejandro Proaño
+- **Repositorio:** <https://github.com/FerF17/mad_disertacion>
+- **Licencia:** por definir

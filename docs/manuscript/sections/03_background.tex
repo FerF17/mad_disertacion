@@ -1,0 +1,32 @@
+\section{Theoretical Background}
+\label{sec:background}
+
+\subsection{WRMSSE}
+% Metric of the M5 accuracy competition \cite{makridakis2022m5accuracy}. For series $i$ with
+% training history $y_1,\dots,y_n$ and forecast horizon $h$:
+\begin{equation}
+\mathrm{RMSSE}_i=\sqrt{\frac{\frac{1}{h}\sum_{t=n+1}^{n+h}\left(y_{i,t}-\hat{y}_{i,t}\right)^2}{\frac{1}{n-1}\sum_{t=2}^{n}\left(y_{i,t}-y_{i,t-1}\right)^2}}
+\label{eq:rmsse}
+\end{equation}
+\begin{equation}
+\mathrm{WRMSSE}=\sum_{i=1}^{42{,}840} w_i\,\mathrm{RMSSE}_i,\qquad \sum_i w_i = 1 \text{ within each level}
+\label{eq:wrmsse}
+\end{equation}
+% TODO: weights $w_i$ = share of last-28-day dollar sales; average over the 12 levels (each level weight 1/12).
+% TODO: check against the M5 guide/paper definition (weights per level, 12 levels).
+
+\subsection{TFT Covariate Handling}
+% TODO: static covariates, known-future inputs, observed (past-only) inputs \cite{lim2021tft}.
+% TODO: variable selection networks, gating (GRN), interpretable multi-head attention.
+
+\subsection{MinT Reconciliation}
+% TODO: summing matrix $S$, base forecasts $\hat{y}$, covariance $W$ of base errors \cite{wickramasuriya2019mint}.
+\begin{equation}
+\tilde{y}=S\left(S^{\top}W^{-1}S\right)^{-1}S^{\top}W^{-1}\hat{y}
+\label{eq:mint}
+\end{equation}
+% TODO: bottom-up, top-down, and MinT variants (diagonal / shrinkage W).
+
+\subsection{Paired Bootstrap over Series}
+% TODO: resample series with replacement, compute the paired difference of WRMSSE between configurations \cite{efron1993bootstrap}.
+% TODO: percentile CI and one-sided p-value for H1; number of replicates; why no k-fold test is used (temporal dependence \cite{bergmeir2018cv}).

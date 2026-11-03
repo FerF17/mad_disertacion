@@ -34,7 +34,7 @@ RESULTS_DIR: Path = Path(os.getenv("RESULTS_DIR", str(_PROJECT_ROOT / "results")
 FIGURES_DIR: Path = Path(os.getenv("FIGURES_DIR", str(_PROJECT_ROOT / "figures")))
 
 # ─── Paths canónicos por fuente (capa raw / bronze) ──────────────────────────
-# Todo módulo debe derivar sus rutas de aquí. Ver docs/PROJECT_REFERENCE.md §4.
+# Todo módulo debe derivar sus rutas de aquí.
 RAW_M5_DIR: Path = RAW_DATA_DIR / "m5"
 RAW_FRED_DIR: Path = RAW_DATA_DIR / "fred"
 
@@ -85,7 +85,7 @@ M5_N_HIERARCHICAL_LEVELS: int = 12  # niveles de la jerarquía M5
 # Los últimos 28 días (d_1942 … d_1969) son el conjunto de evaluación oculto de
 # la competición y NO están en los archivos públicos de Kaggle. Por tanto el
 # test set efectivo termina en M5_SALES_END, no en M5_TEST_END.
-# Ver docs/PROJECT_REFERENCE.md — "Cobertura temporal" para la justificación.
+# Ver la sección "Cobertura efectiva del test" más abajo para la justificación.
 M5_DAY_ONE: str = "2011-01-29"  # d_1
 M5_SALES_END: str = "2016-05-22"  # d_1941 — último día con ventas observadas
 M5_SALES_LAST_D: int = 1941  # índice del último día disponible
@@ -236,7 +236,7 @@ MACRO_SIGNIFICANCE_ALPHA: float = 0.05
 # ─── Cobertura efectiva del test (H-01, resuelto en S3) ──────────────────────
 # Los archivos públicos de Kaggle terminan en d_1941 (2016-05-22); los 28 días
 # finales (d_1942–d_1969) son el conjunto de evaluación oculto de la
-# competencia (ver H-01 en docs/DECISIONS.md). Decisión tomada en S3: el test
+# competencia (ver H-01 en el registro de diseño (tag git `design-log`)). Decisión tomada en S3: el test
 # set se declara como 2016-01-01 → 2016-05-22 = 143 días = 5 ventanas
 # completas de h=28, en vez de esperar a recuperar el ground truth oficial.
 # M5_TEST_END NO se modifica: es la especificación oficial del M5 y hay tests

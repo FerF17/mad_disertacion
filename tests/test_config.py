@@ -395,7 +395,7 @@ class TestModelConstants:
         """Los artefactos auditables de S3 deben vivir bajo RESULTS_DIR.
 
         Es la misma convención que S2 aplicó a `macro_scaler.json` y
-        similares (ver .gitignore y DECISIONS.md): S4/S5 deben poder leerlos
+        similares (ver .gitignore y el registro de diseño, tag git `design-log`): S4/S5 deben poder leerlos
         sin tener que buscarlos fuera del árbol de resultados versionado.
         """
         s3_artifact_paths = (

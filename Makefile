@@ -359,7 +359,7 @@ tft-tune-summary:
 	@python -m src.models.tune_tft --summarize
 
 # ─── Servidor universitario ───────────────────────────────────────────────────
-# Ver docs/SERVIDOR.md para la guía completa.
+# Ver docs/SERVER.md para la guía completa.
 .PHONY: server-setup server-run server-pack import-results
 
 STAGE   ?= all

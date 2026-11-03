@@ -1,6 +1,6 @@
-"""Figuras del informe ejecutivo al director, generadas desde results/.
+"""Figuras de resultados finales (fig1-fig4), generadas desde results/.
 
-Uso (desde la raíz del repo):  python docs/informe_director/make_figures.py
+Uso (desde la raíz del repo):  python scripts/make_figures.py
 """
 
 import json
@@ -10,9 +10,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
-OUT = Path(__file__).resolve().parent / "figures"
+OUT = ROOT / "figures"
 OUT.mkdir(exist_ok=True)
 
 # Paleta validada (scripts/validate_palette.js, modo claro): PASS en las 5 pruebas.

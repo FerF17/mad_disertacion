@@ -1,0 +1,337 @@
+% Opciones para paquetes cargados en otros lugares
+\PassOptionsToPackage{unicode}{hyperref}
+\PassOptionsToPackage{hyphens}{url}
+%
+\documentclass[journal]{IEEEtran}
+\usepackage[english]{babel}
+\usepackage{amsmath,amssymb, graphicx}
+\usepackage{cite}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes,fit}
+\graphicspath{{../../figures/}{figures/}}
+\newcommand{\TODO}[1]{}% inline TODO marker: prints nothing; grep for TODO to list pending items
+\usepackage{lmodern}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp} % provide euro and other symbols
+\else % if luatex or xetex
+  \usepackage{unicode-math}
+  \defaultfontfeatures{Scale=MatchLowercase}
+  \defaultfontfeatures[\rmfamily]{Ligatures=TeX,Scale=1}
+\fi
+
+\usepackage{ragged2e} % Para el entorno justify
+
+
+% Use upquote if available, for straight quotes in verbatim environments
+\IfFileExists{upquote.sty}{\usepackage{upquote}}{}
+\IfFileExists{microtype.sty}{% use microtype if available
+  \usepackage[]{microtype}
+  \UseMicrotypeSet[protrusion]{basicmath} % disable protrusion for tt fonts
+}{}
+\makeatletter
+\@ifundefined{KOMAClassName}{% if non-KOMA class
+  \IfFileExists{parskip.sty}{%
+    \usepackage{parskip}
+  }{% else
+    \setlength{\parindent}{0pt}
+    \setlength{\parskip}{6pt plus 2pt minus 1pt}}
+}{% if KOMA class
+  \KOMAoptions{parskip=half}}
+\makeatother
+\usepackage{xcolor}
+\setlength{\emergencystretch}{3em} % prevent overfull lines
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setcounter{secnumdepth}{3} % remove section numbering
+\ifLuaTeX
+  \usepackage{selnolig}  % disable illegal ligatures
+\fi
+\IfFileExists{bookmark.sty}{\usepackage{bookmark}}{\usepackage{hyperref}}
+\IfFileExists{xurl.sty}{\usepackage{xurl}}{} % add URL line breaks if available
+\urlstyle{same} % disable monospaced font for URLs
+\hypersetup{
+  hidelinks,
+  pdfcreator={LaTeX via pandoc}}
+
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+\fancyhead[R]{\scriptsize\thepage}
+
+\newenvironment{customfontsize}{
+    \fontsize{12}{14}\selectfont
+}{}
+
+\author{}
+\date{}
+
+\begin{document}
+\onecolumn
+\thispagestyle{empty} % Eliminar numeración en la primera página
+
+\begin{center}
+\textbf{\fontsize{14}{16}\selectfont UNIVERSIDAD SAN FRANCISCO DE QUITO USFQ}\\
+\vspace{40pt}
+\textbf{\fontsize{14}{16}\selectfont Colegio de Posgrados}\\
+\vspace{90pt}
+\textbf{\fontsize{14}{16}\selectfont \textcolor{red}{Do Macroeconomic Indicators Improve Hierarchical Retail Demand Forecasting? A Leakage-Controlled Evaluation on the M5 Dataset}\TODO{confirmar titulo}}\\
+\vspace{60pt}
+\textbf{\fontsize{14}{16}\selectfont \textcolor{red}{Proyecto de Titulación}}\\
+\vspace{90pt}
+\textbf{\fontsize{18}{20}\selectfont Fernando Escobar}\\
+\vspace{70pt}
+\textbf{\fontsize{16}{18}\selectfont Alejandro Proaño, \textcolor{red}{Ph.D.}\TODO{confirmar titulo academico del director}}\\
+\vspace{15pt}
+\textbf{\fontsize{16}{18}\selectfont Director de Trabajo de Titulación}\\
+\vspace{90pt}
+\fontsize{12}{14}\selectfont Trabajo de titulación de posgrado presentado como requisito para la obtención del título de \textcolor{red}{Magíster en Ciencia de Datos}\TODO{confirmar denominacion exacta del titulo (Magister en Ciencia de Datos?)}
+\vspace{40pt}
+\end{center}
+
+\begin{center}
+\fontsize{12}{14}\selectfont \textcolor{red}{Quito, día de mes de año}\TODO{fecha de entrega}
+\end{center}
+
+\newpage
+
+\begin{center}
+\textbf{\fontsize{18}{16}\selectfont UNIVERSIDAD SAN FRANCISCO DE QUITO USFQ}\\
+\vspace{10pt}
+\textbf{\fontsize{18}{16}\selectfont COLEGIO DE POSGRADOS}\\
+\vspace{20pt}
+\textbf{\fontsize{14}{16}\selectfont HOJA DE APROBACIÓN DE TRABAJO DE TITULACIÓN}\\
+\vspace{10pt}
+\textbf{\fontsize{14}{16}\selectfont \textcolor{red}{Do Macroeconomic Indicators Improve Hierarchical Retail Demand Forecasting? A Leakage-Controlled Evaluation on the M5 Dataset}\TODO{confirmar titulo}}\\
+\vspace{10pt}
+\textbf{\fontsize{14}{16}\selectfont Fernando Escobar}
+\end{center}
+\vspace{20pt}
+
+\begin{customfontsize}
+Nombre del Director del Programa:\hspace{3cm}\textcolor{red}{Por confirmar}\TODO{confirmar autoridades vigentes}\\
+Título académico:\hspace{6.2cm}\textcolor{red}{Por confirmar}\\
+Director del programa de:\hspace{4.7cm}\textcolor{red}{Ciencia de Datos}\TODO{confirmar nombre del programa}
+\vspace{30pt}
+\\Nombre del Decano del colegio Académico:\hspace{1.6cm}\textcolor{red}{Por confirmar}\TODO{confirmar autoridades vigentes}\\ 
+Título académico:\hspace{6.2cm}\textcolor{red}{Por confirmar}\\
+Decano del Colegio:\hspace{5.8cm}\textcolor{red}{Por confirmar}
+\vspace{30pt}
+\\Nombre del Decano del Colegio de Posgrados:\hspace{1cm}\textcolor{red}{Por confirmar}\TODO{confirmar autoridades vigentes}\\
+Título académico:\hspace{6.1cm}\textcolor{red}{Por confirmar}
+
+\end{customfontsize}
+
+\begin{center}
+\vspace{350pt}
+\textbf{\fontsize{14}{16}\selectfont Quito, \textcolor{red}{mes año}\TODO{fecha}}
+\end{center}
+
+\newpage
+\begin{center}
+\textbf{\fontsize{14}{16}\selectfont © DERECHOS DE AUTOR}\\
+\vspace{10pt}
+\end{center}
+%\begin{justify}
+
+
+\fontsize{12}{14}\selectfont
+{
+\setlength{\parindent}{3em}
+\hspace{1pt}
+
+Por medio del presente documento certifico que he leído todas las Políticas y Manuales de la Universidad San Francisco de Quito USFQ, incluyendo la Política de Propiedad Intelectual USFQ, y estoy de acuerdo con su contenido, por lo que los derechos de propiedad intelectual del presente trabajo quedan sujetos a lo dispuesto en esas Políticas.
+
+Asimismo, autorizo a la USFQ para que realice la digitalización y publicación de este trabajo en el repositorio virtual, de conformidad a lo dispuesto en la Ley Orgánica de Educación Superior del Ecuador.
+}
+%\end{justify}
+
+\begin{customfontsize}
+\vspace{30pt}
+
+Nombre del estudiante:\hspace{4cm}Fernando Escobar\\
+\vspace{30pt}
+
+Código de estudiante:\hspace{4.2cm}\textcolor{red}{\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_}\\
+\vspace{30pt}
+
+C.I.:\hspace{7.3cm}\textcolor{red}{\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_}\\
+\vspace{30pt}
+
+Lugar y fecha:\hspace{5.4cm}\textcolor{red}{Ciudad, día} de \textcolor{red}{mes} de \textcolor{red}{año.}\TODO{fecha}
+
+\end{customfontsize}
+
+
+\newpage
+
+\begin{center}
+\textbf{\fontsize{14}{16}\selectfont ACLARACIÓN PARA PUBLICACIÓN}\\
+\end{center}
+\vspace{10pt}
+
+%\begin{justify}
+\fontsize{12}{14}\selectfont \textbf{Nota:} El presente trabajo, en su totalidad o cualquiera de sus partes, no debe ser considerado como una publicación, incluso a pesar de estar disponible sin restricciones a través de un repositorio institucional. Esta declaración se alinea con las prácticas y recomendaciones presentadas por el Committee on Publication Ethics COPE descritas por Barbour et al. (2017) Discussion document on best practice for issues around theses publishing, disponible en \url{http://bit.ly/COPETheses}.
+%\end{justify}   
+\vspace{10pt}
+\begin{center}
+\textbf{\fontsize{14}{16}\selectfont UNPUBLISHED DOCUMENT}\\
+\end{center}
+\vspace{10pt}
+%\begin{justify}
+\fontsize{12}{14}\selectfont \textbf{Note:} The following graduation project is available through Universidad San Francisco de Quito USFQ institutional repository. Nonetheless, this project -- in whole or in part -- should not be considered a publication. This statement follows the recommendations presented by the Committee on Publication Ethics COPE described by Barbour et al. (2017) Discussion document on best practice for issues around theses publishing available on \url{http://bit.ly/COPETheses}.
+%\end{justify}
+
+\newpage
+
+\begin{center}
+\textbf{\fontsize{14}{16}\selectfont DEDICATORIA}\\
+\end{center}
+\vspace{10pt}
+%\begin{justify}
+
+{
+\setlength{\parindent}{3em}
+\hspace{1pt}
+\fontsize{12}{14}\selectfont 
+
+\textcolor{red}{En texto normal. Debe ser redactado de manera sobria y concisa (Opcional).}
+
+}
+%\end{justify}
+\newpage
+
+
+\begin{center}
+\textbf{\fontsize{14}{16}\selectfont AGRADECIMIENTOS}\\
+\end{center}
+\vspace{10pt}
+\fontsize{12}{14}\selectfont 
+
+{
+\setlength{\parindent}{3em}
+\hspace{1pt}
+
+\textcolor{red}{En texto normal, debe ser redactado de manera sobria y concisa. Esta sección es opcional, pero es en la que deben ir mencionadas todas las personas e instituciones que contribuyeron al desarrollo del trabajo de titulación. De igual forma, aquí debe reconocerse de manera clara y explícita a las personas naturales o jurídicas que trabajaron con el autor en la generación, colección o análisis de los datos y que deben ser reconocidos como coautores.}
+
+
+}
+\newpage
+
+\begin{center}
+\textbf{\fontsize{14}{16}\selectfont RESUMEN}\\
+\vspace{10pt}
+\end{center}
+\fontsize{12}{14}\selectfont 
+{
+\setlength{\parindent}{3em}
+\hspace{1pt}
+\input{frontmatter/resumen}
+}
+\vspace{10pt}
+\begin{center}  
+\input{frontmatter/resumen_keywords}
+\end{center}
+
+\newpage
+
+\begin{center}
+\textbf{\fontsize{14}{16}\selectfont ABSTRACT}\\
+\end{center}
+\vspace{10pt}
+\fontsize{12}{14}\selectfont 
+{
+\setlength{\parindent}{3em}
+\hspace{1pt}
+\input{frontmatter/abstract}
+
+}
+\vspace{10pt}
+\begin{center}
+\input{frontmatter/abstract_keywords}
+\end{center}
+
+
+\newpage
+
+\begin{center}
+\textbf{\fontsize{14}{16}\selectfont TABLA DE CONTENIDO}
+\end{center}
+
+\renewcommand{\contentsname}{}
+\begin{customfontsize}
+    \tableofcontents
+\end{customfontsize}
+
+
+\newpage
+
+\begin{center}
+    \textbf{\fontsize{14}{16}\selectfont ÍNDICE DE TABLAS}
+\end{center}
+
+%\fontsize{12}{14}\selectfont TABLA \#. TÍTULO DE LA TABLA (EL TÍTULO DE LA TABLA DEBE SER AUTODESCRIPTIVO Y NO DEBE DEPENDER DEL TEXTO)
+
+\renewcommand{\listtablename}{} % Remove "List of Tables" title
+
+\begin{customfontsize}
+    \listoftables
+\end{customfontsize}
+
+
+\newpage
+\begin{center}
+    \textbf{\fontsize{14}{16}\selectfont ÍNDICE DE FIGURAS}
+\end{center}
+
+%\fontsize{12}{14}\selectfont FIGURA \#. TÍTULO DE LA FIGURA (EL TÍTULO DEBE SER AUTODESCRIPTIVO Y NO DEBE DEPENDER DEL TEXTO)
+
+\renewcommand{\listfigurename}{} % Remove "List of Tables" title
+
+
+\begin{customfontsize}
+    \listoffigures
+\end{customfontsize}
+
+\newpage
+\twocolumn
+
+\hyphenation{op-tical net-works semi-conduc-tor}
+
+\title{Do Macroeconomic Indicators Improve Hierarchical Retail Demand Forecasting? A Leakage-Controlled Evaluation on the M5 Dataset}% TODO: confirm working title
+
+\author{Fernando~Escobar}
+
+\fontsize{10}{12}\selectfont
+\maketitle
+
+\begin{abstract}
+\textcolor{red}{TODO: English abstract (150--250 words): problem, data, method, main result, conclusion. No citations or math.}
+\end{abstract}
+
+\begin{IEEEkeywords}
+\textcolor{red}{TODO: keyword 1, keyword 2, keyword 3, keyword 4, keyword 5}
+\end{IEEEkeywords}
+
+\IEEEpeerreviewmaketitle
+
+\input{sections/01_introduction}
+\input{sections/02_prior_works}
+\input{sections/03_background}
+\input{sections/04_methods}
+\input{sections/05_results}
+\input{sections/06_conclusions}
+
+% Acknowledgments live in the USFQ front matter (AGRADECIMIENTOS).
+
+% TODO: remove \nocite{*} once the sections contain real \cite{} calls (it lists every .bib entry; also avoids an empty-bibliography error in the skeleton).
+\nocite{*}
+\bibliographystyle{IEEEtran}
+\bibliography{IEEEabrv,references}
+
+\end{document}
