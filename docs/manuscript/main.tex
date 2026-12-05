@@ -3,10 +3,14 @@
 \PassOptionsToPackage{hyphens}{url}
 %
 \documentclass[journal]{IEEEtran}
-\usepackage[english]{babel}
+% Borrador en español: el último idioma de la lista es el principal (guionado,
+% "Resumen", "Tabla"). Al traducir al inglés, dejar solo [english].
+% es-noshorthands evita que babel-spanish redefina < > . " (rompen TikZ y tablas).
+\usepackage[english,spanish,es-noshorthands,es-tabla]{babel}
 \usepackage{amsmath,amssymb, graphicx}
 \usepackage{cite}
 \usepackage{booktabs}
+\usepackage{array} % column types with \raggedright (positioning table)
 \usepackage{tikz}
 \usetikzlibrary{positioning,arrows.meta,shapes,fit}
 \graphicspath{{../../figures/}{figures/}}
@@ -80,22 +84,22 @@
 \vspace{40pt}
 \textbf{\fontsize{14}{16}\selectfont Colegio de Posgrados}\\
 \vspace{90pt}
-\textbf{\fontsize{14}{16}\selectfont \textcolor{red}{Do Macroeconomic Indicators Improve Hierarchical Retail Demand Forecasting? A Leakage-Controlled Evaluation on the M5 Dataset}\TODO{confirmar titulo}}\\
+\textbf{\fontsize{14}{16}\selectfont Do Macroeconomic Indicators Improve Hierarchical Retail Demand Forecasting? A Leakage-Controlled Evaluation on the M5 Dataset}\\
 \vspace{60pt}
-\textbf{\fontsize{14}{16}\selectfont \textcolor{red}{Proyecto de Titulación}}\\
+\textbf{\fontsize{14}{16}\selectfont Proyecto de Titulación}\\
 \vspace{90pt}
 \textbf{\fontsize{18}{20}\selectfont Fernando Escobar}\\
 \vspace{70pt}
-\textbf{\fontsize{16}{18}\selectfont Alejandro Proaño, \textcolor{red}{Ph.D.}\TODO{confirmar titulo academico del director}}\\
+\textbf{\fontsize{16}{18}\selectfont Alejandro Proaño, Ph.D.}\\
 \vspace{15pt}
 \textbf{\fontsize{16}{18}\selectfont Director de Trabajo de Titulación}\\
 \vspace{90pt}
-\fontsize{12}{14}\selectfont Trabajo de titulación de posgrado presentado como requisito para la obtención del título de \textcolor{red}{Magíster en Ciencia de Datos}\TODO{confirmar denominacion exacta del titulo (Magister en Ciencia de Datos?)}
+\fontsize{12}{14}\selectfont Trabajo de titulación de posgrado presentado como requisito para la obtención del título de Magíster en Ciencia de Datos
 \vspace{40pt}
 \end{center}
 
 \begin{center}
-\fontsize{12}{14}\selectfont \textcolor{red}{Quito, día de mes de año}\TODO{fecha de entrega}
+\fontsize{12}{14}\selectfont Quito, 18 de diciembre de 2026
 \end{center}
 
 \newpage
@@ -107,29 +111,29 @@
 \vspace{20pt}
 \textbf{\fontsize{14}{16}\selectfont HOJA DE APROBACIÓN DE TRABAJO DE TITULACIÓN}\\
 \vspace{10pt}
-\textbf{\fontsize{14}{16}\selectfont \textcolor{red}{Do Macroeconomic Indicators Improve Hierarchical Retail Demand Forecasting? A Leakage-Controlled Evaluation on the M5 Dataset}\TODO{confirmar titulo}}\\
+\textbf{\fontsize{14}{16}\selectfont Do Macroeconomic Indicators Improve Hierarchical Retail Demand Forecasting? A Leakage-Controlled Evaluation on the M5 Dataset}\\
 \vspace{10pt}
 \textbf{\fontsize{14}{16}\selectfont Fernando Escobar}
 \end{center}
 \vspace{20pt}
 
 \begin{customfontsize}
-Nombre del Director del Programa:\hspace{3cm}\textcolor{red}{Por confirmar}\TODO{confirmar autoridades vigentes}\\
-Título académico:\hspace{6.2cm}\textcolor{red}{Por confirmar}\\
-Director del programa de:\hspace{4.7cm}\textcolor{red}{Ciencia de Datos}\TODO{confirmar nombre del programa}
+Nombre del Director del Programa:\hspace{3cm}Felipe Grijalva\\
+Título académico:\hspace{6.2cm}Ph.D. en Ingeniería Eléctrica\\
+Director del programa de:\hspace{4.7cm}Ciencia de Datos
 \vspace{30pt}
-\\Nombre del Decano del colegio Académico:\hspace{1.6cm}\textcolor{red}{Por confirmar}\TODO{confirmar autoridades vigentes}\\ 
-Título académico:\hspace{6.2cm}\textcolor{red}{Por confirmar}\\
-Decano del Colegio:\hspace{5.8cm}\textcolor{red}{Por confirmar}
+\\Nombre del Decano del colegio Académico:\hspace{1.6cm}Eduardo Alba\\ 
+Título académico:\hspace{6.2cm}Doctor en Ciencias Matemáticas\\
+Decano del Colegio:\hspace{5.8cm}Ciencias e Ingenierías
 \vspace{30pt}
-\\Nombre del Decano del Colegio de Posgrados:\hspace{1cm}\textcolor{red}{Por confirmar}\TODO{confirmar autoridades vigentes}\\
-Título académico:\hspace{6.1cm}\textcolor{red}{Por confirmar}
+\\Nombre del Decano del Colegio de Posgrados:\hspace{1cm}Dario Niebieskikwiat\\
+Título académico:\hspace{6.1cm}Doctor en Física
 
 \end{customfontsize}
 
 \begin{center}
 \vspace{350pt}
-\textbf{\fontsize{14}{16}\selectfont Quito, \textcolor{red}{mes año}\TODO{fecha}}
+\textbf{\fontsize{14}{16}\selectfont Quito, diciembre 2026}
 \end{center}
 
 \newpage
@@ -157,13 +161,13 @@ Asimismo, autorizo a la USFQ para que realice la digitalización y publicación 
 Nombre del estudiante:\hspace{4cm}Fernando Escobar\\
 \vspace{30pt}
 
-Código de estudiante:\hspace{4.2cm}\textcolor{red}{\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_}\\
+Código de estudiante:\hspace{4.2cm} 00352648\\
 \vspace{30pt}
 
-C.I.:\hspace{7.3cm}\textcolor{red}{\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_\_}\\
+C.I.:\hspace{7.3cm} 0604762427\\
 \vspace{30pt}
 
-Lugar y fecha:\hspace{5.4cm}\textcolor{red}{Ciudad, día} de \textcolor{red}{mes} de \textcolor{red}{año.}\TODO{fecha}
+Lugar y fecha:\hspace{5.4cm} Quito, 18 de diciembre de 2026
 
 \end{customfontsize}
 
@@ -311,11 +315,11 @@ Lugar y fecha:\hspace{5.4cm}\textcolor{red}{Ciudad, día} de \textcolor{red}{mes
 \maketitle
 
 \begin{abstract}
-\textcolor{red}{TODO: English abstract (150--250 words): problem, data, method, main result, conclusion. No citations or math.}
+\input{frontmatter/abstract}
 \end{abstract}
 
 \begin{IEEEkeywords}
-\textcolor{red}{TODO: keyword 1, keyword 2, keyword 3, keyword 4, keyword 5}
+Hierarchical forecasting, retail demand, macroeconomic indicators, Temporal Fusion Transformer, LightGBM, forecast reconciliation, M5, data leakage, negative result.
 \end{IEEEkeywords}
 
 \IEEEpeerreviewmaketitle
@@ -329,9 +333,9 @@ Lugar y fecha:\hspace{5.4cm}\textcolor{red}{Ciudad, día} de \textcolor{red}{mes
 
 % Acknowledgments live in the USFQ front matter (AGRADECIMIENTOS).
 
-% TODO: remove \nocite{*} once the sections contain real \cite{} calls (it lists every .bib entry; also avoids an empty-bibliography error in the skeleton).
-\nocite{*}
 \bibliographystyle{IEEEtran}
-\bibliography{IEEEabrv,references}
+% The .bib is NOT named references.bib: MiKTeX ships a package (feupphdteses)
+% with a references.bib that BibTeX picks first when compiling into build/.
+\bibliography{IEEEabrv,manuscript}
 
 \end{document}

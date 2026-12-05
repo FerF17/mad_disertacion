@@ -1,8 +1,79 @@
-\section{Conclusions}
+\section{Conclusiones}
 \label{sec:conclusions}
 
-\subsection{Main Findings}
-% TODO: findings (not theory): answer to H1, per-level result, effect of reconciliation, relevance of macro features.
+% Borrador en español (v1). Se traducirá al inglés al cerrar todo el manuscrito.
+% Regla del plan: hallazgos con cifra, sin teoría ni repetición del método.
+% Todas las cifras proceden de la Sección V (05_results.tex), donde cada una
+% está rastreada a results/:
+%   H1 y robustez: results/bootstrap_tft_test.json, results/h25_bootstrap_test.json,
+%     results/test_results.csv, results/h25_sensitivity_test.csv;
+%   LightGBM: results/bootstrap_lgbm_{val,test}.json;
+%   por nivel: scripts/make_results_figures.py (results_levels.pdf);
+%   reconciliación: results/reconciliation_test.csv,
+%     results/bootstrap_reconciliation_test.json;
+%   indicadores: results/macro_feature_selection.json, results/shap_baseline_lgbm.csv;
+%   FOODS_3: results/baseline_results_dev.csv, DECISIONS H-26.
 
-\subsection{Future Work}
-% TODO: other datasets/horizons, real-time vintages, probabilistic forecasts, alternative exogenous sources.
+\subsection{Hallazgos principales}
+\label{sec:concl-findings}
+
+Este trabajo midió, con un experimento A/B controlado y libre de fuga de
+información, el aporte de 20 indicadores macroeconómicos de FRED al pronóstico
+jerárquico diario del M5. Los hallazgos son cinco:
+\begin{enumerate}
+\tightlist
+\item \emph{La macro no mejora el pronóstico: lo empeora.} En prueba, el TFT
+con macro es un 24,4~\% peor que sin ella (WRMSSE de 0,8793 frente a 0,7068;
+IC~95~\% de la diferencia [+0,156;~+0,190]), y $H_1$ se rechaza. Corregido el
+desajuste de la ventana de inferencia, la brecha baja a +6,3~\%
+([+0,036;~+0,047]) y sigue siendo significativa: el rechazo es robusto; la
+magnitud, no. LightGBM reproduce el signo con un efecto mucho menor (+4,4~\%
+con tweedie y +2,5~\% con L2 en prueba) que no es significativo en validación.
+\item \emph{El daño se concentra en los agregados.} El TFT con macro es entre
+un 21~\% y un 49~\% peor en los niveles 1 a 9 y entre un 1,2~\% y un 4,2~\% en
+los de producto. Las decisiones que dependen de pronósticos por tienda, estado
+o total son, por tanto, las más expuestas.
+\item \emph{La reconciliación no corrige el efecto.} \emph{Bottom-up} es la
+mejor estrategia para tres de los cuatro modelos. MinT-WLS mejora un 14,6~\%
+al TFT con macro, pero este sigue un 6,2~\% por detrás del TFT sin macro; la
+brecha solo cae por debajo del 1~\% cuando ambos brazos comparten las mismas
+bases agregadas.
+\item \emph{Ningún indicador aporta un valor incremental claro.} Solo 2 de
+los 20 indicadores superan el filtro de información mutua (crédito al consumo
+y desempleo), ninguno resiste una corrección por comparaciones múltiples, las
+40 columnas macro suman el 3,2~\% de la importancia SHAP y la configuración
+curada con esos dos indicadores es un 2,4~\% peor que la configuración sin
+macro en validación.
+\item \emph{Dos riesgos de evaluación pueden cambiar la conclusión.} El
+subconjunto de desarrollo FOODS\_3 invirtió el signo del efecto sobre
+LightGBM ($-6{,}1$~\% frente a +1,6~\% en el M5 completo), y un defecto
+silencioso en la ventana de inferencia cuadruplicó la brecha del TFT
+sin alterar su signo. Ninguno de los dos se habría detectado sin evaluar sobre
+los datos completos y sin una reimplementación independiente.
+\end{enumerate}
+
+Para un minorista que pronostica a diario y por producto-tienda, la
+implicación práctica es directa: incorporar indicadores macroeconómicos
+nacionales y mensuales a su pipeline añade coste de mantenimiento y riesgo de
+error sin una ganancia de precisión medible. Como el diseño concede a la macro
+más información de la que tendría en tiempo real (una regla de publicación
+optimista y la última revisión de cada dato), este resultado negativo es,
+previsiblemente, conservador.
+
+\subsection{Trabajo futuro}
+\label{sec:concl-future}
+
+Quedan cuatro líneas concretas. La primera es cerrar el mecanismo, que este
+diseño deja abierto: reentrenar el TFT con la ventana de inferencia correcta
+y más semillas, y ablacionar por separado las columnas en niveles y las
+variaciones interanuales para distinguir la extrapolación fuera de rango de
+la varianza entre semillas. La segunda es cambiar la señal exógena hacia una
+más cercana a la demanda de cada tienda: indicadores por estado, como el
+desempleo de California, Texas y Wisconsin, o de frecuencia semanal, alineados
+con sus \emph{vintages} históricas para medir la disponibilidad real. La
+tercera es reforzar los modelos: arquitecturas y pérdidas específicas para
+demanda intermitente, que caracteriza al 78~\% de las series, y bases de
+aprendizaje automático en los nodos agregados para que la reconciliación
+compita con \emph{bottom-up}. La cuarta es trasladar la evaluación a la
+decisión: medir, en un ensayo de despliegue, el efecto de la brecha agregada
+sobre el inventario y el nivel de servicio, no solo sobre el WRMSSE.

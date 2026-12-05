@@ -1,27 +1,587 @@
-\section{Results and Discussion}
+\section{Resultados y discusión}
 \label{sec:results}
 
-\subsection{Test of $H_1$}
-% TODO: WRMSSE of SeasonalNaive, LightGBM A/B/C, TFT A/B on test; paired bootstrap CI and p-values.
+% Borrador en español (v1). Se traducirá al inglés al cerrar todo el manuscrito.
+% Regla: cada cifra se rastrea a results/ (anotado junto a cada tabla y párrafo).
+% Fuentes: results/{test_results,baseline_results,baseline_results_test,
+% dl_results,h25_sensitivity_*,reconciliation_*,macro_shift_*}.csv,
+% results/{bootstrap_*,h25_bootstrap_*,tft_gate_val,macro_feature_selection,
+% macro_shift_summary}.json, results/shap_baseline_lgbm.csv;
+% _archivo/docs/DECISIONS.md (H-16, H-19, H-22--H-28, D-24, D-30, D-31).
+% Figuras de esta sección: scripts/make_results_figures.py.
 
-\subsection{Per-Level Analysis}
-% TODO: gap by aggregation level (figure: figures/fig2_brecha_por_nivel.png).
+Esta sección presenta primero el contraste principal ($H_1$) y su
+replicación en LightGBM, después localiza el daño en la jerarquía, comprueba
+su robustez a un defecto en la ventana de inferencia del TFT y evalúa la
+reconciliación.
+Siguen la pregunta secundaria, el mecanismo, la diferencia entre el
+subconjunto de desarrollo y los datos completos, y la discusión. Salvo
+que se indique otra cosa, las cifras de prueba cubren los 140 días evaluados
+por las 5 ventanas de 2016 (del 4 de enero al 22 de mayo), dentro de un
+periodo de prueba de 143 días. Un contraste se declara significativo cuando el
+intervalo de confianza del 95~\% del bootstrap pareado no contiene el cero.
 
-\subsection{Robustness to the Input-Size Defect}
-% TODO: sensitivity analysis (figures/fig3_sensibilidad_h25.png); describe the defect and the re-run.
+% =============================================================================
+\subsection{Modelos de referencia y contraste de $H_1$}
+\label{sec:res-h1}
 
-\subsection{Hierarchical Reconciliation}
-% TODO: BU/TD/MinT over AutoETS \cite{hyndman2002ets} and ML forecasts (figures/fig4_reconciliacion_test.png).
+La Tabla~\ref{tab:master} reúne el WRMSSE de todos los modelos y la
+Fig.~\ref{fig:ranking} los ordena en prueba. Todos superan con holgura a
+SeasonalNaive (0,9845 en prueba). El mejor modelo es LightGBM~A con objetivo
+tweedie (0,6461), seguido muy de cerca por LightGBM~A con pérdida L2
+(0,6476). En las dos familias y en los dos objetivos, la variante sin macro
+es la mejor de su modelo. El TFT~A (0,7068) queda un 9,4~\% por encima de
+LightGBM~A y un 28,2~\% por debajo de SeasonalNaive; con el presupuesto de
+cómputo disponible, el TFT no supera al modelo de árboles, en línea con el
+dominio de los árboles en el M5 \cite{januschowski2022trees,in2022m5winner}.
+% fuente: results/baseline_results_test.csv, results/test_results.csv.
 
-\subsection{Macro Feature Relevance}
-% TODO: mutual information, SHAP \cite{lundberg2017shap}, and Config C results.
+\begin{table}[!t]
+\centering
+\caption{WRMSSE on the Validation (2015, 13 Origins) and Test (2016, 5
+Origins) Periods. TFT Rows Are 3-Seed Ensembles; Seed Ranges in Brackets}
+\label{tab:master}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llcc@{}}
+\toprule
+Model & Config. & Validation & Test \\
+\midrule
+SeasonalNaive       & ---  & 1.0190 & 0.9845 \\
+LightGBM (Tweedie)  & A    & \textbf{0.6539} & \textbf{0.6461} \\
+                    & B    & 0.6644$^\dagger$ & 0.6744 \\
+                    & C    & 0.6698 & --- \\
+LightGBM (L2)       & A    & 0.6881 & 0.6476 \\
+                    & B    & 0.6808 & 0.6638 \\
+TFT                 & A    & 0.7362 & 0.7068 \\
+                    &      & {\scriptsize [0.707, 0.859]} & {\scriptsize [0.712, 0.794]} \\
+                    & B    & 0.9391 & 0.8793 \\
+                    &      & {\scriptsize [0.961, 1.125]} & {\scriptsize [0.857, 1.236]} \\
+\bottomrule
+\multicolumn{4}{@{}p{0.97\columnwidth}@{}}{\scriptsize $^\dagger$The paired
+bootstrap uses a retrained run of this model (0.6657), which differs only in
+training nondeterminism. By design, Configuration~C was evaluated on
+validation only.}
+\end{tabular}
+\end{table}
+% fuente: results/baseline_results.csv (val LightGBM y SeasonalNaive),
+% results/baseline_results_test.csv (test LightGBM y SeasonalNaive),
+% results/dl_results.csv (val TFT), results/test_results.csv (test TFT).
+% Dagger: DECISIONS H-19, H-24(b), H-27 (0,665709 frente a 0,664427).
+% C fuera de la prueba: DECISIONS D-28 (el test de LightGBM es A/B x 2 objetivos).
 
-\subsection{Distribution Shift and Mechanism}
-% TODO: explain why macro features do (not) help: shift between train and test regimes.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{results_ranking.pdf}
+\caption{Test WRMSSE (2016) by model and configuration. Bars show the
+official forecasts; diamonds show the TFT ensembles re-predicted with the
+full 168-day input window (Section~\ref{sec:res-robust}).}
+\label{fig:ranking}
+\end{figure}
 
-\subsection{Development vs.\ Full Sign Inversion}
-% TODO: explain the sign inversion of the effect between the dev subset and the full dataset.
+La Tabla~\ref{tab:contrasts} resume los contrastes pareados. En el contraste
+principal, el TFT~B empeora al TFT~A en $\Delta=+0{,}1725$ unidades de WRMSSE
+(+24,4~\%), con intervalo [+0,156;~+0,190], $p=1{,}000$ para $H_1$ y
+$d_z=0{,}41$. \textbf{$H_1$ se rechaza}: la macro no solo no mejora el
+pronóstico, sino que lo empeora de forma significativa. El resultado era
+previsible desde la validación. Allí el criterio fijado de antemano
+(WRMSSE del ensamble~B menor que el de~A) no se cumplió, con una brecha de
++27,5~\% e intervalo [+0,173;~+0,233], y la prueba se corrió sin cambiar
+covariables ni hiperparámetros, como se había fijado. El orden A~$<$~B se
+mantiene además en cada uno de los tres pares de semillas, en los dos
+periodos.
+% fuente: results/bootstrap_tft_test.json, results/tft_gate_val.json,
+% results/dl_results.csv y results/test_results.csv (semillas).
 
-\subsection{Discussion and Limitations}
-% TODO: interpretation, threats to validity, limits (single dataset, one horizon, seeds, FRED coverage).
-% TODO: ranking figure: figures/fig1_ranking_test.png.
+\begin{table}[!t]
+\centering
+\caption{Paired Bootstrap Contrasts of Configuration B (or C) Against A
+($R=1{,}000$). $\Delta$ Is the WRMSSE Difference; Positive Values Mean the
+Macro Configuration Is Worse}
+\label{tab:contrasts}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}llrrcr@{}}
+\toprule
+Contrast & Split & $\Delta$ & $\Delta$ (\%) & 95\% CI & $d_z$ \\
+\midrule
+TFT ($H_1$) & Test & 0.1725 & +24.4 & [0.156, 0.190] & 0.41 \\
+                       & Val. & 0.2028 & +27.5 & [0.173, 0.233] & 0.35 \\
+LightGBM Tw. & Test & 0.0283 & +4.4  & [0.022, 0.036] & 0.04 \\
+                       & Val. & 0.0118 & +1.8  & [$-$0.003, 0.025] & $-$0.06 \\
+LightGBM L2  & Test & 0.0162 & +2.5  & [0.012, 0.021] & 0.02 \\
+                       & Val. & $-$0.0072 & $-$1.0 & [$-$0.018, 0.004] & $-$0.03 \\
+LightGBM Tw.\ (C) & Val. & 0.0158 & +2.4  & [0.001, 0.030] & $-$0.02 \\
+\bottomrule
+\multicolumn{6}{@{}p{0.97\columnwidth}@{}}{\scriptsize Rows compare B with A, except the last, which compares C with A. One-sided $p$ for
+$H_1$ ($\Delta<0$) is at least 0.95 in every contrast except LightGBM L2 on
+validation ($p=0.10$). $d_z$: Cohen's effect size on the unweighted level-12
+RMSSE.}
+\end{tabular}
+\end{table}
+% fuente: results/bootstrap_tft_test.json, results/bootstrap_tft_val.json,
+% results/bootstrap_lgbm_test.json, results/bootstrap_lgbm_val.json.
+
+LightGBM replica el signo con un efecto mucho menor. En prueba, la
+configuración~B es significativamente peor con los dos objetivos: +4,4~\% con
+tweedie y +2,5~\% con L2, con $d_z$ inferiores a 0,05 frente al 0,41 del TFT.
+En validación ninguno de los dos contrastes es significativo, y con L2 el
+signo incluso se invierte ($-1{,}0$~\%). El efecto de la macro sobre LightGBM
+es, por tanto, pequeño y dependiente del periodo, mientras que sobre el TFT es
+grande y estable. Los contrastes de LightGBM en prueba son un análisis
+secundario que no estaba registrado de antemano.
+% fuente: results/bootstrap_lgbm_{val,test}.json; DECISIONS H-23 (secundario).
+
+La variabilidad entre semillas del TFT es considerable. En validación, la
+desviación típica entre semillas es de 0,079 en~A y 0,083 en~B; en prueba,
+de 0,042 y 0,209, esta última dominada por la semilla~1 de~B (1,236). El
+ensamble de~A es mejor que cualquiera de sus semillas en prueba, mientras que
+el de~B queda por detrás de su mejor semilla (0,857). Aun así, los rangos de
+las semillas de~A y~B no se solapan en ninguno de los dos periodos
+(Tabla~\ref{tab:master}).
+% fuente: results/tft_gate_val.json (wrmsse_seed_std); desviación de test
+% calculada sobre results/test_results.csv (ddof=1): A 0,0417, B 0,2092.
+
+% =============================================================================
+\subsection{Dónde se produce el daño}
+\label{sec:res-levels}
+
+La Fig.~\ref{fig:levels} descompone la brecha por nivel. El daño se concentra
+en los niveles agregados. Con los pronósticos oficiales del TFT, B es entre
+un 21~\% y un 49~\% peor que~A en los niveles 1 a 9, y solo un 4,2~\%, un
+2,3~\% y un 1,2~\% peor en los niveles de producto (10 a 12). LightGBM
+reproduce el mismo perfil a menor escala: +12,8~\% en el total y +0,3~\% en
+el nivel producto-tienda. El patrón se mantiene en validación y también tras
+corregir el defecto en la ventana de inferencia
+(Sección~\ref{sec:res-robust}).
+% fuente: brecha relativa por nivel calculada por scripts/make_results_figures.py
+% desde results/test_results.csv, results/h25_sensitivity_test.csv y
+% results/baseline_results_test.csv; coincide con delta_by_level de
+% results/bootstrap_tft_test.json (assert en el script).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{results_levels.pdf}
+\caption{Relative test WRMSSE gap of Configuration B over A by aggregation
+level (L1 = total, L12 = product--store). The shaded area marks the three
+product levels.}
+\label{fig:levels}
+\end{figure}
+
+Es la firma de una perturbación correlada entre series. Las covariables macro
+son nacionales y, por tanto, idénticas en las 30.490 series. Si desplazan el
+pronóstico de muchas series en la misma dirección, el efecto apenas se nota en
+cada producto, donde el ruido de la demanda intermitente domina el error, pero
+se suma en lugar de cancelarse al agregar. Como el WRMSSE asigna a los niveles
+1 a 9 el 75~\% del peso con solo 154 series (Sección~\ref{sec:wrmsse}), esa
+acumulación domina la métrica. Una consecuencia práctica es que el resultado
+sería mucho más débil con una métrica evaluada solo en el nivel
+producto-tienda, y que la decisión de inventario agregada, por tienda o por
+estado, es precisamente la más afectada. La Sección~\ref{sec:res-mechanism}
+muestra que esa perturbación no es, sin embargo, un simple sesgo de nivel.
+
+% =============================================================================
+\subsection{Robustez al desajuste de la ventana de inferencia}
+\label{sec:res-robust}
+
+Al reimplementar el experimento de forma independiente, después de la
+evaluación de prueba, se detectó que el TFT se había entrenado con una ventana
+de entrada de 168 días, la óptima de la búsqueda de hiperparámetros, pero
+había predicho con 112. La librería no emite ningún aviso en ese caso: rellena
+con ceros los 56 días que faltan y los marca como no disponibles. El escalado
+robusto excluye esos días, pero la red recibe igualmente 56 pasos artificiales,
+con ventas y covariables nulas. Como el conjunto de prueba ya se había usado,
+no se reentrenó ni se repitió el experimento: los 12 modelos guardados
+volvieron a predecir con la ventana completa y se aplicó el mismo bootstrap.
+El criterio de lectura se fijó antes de correrlo: si el intervalo de B~$-$~A
+seguía enteramente positivo, el rechazo de $H_1$ se declararía robusto al
+defecto; el resultado principal seguiría siendo el registrado.
+% fuente: DECISIONS H-25 (verificación en logs y en neuralforecast 3.2.1),
+% D-31 (lectura preregistrada).
+
+\begin{table}[!t]
+\centering
+\caption{TFT Ensemble WRMSSE With the Official (112-Day) and the Corrected
+(168-Day) Inference Window. Same Trained Models, No Retraining}
+\label{tab:h25}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Validation 2015} & \multicolumn{2}{c}{Test 2016} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+ & 112 days & 168 days & 112 days & 168 days \\
+\midrule
+TFT A & 0.7362 & 0.7298 & 0.7068 & 0.6567 \\
+TFT B & 0.9391 & 0.8117 & 0.8793 & 0.6983 \\
+\midrule
+Gap & +27.5\% & +11.2\% & +24.4\% & +6.3\% \\
+95\% CI & {\scriptsize[0.173, 0.233]} & {\scriptsize[0.069, 0.095]} & {\scriptsize[0.156, 0.190]} & {\scriptsize[0.036, 0.047]} \\
+\bottomrule
+\end{tabular}
+\end{table}
+% fuente: results/h25_sensitivity_{val,test}.csv (ensemble),
+% results/h25_bootstrap_{val,test}.json.
+
+La Tabla~\ref{tab:h25} y la Fig.~\ref{fig:robustness} muestran el resultado.
+El defecto perjudicaba mucho más a~B que a~A: al corregirlo, el WRMSSE de~B
+baja un 13,6~\% en validación y un 20,6~\% en prueba, y el de~A solo un
+0,9~\% y un 7,1~\%. Explica así cerca del 60~\% de la brecha de validación y
+del 76~\% de la de prueba. Una explicación coherente con esta asimetría es que
+las 40 columnas macro, casi constantes dentro de una ventana de 112 días,
+tienen una dispersión muy pequeña, de modo que los ceros del relleno, una vez
+escalados, toman valores extremos que el modelo no vio en entrenamiento; el
+calendario y el precio, en cambio, varían dentro de la ventana. Esta
+explicación no se contrastó por separado.
+% fuente: results/h25_sensitivity_{val,test}.csv; 60 % = (0,2028-0,0819)/0,2028;
+% 76 % = (0,1725-0,0416)/0,1725; DECISIONS H-28.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{results_robustness.pdf}
+\caption{TFT gap of Configuration B over A, relative to A, with the official
+(112-day) and the corrected (168-day) inference window. Error bars: 95\%
+paired-bootstrap confidence intervals.}
+\label{fig:robustness}
+\end{figure}
+
+Aun corregida, la brecha sigue siendo positiva y significativa en los dos
+periodos: +11,2~\% en validación y +6,3~\% en prueba, con intervalo
+[+0,036;~+0,047] y $d_z=0{,}23$. Por nivel, sigue concentrada en los
+agregados: entre +6,6~\% y +12,1~\% en los niveles 1 a 9 y como máximo
++1,6~\% en los de producto (Fig.~\ref{fig:levels}). Se cumple, por tanto, el
+primer caso del criterio fijado: \textbf{el rechazo de $H_1$ es robusto al
+defecto, pero su magnitud no lo es}. El +24,4~\% es el resultado registrado;
+el +6,3~\% es la estimación más fiel del efecto de la macro sobre un TFT bien
+configurado. En prueba, ninguna serie tenía menos de 168 días de historia,
+así que la corrección elimina el relleno por completo; en validación, hasta
+1.962 series por ventana, dadas de alta tarde, siguen rellenándose.
+% fuente: results/h25_bootstrap_test.json (cohen_dz 0,225; delta_by_level);
+% results/h25_sensitivity_test.csv; DECISIONS H-28 (series con historia corta).
+
+La corrección cambia también la comparación entre familias: el TFT~A
+corregido (0,6567) queda a solo un 1,6~\% de LightGBM~A en prueba
+(Fig.~\ref{fig:ranking}). Es una observación descriptiva, sin contraste
+estadístico. El episodio tiene una lectura metodológica más general: un
+defecto silencioso en la inferencia cuadruplicó la brecha entre dos modelos
+sin alterar su signo, y solo una reimplementación independiente lo puso de
+manifiesto. El código ya está corregido y una prueba automatizada comprueba
+la longitud de la historia que llega a la predicción.
+% fuente: results/h25_sensitivity_test.csv (0,6567) y
+% results/baseline_results_test.csv (0,6461); 0,1725/0,0416 = 4,1; DECISIONS D-31.
+
+% =============================================================================
+\subsection{Reconciliación jerárquica}
+\label{sec:res-rec}
+
+La Fig.~\ref{fig:reconciliation}a muestra el WRMSSE de prueba de cada modelo
+con cada estrategia. La regla fijada (elegir en validación la estrategia de
+menor WRMSSE) selecciona \emph{bottom-up} para LightGBM~A, LightGBM~B y
+TFT~A, y MinT-WLS para TFT~B, y la prueba confirma la misma elección. Para
+los tres primeros, todas las demás estrategias empeoran a \emph{bottom-up}
+de forma significativa en los dos periodos, entre un 5,3~\% (TFT~A con
+MinT-WLS, en prueba) y un 43,1~\% (LightGBM~A con \emph{top-down} de
+proporciones históricas, en validación). El orden entre estrategias es
+estable: MinT-WLS es la mejor de las no triviales, seguida de MinT-OLS; el
+\emph{top-down} con proporciones pronosticadas y la base incoherente quedan
+casi empatados detrás, y el \emph{top-down} con proporciones históricas es la
+peor. Esta última da el
+mismo resultado con los cuatro modelos (0,8138 en prueba), porque reparte el
+total de AutoETS con proporciones que no dependen del modelo del nivel
+inferior.
+% fuente: results/reconciliation_{val,test}.csv;
+% results/bootstrap_reconciliation_{val,test}.json (strategy_vs_bu).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{results_reconciliation.pdf}
+\caption{Hierarchical reconciliation on the test period. (a) WRMSSE by model
+and strategy (bold: best per model); BU = bottom-up, TD-f and TD-h =
+top-down with forecast and historical proportions. (b) Relative change of
+MinT-WLS over bottom-up at each aggregation level; negative values mean that
+reconciliation improves the level. Aggregate base forecasts are AutoETS and
+are shared by all models.}
+\label{fig:reconciliation}
+\end{figure*}
+
+La causa es la calidad de las bases agregadas. Con LightGBM~A en prueba, el
+RMSSE del total es 0,588 con AutoETS y 0,439 con la suma de los pronósticos
+producto-tienda: un modelo global entrenado en el nivel inferior ya agrega
+mejor que un modelo estadístico ajustado en el propio agregado. La
+Fig.~\ref{fig:reconciliation}b lo detalla por nivel: MinT-WLS empeora a
+\emph{bottom-up} entre un 14~\% y un 34~\% en los niveles 1 a 9 de
+LightGBM~A, pero mejora los de producto (un 3,4~\%, 2,4~\% y 0,7~\% en los
+niveles 10, 11 y 12). En los modelos de ML, la información útil de la
+reconciliación fluye de los agregados hacia el nivel inferior y no al revés;
+en el WRMSSE de 12 niveles, esa ganancia no compensa la pérdida en los
+agregados.
+% fuente: results/reconciliation_test.csv (wrmsse_L1..L12 de lgbm_A_tweedie,
+% estrategias base, bu y mint_wls).
+
+TFT~B es el único caso en que reconciliar ayuda: MinT-WLS lo mejora un
+14,6~\% en prueba (intervalo [$-$0,153;~$-$0,101]), y en prueba todas las
+estrategias que usan las bases comunes de AutoETS lo mejoran de forma
+significativa. Pero la razón es que su suma
+\emph{bottom-up} es mala justamente en los agregados, donde la macro hacía el
+daño. Reconciliado, TFT~B (0,7507) sigue siendo un 6,2~\% peor que TFT~A con
+\emph{bottom-up} (0,7068). Bajo las estrategias que sustituyen los
+agregados, la brecha entre~A y~B cae por debajo del 1~\% (por ejemplo,
++0,8~\% con MinT-WLS en el TFT), pero sigue siendo positiva y significativa
+con MinT-OLS y MinT-WLS, en los dos modelos y los dos periodos. La
+reconciliación \textbf{no corrige el efecto de la macro: lo neutraliza al
+reemplazar los agregados de los dos brazos por los mismos}. El veredicto
+sobre $H_1$ no cambia. Estos resultados usan los pronósticos oficiales del
+TFT, con la ventana de 112 días, como estaba fijado.
+% fuente: results/bootstrap_reconciliation_test.json (tft_B mint_wls vs bu;
+% a_vs_b); +6,2 % = 0,7507/0,7068 - 1 (descriptivo, sin bootstrap); DECISIONS H-27.
+
+% =============================================================================
+\subsection{Qué indicadores aportan}
+\label{sec:res-indicators}
+
+La pregunta secundaria se aborda con dos medidas independientes
+(Tabla~\ref{tab:indicators}): el filtro de información mutua, calculado antes
+de entrenar, y la importancia SHAP de LightGBM~B, calculada después. Con 48
+meses efectivos, solo 2 de los 20 indicadores superan la prueba de
+permutación: el crédito al consumo (TOTALSL, $p=0{,}010$) y el desempleo
+(UNRATE, $p=0{,}045$). Siete indicadores tienen una información mutua estimada
+nula. Ninguno de los dos seleccionados sobreviviría a una corrección de
+Bonferroni por los 20 contrastes ($\alpha/20=0{,}0025$).
+% fuente: results/macro_feature_selection.json (indicators[].mi, p_value,
+% selection_frequency; config_c_deficit.excluded_zero_mi: 7 indicadores).
+
+\begin{table}[!t]
+\centering
+\caption{Relevance of the Eight FRED Indicators With the Highest Mutual
+Information (MI). The SHAP Columns Refer to LightGBM~B (Tweedie, 76 Features)}
+\label{tab:indicators}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{MI filter (48 months)} & \multicolumn{2}{c}{SHAP} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+Indicator & MI & $p$ & Freq. & Rank & Share (\%) \\
+\midrule
+TOTALSL$^\ast$ & 0.777 & 0.010 & 0.99 & 21 & 0.45 \\
+M2SL           & 0.491 & 0.085 & 0.75 & 23 & 0.40 \\
+CSUSHPISA      & 0.482 & 0.219 & 0.89 & 49 & 0.09 \\
+UNRATE$^\ast$  & 0.467 & 0.045 & 0.90 & 44 & 0.11 \\
+T10Y2Y         & 0.430 & 0.175 & 0.72 & 62 & 0.06 \\
+DSPIC96        & 0.303 & 0.217 & 0.48 & 46 & 0.13 \\
+RSXFS          & 0.227 & 0.120 & 0.86 & 42 & 0.11 \\
+INDPRO         & 0.198 & 0.324 & 0.54 & 45 & 0.15 \\
+\midrule
+All 40 macro columns & & & & & 3.21 \\
+\bottomrule
+\multicolumn{6}{@{}p{0.97\columnwidth}@{}}{\scriptsize $^\ast$Selected
+($p<0.05$, block permutation test). Freq.: share of 200 block-bootstrap
+replicates in which the indicator ranks in the top~10. Rank: best rank of
+the indicator's $z$ or YoY column among the 76 features by mean $|$SHAP$|$.
+Share: sum over both columns of the total mean $|$SHAP$|$.}
+\end{tabular}
+\end{table}
+% fuente: results/macro_feature_selection.json; results/shap_baseline_lgbm.csv
+% (rango y cuota agregados por indicador sobre las columnas _z y _yoy).
+% Freq.: fracción de réplicas del moving block bootstrap en el top-k=10 por MI
+% (stability_selection en el módulo de selección macro).
+
+El modelo confirma que la señal es marginal. Las 40 columnas macro suman el
+3,2~\% de la importancia SHAP total, y la primera, la variación interanual del
+crédito al consumo, ocupa el puesto 21 de 76. Los primeros puestos son para
+la media móvil de 28 días de las ventas, el identificador del producto y el
+departamento. Las dos medidas solo coinciden en TOTALSL: el desempleo, el
+segundo indicador seleccionado por el filtro, queda en el puesto 44, y la masa
+monetaria (M2SL), que no superó el filtro, es la segunda macro para el modelo.
+La versión curada tampoco ayuda: la configuración~C, con solo TOTALSL y UNRATE,
+es un 2,4~\% peor que~A en validación, de forma significativa, y peor también
+que la configuración~B. La respuesta a la pregunta secundaria es, por tanto,
+que ningún indicador aporta un valor incremental claro; el crédito al
+consumo es el único con un indicio consistente en las dos medidas, y es débil.
+% fuente: results/shap_baseline_lgbm.csv; results/bootstrap_lgbm_val.json (C vs A);
+% results/baseline_results.csv (C 0,6698; B 0,6644).
+
+% =============================================================================
+\subsection{Mecanismo: desplazamiento de la distribución macro}
+\label{sec:res-mechanism}
+
+En 2015 y 2016 la macro se movió fuera del rango que el modelo vio en
+entrenamiento (Fig.~\ref{fig:macroshift}): 27 de las 40 columnas salen de ese
+rango en algún día de validación y 24 en algún día de prueba, y 23 lo hacen
+en la mayoría de los días de prueba. Los desplazamientos más extremos son el
+índice del dólar ($z$ medio de 12,6 en prueba), el petróleo ($-9{,}5$) y la
+variación interanual de la producción industrial ($-8{,}2$). El modelo tiene
+que extrapolar a valores que nunca observó: los árboles asignan esos valores a
+sus hojas extremas, y una red neuronal puede responder de forma arbitraria
+fuera del soporte de entrenamiento.
+% fuente: results/macro_shift_summary.json (n_outside_train_any_day,
+% n_outside_train_majority_days, top_shifted.test).
+
+\begin{table}[!t]
+\centering
+\caption{Relative Forecast Bias (Forecast $-$ Actual)/Actual Over All
+Series, and Share of the Level-1 MSE Due to Bias (Bias$^2$/MSE)}
+\label{tab:bias}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Relative bias (\%)} & \multicolumn{2}{c}{Bias$^2$/MSE, L1} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Model & Val. & Test & Val. & Test \\
+\midrule
+TFT A (ensemble)       & $-$3.7 & $-$5.0 & 0.18 & 0.43 \\
+TFT B (ensemble)       & $-$7.8 & $-$1.1 & 0.32 & 0.01 \\
+LightGBM A (Tweedie)   & +1.9   & $-$3.3 & 0.10 & 0.29 \\
+LightGBM B (Tweedie)   & $-$2.4 & $-$4.5 & 0.14 & 0.42 \\
+\bottomrule
+\multicolumn{5}{@{}p{0.97\columnwidth}@{}}{\scriptsize The relative bias is
+identical at every aggregation level by construction. TFT figures use the
+official (112-day) forecasts.}
+\end{tabular}
+\end{table}
+% fuente: results/macro_shift_bias.csv (window == "all", level == 1;
+% columnas bias_rel y bias2_mse_share).
+
+La hipótesis de trabajo era que esa extrapolación introduce un sesgo de nivel
+común a todas las series, lo que explicaría el daño concentrado en los
+agregados. La Tabla~\ref{tab:bias} la apoya solo en parte. En validación, el
+TFT~B subestima el doble que el~A ($-7{,}8$~\% frente a $-3{,}7$~\%) y el
+sesgo explica una parte mayor de su error en el total. En prueba ocurre lo
+contrario: el TFT~B sesga menos que el~A ($-1{,}1$~\% frente a $-5{,}0$~\%),
+el sesgo explica solo el 1~\% de su error en el total y, aun así, es un
+24,4~\% peor. Su error agregado es de varianza o de forma, no de nivel. En
+LightGBM la macro sí desplaza el nivel hacia abajo en los dos periodos, pero
+con una magnitud pequeña. Además, el~A también subestima: el sesgo negativo es
+común a todos los modelos en 2016 y no es exclusivo de la macro.
+% fuente: results/macro_shift_bias.csv; DECISIONS H-24.
+
+El desplazamiento de la distribución está, por tanto, bien documentado, pero
+\textbf{el mecanismo exacto por el que la macro daña al TFT queda abierto}.
+Los candidatos compatibles con los datos son la extrapolación de la red a
+covariables fuera de rango, que alteraría la dinámica dentro del horizonte y
+no solo su nivel; la varianza entre semillas, del mismo orden que la brecha;
+y, en los pronósticos oficiales, el relleno de la ventana de inferencia, que
+afectaba sobre todo a~B (Sección~\ref{sec:res-robust}). Separarlos exige
+experimentos que no forman parte de este diseño, como una ablación que retire
+solo las columnas en niveles ($z$) y conserve las variaciones interanuales.
+
+% =============================================================================
+\subsection{Subconjunto de desarrollo frente a datos completos}
+\label{sec:res-dev}
+
+Los experimentos se desarrollaron primero sobre el departamento FOODS\_3, y
+la Tabla~\ref{tab:dev} compara sus resultados con los del M5 completo. En el
+subconjunto, la macro mejoraba a LightGBM en validación: B un 6,1~\% y C un
+8,3~\% frente a~A, de modo que el criterio de validación de la etapa de
+modelos de referencia se cumplía. Sobre los datos completos, el mismo
+contraste da +1,6~\% y +2,4~\%: el signo se invierte. Una reimplementación
+independiente sobre FOODS\_3 mostró además que esa ganancia tampoco
+generaliza en el tiempo dentro del mismo subconjunto: la configuración~C, que
+mejoraba un 7,7~\% en validación, es un 14,2~\% peor en prueba.
+% fuente: results/baseline_results_dev.csv (A 0,2847; B 0,2674; C 0,2610);
+% results/baseline_results.csv; DECISIONS H-16, H-26 (notebook 04: C -7,72 %
+% en val, +14,2 % en test).
+
+\begin{table}[!t]
+\centering
+\caption{Gap of Configuration B (or C) Over A on the Development Subset
+(FOODS\_3) and on the Full M5}
+\label{tab:dev}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llrr@{}}
+\toprule
+Contrast & Split & FOODS\_3 & Full M5 \\
+\midrule
+LightGBM Tw., B vs.\ A & Val.  & $-$6.1\%     & +1.6\% \\
+LightGBM Tw., C vs.\ A & Val.  & $-$8.3\%     & +2.4\%$^\ast$ \\
+LightGBM Tw., B vs.\ A & Test  & +23.1\%$^\ast$ & +4.4\%$^\ast$ \\
+TFT, B vs.\ A          & Val.  & +26.6\%$^\ast$ & +27.5\%$^\ast$ \\
+TFT, B vs.\ A          & Test  & +3.3\%$^\ast$  & +24.4\%$^\ast$ \\
+\bottomrule
+\multicolumn{4}{@{}p{0.97\columnwidth}@{}}{\scriptsize $^\ast$95\% bootstrap
+CI entirely positive. FOODS\_3 figures use the subset's own hierarchy, so
+only signs and significance are comparable. Validation rows of LightGBM on
+FOODS\_3 come from the initial development run; the other FOODS\_3 rows come
+from the independent reimplementation (TFT with 600 training steps and the
+168-day window).}
+\end{tabular}
+\end{table}
+% fuente: FOODS_3 val LightGBM: results/baseline_results_dev.csv;
+% FOODS_3 test LightGBM y TFT: notebooks/04_baseline_experiments.ipynb y
+% 05_dl_experiments.ipynb (DECISIONS H-26); M5: results/baseline_results.csv,
+% bootstrap_lgbm_{val,test}.json, bootstrap_tft_{val,test}.json.
+% Nota: el +1,6 % de val usa baseline_results.csv; el bootstrap da +1,8 % (n. s.).
+
+El daño de la macro al TFT, en cambio, se reproduce en el subconjunto: es
+positivo y significativo en los dos periodos y está concentrado en los
+agregados. En validación su magnitud es casi idéntica a la del M5 completo
+(+26,6~\% frente a +27,5~\%); en prueba es menor (+3,3~\%), del mismo orden
+que la brecha corregida del M5 (+6,3~\%), lo que es compatible con que la
+reimplementación ya prediga con la ventana correcta. La lectura metodológica
+es directa: un ensayo sobre un subconjunto, aun bien diseñado, puede invertir
+el signo de un efecto pequeño, y solo los efectos grandes, como el del TFT,
+sobreviven al cambio de escala.
+% fuente: DECISIONS H-26 (tabla dev frente a full), H-28.
+
+% =============================================================================
+\subsection{Discusión y limitaciones}
+\label{sec:res-discussion}
+
+El resultado central es negativo y consistente: dos periodos, dos familias
+de modelos, dos objetivos de LightGBM, una corrección del defecto de
+inferencia y una reimplementación independiente coinciden en que la macro de
+FRED no mejora el pronóstico jerárquico diario del M5 y, en el TFT, lo
+empeora de forma significativa. La explicación más simple es de información.
+A escala producto-tienda-día, la demanda la explican sobre todo la propia
+historia, el calendario y el precio (Tabla~\ref{tab:indicators}), y un
+indicador nacional y mensual toma a lo sumo 48 valores distintos en todo el
+entrenamiento. Es el caso de muchas variables con poca señal en el que los
+árboles son más robustos que las redes \cite{grinsztajn2022trees}, y lo
+reflejan las magnitudes: la macro daña poco a LightGBM y mucho al TFT. Cuando
+esa poca señal se desplaza fuera del rango de entrenamiento, como ocurrió en
+2015--2016, el riesgo de extrapolación supera al posible beneficio. El
+resultado no contradice la literatura que encuentra valor en la macro para
+pronosticar ventas mensuales y agregadas a horizontes de varios meses
+\cite{sagaert2018tactical,verstraete2020leading}: indica que ese valor no se
+traslada a la granularidad diaria y de producto-tienda con la que opera la
+reposición.
+
+El diseño hace que el resultado negativo sea conservador. Los
+hiperparámetros del TFT se optimizaron sobre la configuración~A, lo que puede
+favorecer a~A; pero la regla de publicación de un mes es optimista y se usa la
+última revisión de cada dato en lugar de las versiones históricas
+\cite{croushore2011frontiers}, dos simplificaciones que dan a~B más información
+de la que tendría en tiempo real. Un experimento con \emph{vintages} haría,
+previsiblemente, la macro aún menos útil.
+
+Las limitaciones principales son las siguientes:
+\begin{itemize}
+\tightlist
+\item \emph{Periodo de prueba.} Cubre 140 días evaluados en 5 orígenes,
+porque los últimos 28 días del M5 no son públicos; las cifras no son
+comparables con la tabla de la competencia, y un periodo más largo podría
+cambiar la magnitud de la brecha, que ya varió entre validación y prueba.
+\item \emph{Selección de indicadores.} El filtro dispone de 48 meses
+efectivos, lo que limita su potencia; un indicador con efecto real pero
+moderado podría no haberse detectado.
+\item \emph{Modelos.} Se evaluó una sola arquitectura profunda, con la
+búsqueda de hiperparámetros hecha sobre un subconjunto, sobre la
+configuración~A y con dos óptimos en el borde del espacio. Dos de los seis
+modelos de prueba alcanzaron el máximo de 3.000 pasos. No se incluyeron
+modelos específicos para demanda intermitente, aunque el 78~\% de las series
+lo es \cite{croston1972intermittent,syntetos2005intermittent}.
+\item \emph{Inferencia estadística.} El bootstrap trata como independientes las
+series de cada nivel, por lo que los intervalos son optimistas, y los niveles
+1, 2 y 4 tienen entre una y tres series. Con brechas como las del TFT, cuyo
+intervalo queda lejos del cero, la conclusión no depende de esa precisión;
+con las de LightGBM, más pequeñas, conviene leerla con cautela.
+\item \emph{Reconciliación.} Las bases de los agregados son solo AutoETS; con
+bases de aprendizaje automático en cada nivel el resultado podría ser otro.
+\item \emph{Validación de LightGBM.} La parada temprana usa las mismas
+ventanas sobre las que se reporta el WRMSSE de validación, que es por ello algo
+optimista, aunque por igual en todas las configuraciones.
+\end{itemize}
+% fuente: _archivo/docs/INFORME_AVANCE_DIRECTOR.md §6; DECISIONS H-15, H-21,
+% H-23 (A s2 y B s2 al tope de 3.000 pasos), D-03.

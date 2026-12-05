@@ -1,56 +1,612 @@
-\section{Materials and Methods}
+\section{Materiales y métodos}
 \label{sec:methods}
 
-\subsection{Data}
-% TODO: M5 (Walmart, 3 states, 10 stores, 3,049 items, 1,913 training days + evaluation) \cite{kaggle2020m5}.
-% TODO: FRED macro indicators \cite{mccracken2016fredmd}; list of series, frequency, release lag.
-% TODO: EDA summary: zero rate, sales distribution, STL seasonality, events/prices.
+% Borrador en español (v1). Se traducirá al inglés al cerrar todo el manuscrito.
+% Regla: agnóstico del código (sin nombres de módulos, funciones ni archivos).
+% Fuentes: _archivo/docs/PROJECT_REFERENCE.md (§4, §9, §10, §11, §12),
+% _archivo/docs/DECISIONS.md (H-01, H-07, H-08, H-09, H-15, H-20, H-21, D-03,
+% D-04, D-12--D-21, D-25--D-28, D-30, D-31), src/config.py,
+% results/macro_feature_selection.json, results/macro_shift_*.{csv,json},
+% results/tuning/tft_best_params.json, environment.yml, docs/SERVER.md.
+% Figuras de esta sección: scripts/make_methods_figures.py.
 
-\subsection{Pipeline Overview}
+Esta sección describe los datos, el protocolo de prevención de fuga, el
+diseño experimental y la configuración de cada modelo con el detalle
+necesario para reproducir los experimentos. Todas las decisiones que se
+describen aquí se fijaron antes de evaluar el conjunto de prueba.
+
+% =============================================================================
+\subsection{Datos}
+\label{sec:data}
+
+\subsubsection{M5}
+% fuente: PROJECT_REFERENCE §4 (cobertura), §9 (nulos), §12 (EDA);
+% results/00_eda_summary.txt; scripts/make_methods_figures.py (78,23 %).
+El conjunto principal son los datos públicos de la competencia M5
+\cite{makridakis2022m5accuracy,kaggle2020m5}: ventas diarias en unidades de
+3.049 productos en 10 tiendas de Walmart de tres estados (California, Texas y
+Wisconsin), es decir, 30.490 series producto-tienda. Los productos se agrupan
+en 3 categorías (alimentos, hogar y pasatiempos) y 7 departamentos. Las ventas
+cubren 1.941 días, del 29 de enero de 2011 al 22 de mayo de 2016; los 28 días
+siguientes, que la competencia usó como evaluación final, no son públicos. Los
+datos incluyen además un calendario con eventos (deportivos, culturales,
+nacionales y religiosos), los días del programa de asistencia alimentaria SNAP
+de cada estado y el precio semanal de venta de cada producto en cada tienda.
+La jerarquía oficial tiene 12 niveles que suman 42.840 series: total (1),
+estado (3), tienda (10), categoría (3), departamento (7), estado $\times$
+categoría (9), estado $\times$ departamento (21), tienda $\times$ categoría
+(30), tienda $\times$ departamento (70), producto (3.049), producto $\times$
+estado (9.147) y producto $\times$ tienda (30.490).
+
+La Fig.~\ref{fig:eda} resume las propiedades que condicionan el modelado. Las
+ventas agregadas muestran tendencia creciente, una estacionalidad anual
+marcada y caídas puntuales en días festivos, como Navidad, en que las tiendas
+cierran (panel~a). En el nivel producto-tienda la demanda es intermitente: la
+mediana de ventas diarias es 0, la media 1,13 unidades y el máximo 763, y el
+78,2~\% de las series tiene más de la mitad de sus días en cero (panel~b). La
+estacionalidad semanal es fuerte: el sábado y el domingo venden en torno a un
+20~\% más que la media semanal (panel~c). Los días SNAP elevan las ventas
+medias entre un 8,5~\% (California) y un 10,1~\% (Wisconsin). El precio falta
+en el 20,78~\% de los registros producto-tienda-día; no son datos perdidos,
+sino días anteriores a la introducción del producto en la tienda.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{methods_eda_m5.pdf}
+\caption{Overview of the M5 data. (a) Daily unit sales aggregated by category
+(thin lines) and their 28-day centered moving average (thick lines); shaded
+areas mark the validation (2015) and test (2016) periods, and the dashed line
+the effective start of model training (2012-02-01). (b) Distribution of the
+share of zero-sales days across the 30,490 product--store series. (c) Mean
+total daily sales by day of week relative to the weekly mean (2011--2015).}
+\label{fig:eda}
+\end{figure*}
+
+\subsubsection{Indicadores macroeconómicos}
+% fuente: src/config.py (catálogo FRED); DECISIONS D-04; macro_scaler.json.
+Las covariables exógenas son 20 series de la base FRED del Banco de la
+Reserva Federal de San Luis \cite{fred}, descargadas mediante su API
+\cite{fredapi}
+(Tabla~\ref{tab:fred}). Ocho forman un núcleo con relación directa con el gasto
+de los hogares (consumo, precios, empleo, confianza, vivienda, crédito, ventas
+minoristas y producción) y doce amplían la cobertura a ingreso, dinero, tasas,
+volatilidad, energía, incertidumbre, mercado laboral, inventarios y tipo de
+cambio, siguiendo los grupos de FRED-MD \cite{mccracken2016fredmd}. Se
+limitaron a 20 para contener la colinealidad y porque cada una tiene una
+relación plausible con la demanda minorista. Cinco series son diarias y se
+promedian por mes, el criterio de FRED-MD para series de alta frecuencia; el
+resto es mensual. Se descargan desde diciembre de 2010, un mes antes del inicio
+del M5.
+
+\begin{table}[!t]
+\centering
+\caption{FRED Indicators Used as Exogenous Covariates (Group: C = Core,
+E = Extended; Freq.: M = Monthly, D = Daily, Averaged by Month)}
+\label{tab:fred}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.50\columnwidth}cc@{}}
+\toprule
+Code & Indicator & Group & Freq. \\
+\midrule
+PCE        & Personal consumption expenditures            & C & M \\
+CPIAUCSL   & Consumer price index, all urban consumers    & C & M \\
+UNRATE$^\dagger$ & Civilian unemployment rate             & C & M \\
+UMCSENT    & Univ.\ of Michigan consumer sentiment        & C & M \\
+CSUSHPISA  & S\&P/Case--Shiller U.S.\ national home price index & C & M \\
+TOTALSL$^\dagger$ & Total consumer credit outstanding     & C & M \\
+RSXFS      & Retail sales excluding motor vehicles        & C & M \\
+INDPRO     & Industrial production index                  & C & M \\
+DSPIC96    & Real disposable personal income              & E & M \\
+HOUST      & Housing starts, total                        & E & M \\
+M2SL       & M2 money stock                               & E & M \\
+T10Y2Y     & 10-year minus 2-year Treasury spread         & E & D \\
+VIXCLS     & CBOE volatility index (VIX)                  & E & D \\
+DCOILWTICO & Crude oil price, WTI                         & E & D \\
+USEPUINDXD & Economic policy uncertainty index            & E & D \\
+JTSJOL     & Job openings, total nonfarm                  & E & M \\
+ISRATIO    & Total business inventories to sales ratio    & E & M \\
+RETAILIMSA & Retailers' inventories                       & E & M \\
+PPIFIS     & Producer price index by commodity, final demand & E & M \\
+DTWEXBGS   & Nominal broad U.S.\ dollar index             & E & D \\
+\bottomrule
+\multicolumn{4}{@{}p{0.97\columnwidth}@{}}{\scriptsize $^\dagger$Selected by
+the mutual-information filter (Configuration~C, Section~\ref{sec:design}).}
+\end{tabular}
+\end{table}
+% Nombres verificados en fred.stlouisfed.org (2026-11-08): RETAILIMSA =
+% Retailers Inventories; PPIFIS = Producer Price Index by Commodity: Final
+% Demand. Ojo: src/config.py describe RETAILIMSA como "Advance Retail Sales".
+
+Cada indicador entra al modelo en dos transformaciones, calculadas sobre la
+serie mensual y expandidas después a frecuencia diaria: (i) el nivel
+estandarizado (puntuación $z$), con media y desviación típica estimadas solo
+sobre los 1.433 días del periodo de entrenamiento; y (ii) el cambio interanual
+$\log x_m-\log x_{m-12}$, que elimina a la vez la tendencia y la
+estacionalidad anual. Ambas transformaciones dan 40 columnas macro. La
+Fig.~\ref{fig:macroshift} anticipa una propiedad de estos datos que se
+discute en la Sección~\ref{sec:results}: en 2015 y 2016 la mayoría de los
+indicadores toma valores fuera del rango que el modelo vio en entrenamiento.
+De las 40 columnas, 27 salen de ese rango en algún día de validación y 24 en
+algún día de prueba; en el índice del dólar, la media de prueba se sitúa
+casi 8 desviaciones típicas por encima de la media de entrenamiento.
+% fuente: results/macro_shift_summary.json (n_outside_train_any_day),
+% results/macro_shift_ranges.csv (z_mean_vs_train de fred_DTWEXBGS_z en test).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{methods_macro_shift.pdf}
+\caption{Standardized FRED indicators after the 2-month modeling lag: range
+observed in the training period (gray bars) and mean value in the validation
+(2015) and test (2016) periods. The scaler is fitted on training data only.}
+\label{fig:macroshift}
+\end{figure}
+
+% =============================================================================
+\subsection{Visión general del pipeline}
+\label{sec:pipeline}
+
+La Fig.~\ref{fig:pipeline} resume el flujo de extremo a extremo. Los datos
+crudos se transforman a formato largo (una fila por producto, tienda y día) y
+la macro se alinea por fecha de disponibilidad. Ambas fuentes se unen en un
+almacén de variables de 59,2 millones de filas, sobre el que se calculan las
+variables derivadas (123 columnas en total). A partir de él se ensambla el
+conjunto de entrada de cada configuración experimental, se entrenan los
+modelos y se evalúan con el WRMSSE en los 12 niveles. La reconciliación
+jerárquica y el bootstrap pareado operan sobre los pronósticos ya generados.
+Cada etapa valida su salida contra un esquema declarado (tipos, conteos de
+filas, nulos permitidos) y la ausencia de fuga se comprueba con pruebas
+automatizadas sobre los artefactos escritos, no solo sobre el código.
+% fuente: PROJECT_REFERENCE §10 (59.181.090 filas x 123 columnas; V1/V2/V3).
+
 \begin{figure*}[!t]
 \centering
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
-  node distance=7mm and 8mm,
-  box/.style={draw, rounded corners=2pt, align=center, minimum height=9mm, inner sep=3pt, font=\footnotesize, fill=gray!8},
+  node distance=6mm and 7mm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=11mm,
+              inner sep=3pt, font=\footnotesize, fill=gray!8},
+  ctl/.style={box, fill=orange!10},
   arr/.style={-{Stealth[length=2mm]}, thick}
 ]
-\node[box] (raw)  {M5 raw\\+ FRED raw};
-\node[box, right=of raw]  (etl)  {ETL \& publication-lag\\alignment};
-\node[box, right=of etl]  (fs)   {Feature\\store};
-\node[box, right=of fs]   (fe)   {Feature engineering\\(lags/rolling/calendar/flags;\\macro z-score \& YoY,\\2-month modeling lag;\\MI/CCF filter)};
-\node[box, below=of fe]   (mod)  {Models\\SeasonalNaive,\\LightGBM A/B/C,\\TFT A/B};
-\node[box, left=of mod]   (ev)   {WRMSSE\\evaluation};
-\node[box, left=of ev]    (rec)  {Hierarchical reconciliation\\(AutoETS L1--L11;\\BU/TD/MinT)};
-\node[box, left=of rec]   (bs)   {Paired\\bootstrap};
+\node[box] (raw) {M5: sales, calendar,\\prices, SNAP\\[2pt] FRED: 20 series};
+\node[ctl, right=of raw] (etl) {ETL to long format\\+ publication\\alignment (1 month)};
+\node[box, right=of etl] (fs) {Feature store\\59.2M rows};
+\node[ctl, right=of fs] (fe) {Derived features\\(lags/rolling at $h{=}28$,\\calendar, macro $z$ \& YoY;\\train-only scaler \& MI filter)};
+\node[ctl, right=of fe] (asm) {Configuration\\assembly A/B/C\\(2-month\\modeling lag)};
+\node[box, below=of asm] (mod) {Models\\SeasonalNaive,\\LightGBM A/B/C,\\TFT A/B};
+\node[box, left=of mod] (ev) {WRMSSE\\(12 levels)\\on rolling origins};
+\node[box, left=of ev] (rec) {Hierarchical\\reconciliation\\(AutoETS bases;\\BU/TD/MinT)};
+\node[box, left=of rec] (bs) {Paired bootstrap\\over series\\($R{=}1{,}000$)};
 \draw[arr] (raw) -- (etl);
 \draw[arr] (etl) -- (fs);
 \draw[arr] (fs) -- (fe);
-\draw[arr] (fe) -- (mod);
+\draw[arr] (fe) -- (asm);
+\draw[arr] (asm) -- (mod);
 \draw[arr] (mod) -- (ev);
 \draw[arr] (ev) -- (rec);
 \draw[arr] (rec) -- (bs);
 \end{tikzpicture}}
-\caption{Experimental Pipeline (Placeholder; No k-Fold Stage: Evaluation Uses Temporal Splits and Rolling Origins)}
+\caption{End-to-end experimental pipeline. Shaded boxes implement the three
+leakage-prevention layers. Evaluation uses temporal splits with rolling
+forecast origins; there is no random cross-validation stage.}
 \label{fig:pipeline}
 \end{figure*}
 
-\subsection{Leakage-Prevention Protocol}
-% TODO: publication-lag alignment per FRED series; 2-month modeling lag; no vintage revisions; features computed using only data available at forecast origin.
-% TODO: filter-type feature selection (MI/CCF) fitted on training window only \cite{kraskov2004mi}.
+% =============================================================================
+\subsection{Protocolo de prevención de fuga}
+\label{sec:leakage}
 
-\subsection{Experimental Design}
-% TODO: configurations A (no macro), B (macro), C (macro + selected/other variant) -- confirm definitions with the pipeline code.
-% TODO: temporal splits (train/validation/test), rolling origins, single test evaluation; no k-fold (temporal data \cite{bergmeir2018cv}).
+Un pronóstico directo a $h=28$ días emitido en el origen $T$ solo puede usar
+información disponible en $T$. El protocolo hace cumplir esa condición en tres
+capas, cada una verificada con pruebas que fallan si se viola.
 
-\subsection{Experimental Setup}
-% TODO: table of fixed vs tuned hyperparameters per model (tuning with Optuna \cite{akiba2019optuna}).
-% TODO: seeds and ensemble size; metrics (WRMSSE, per level); statistical test.
+\emph{Capa 1: fecha de publicación.} Cada indicador se incorpora al
+calendario diario según cuándo estuvo disponible, no según el periodo al que
+se refiere: el dato del mes $m$ se asigna a partir del primer día del mes
+$m+1$. La regla se aplica también el día~1 de cada mes, que es justo donde
+un relleno hacia adelante ingenuo filtraría el dato del mes en curso. Un
+rezago de un mes es algo optimista para las series que se publican a mediados
+del mes siguiente (el índice de precios al consumidor de enero, por ejemplo,
+aparece hacia el 13 de febrero), y no se usan las versiones históricas
+(\emph{vintages}) sino la última revisión de cada dato
+\cite{croushore2011frontiers}; ambas limitaciones se discuten en la
+Sección~\ref{sec:results}. La capa~3 cubre en la práctica la primera, porque
+añade dos meses de rezago.
+% fuente: DECISIONS D-02, D-03.
 
-\subsection{Software and Hardware}
-% TODO: Python 3.11.8, polars 1.43.2 \cite{polars}, scikit-learn 1.9.0 \cite{pedregosa2011sklearn}, LightGBM 4.7.0 \cite{lightgbmsoftware,ke2017lightgbm}, PyTorch 2.13.0 \cite{paszke2019pytorch},
-%       neuralforecast 3.2.1 \cite{nixtla2025neuralforecast}, statsforecast 2.1.1 \cite{nixtla2025statsforecast}, hierarchicalforecast 1.5.1 \cite{nixtla2025hierarchicalforecast}, SHAP \cite{lundberg2017shap}.
-% TODO: hardware of the university server (GPU model, RAM) -- see docs/SERVIDOR.md.
+\emph{Capa 2: variables endógenas disponibles en el origen.} Que una
+variable sea causal, $f(t)$ sin $y_t$, no basta: al pronosticar el día $T+15$,
+el valor $y_{T+14}$ todavía no se ha observado. Por eso todas las variables
+construidas a partir de las ventas usan un desfase mínimo de 28 días: rezagos
+de 28 y 365 días y estadísticos móviles (media, desviación típica y cuartiles
+1 y 3 en ventanas de 7, 14 y 28 días) que terminan 28 días antes del día
+pronosticado. Un registro único de variables etiqueta cada una con su
+disponibilidad, y el ensamblado de los datos falla si una variable no segura a
+$h=28$ entra en un modelo. El TFT no recibe estas variables: lee la historia
+de ventas directamente de la ventana de entrada, que termina en $T$. Los
+precios y el calendario se tratan como conocidos a futuro, igual que en la
+competencia M5 \cite{makridakis2022m5accuracy}.
+% fuente: DECISIONS D-12; PROJECT_REFERENCE §10.
 
-\subsection{Code Availability}
-Code, configuration, and result tables are available at \url{https://github.com/FerF17/mad_disertacion}.
+\emph{Capa 3: rezago de modelado de la macro.} La capa~1 garantiza
+$\tau(x_t)\le t$, pero no la condición~\eqref{eq:availability} de la
+Sección~\ref{sec:tft}. Con un rezago de un mes, desde un origen a mediados de
+enero los días de febrero del horizonte recibirían el dato de enero, que se
+publica el 1 de febrero, después del origen; aproximadamente la mitad de los
+días de cada horizonte estaban afectados. La macro se rezaga por eso dos meses
+al ensamblar los datos de modelado: el día $t$ recibe el dato del mes
+$\mathrm{mes}(t)-2$. Como $h=28$ implica $\mathrm{mes}(t)\le\mathrm{mes}(T)+1$
+para todo $t\le T+h$,
+\begin{equation}
+\mathrm{mes}(t)-2\;\le\;\mathrm{mes}(T)-1\qquad\forall\,t\in\{T+1,\dots,T+h\},
+\label{eq:modellag}
+\end{equation}
+y el mes $\mathrm{mes}(T)-1$ es exactamente el último publicado en $T$ según
+la capa~1. Con este rezago la macro cumple~\eqref{eq:availability} y puede
+entrar como covariable conocida a futuro. Se descartó la alternativa de
+congelar la macro en su valor del origen, más informativa, porque obligaba a
+construir una tabla de datos por origen. El coste es perder hasta un mes de
+información en los primeros días de cada horizonte. Una prueba compara el
+mismo control sobre los datos con y sin el rezago: con él pasa, y sin él falla
+en la segunda ventana de validación.
+% fuente: DECISIONS H-09, D-15.
+
+Además de las tres capas, todo lo que se estima a partir de datos se estima
+solo con el periodo de entrenamiento: el escalado de la macro, la selección de
+indicadores de la configuración~C y la escala y los pesos del WRMSSE. La
+selección de indicadores rechaza cualquier dato posterior al 31 de diciembre
+de 2014, y su resultado se congela antes de entrenar ningún modelo.
+
+% =============================================================================
+\subsection{Diseño experimental}
+\label{sec:design}
+
+\subsubsection{Configuraciones}
+El experimento compara conjuntos de entrada manteniendo fijos el modelo, sus
+hiperparámetros y las semillas (Tabla~\ref{tab:configs}). La
+configuración~A es el control: historia de ventas, calendario, precio, SNAP e
+identificadores de la jerarquía. La configuración~B añade las 40 columnas
+macro de los 20 indicadores y difiere de~A exactamente en ellas. La
+configuración~C añade solo los indicadores que superan un filtro de
+información mutua y responde a la pregunta secundaria; por su coste, se
+evalúa solo con LightGBM.
+
+\begin{table}[!t]
+\centering
+\caption{Experimental Configurations and Number of Input Features per Model}
+\label{tab:configs}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}c>{\raggedright\arraybackslash}p{0.52\columnwidth}cc@{}}
+\toprule
+Config. & Inputs & LightGBM & TFT \\
+\midrule
+A & Sales history, calendar, price, SNAP, hierarchy identifiers & 36 & 15 + 23 \\
+B & A + 20 FRED indicators ($z$-score and YoY: 40 columns) & 76 & 55 + 23 \\
+C & A + MI-selected indicators (TOTALSL, UNRATE: 4 columns) & 40 & --- \\
+\bottomrule
+\multicolumn{4}{@{}p{0.97\columnwidth}@{}}{\scriptsize TFT: known-future
+covariates + static covariates; the TFT reads the sales history directly from
+its input window.}
+\end{tabular}
+\end{table}
+% fuente: PROJECT_REFERENCE §11 (36/76/40 features); DECISIONS H-20 (55
+% futr_exog, 23 stat_exog en B; 15 futr_exog en A).
+
+El filtro de la configuración~C es una técnica de tipo \emph{filter}. Como la
+macro es nacional y mensual, cada indicador toma a lo sumo 48 valores
+distintos en entrenamiento (enero de 2011 a diciembre de 2014): calcularlo
+contra 43,7 millones de filas producto-día sería pseudorreplicación. La
+selección se hace por eso a resolución mensual, contra las ventas nacionales
+agregadas, con ambos lados en cambio interanual para evitar correlaciones
+espurias entre tendencias. La información mutua se estima con el estimador
+de $k$ vecinos más cercanos de Kraskov et al.\ \cite{kraskov2004mi} ($k=3$).
+Su significancia se contrasta con una prueba de permutación por bloques de
+12 meses (400 permutaciones, $\alpha=0{,}05$, sin corrección por
+comparaciones múltiples), y la estabilidad del ranking se mide con un
+bootstrap de bloques móviles (200 réplicas, bloques de 12 meses). Se
+consideraban hasta 10 indicadores; solo 2 superaron la prueba: el crédito al
+consumo (TOTALSL, $p=0{,}010$) y la tasa de desempleo (UNRATE, $p=0{,}045$).
+% fuente: results/macro_feature_selection.json (n_months, mi_estimator,
+% permutation, bootstrap, indicators[].p_value, config_c_columns).
+
+\subsubsection{Particiones temporales y orígenes de pronóstico}
+Los datos se dividen en tres periodos consecutivos (Fig.~\ref{fig:splits}):
+entrenamiento hasta el 31 de diciembre de 2014, validación en 2015 y prueba
+del 1 de enero al 22 de mayo de 2016. Todos los modelos entrenan desde el
+1 de febrero de 2012, la primera fecha en que existen a la vez el rezago de
+365 días de las ventas y el cambio interanual de la macro con su rezago de
+modelado; el inicio es el mismo en las tres configuraciones, aunque~A no use
+macro, para no confundir el efecto de las covariables con el del tamaño del
+entrenamiento. Las filas anteriores a la introducción de cada producto en su
+tienda se excluyen del entrenamiento, pero nunca de la evaluación, que cubre
+siempre todas las series y días del horizonte.
+% fuente: DECISIONS D-14, D-16, D-17.
+
+El horizonte es $h=28$, el oficial del M5. La validación usa 13 orígenes
+rodantes, con ventanas contiguas y sin solapamiento que cubren del 2 de enero
+al 31 de diciembre de 2015. La prueba usa 5 orígenes, del 3 de enero al 24 de
+abril de 2016, con ventanas que cubren del 4 de enero al 22 de mayo; los tres
+primeros días de 2016 quedan fuera porque los 143 días del periodo no son
+múltiplo de 28. El periodo de prueba es más corto que un año porque los
+últimos 28 días del M5 no son públicos; en consecuencia, las cifras no son
+comparables con la tabla de la competencia. No se usa validación cruzada
+aleatoria, porque mezclaría pasado y futuro \cite{bergmeir2018cv}.
+% fuente: src/models/splits.py (validation_windows, test_windows); DECISIONS H-01.
+
+\begin{figure*}[!t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[x=2.6cm, y=1cm, font=\footnotesize]
+% x = years since 2011
+% axis
+\draw[->, gray] (0.0,0) -- (5.55,0);
+\foreach \y in {2011,...,2016}{
+  \draw[gray] ({\y-2011},0.08) -- ({\y-2011},-0.08) node[below=1pt, text=black] {\y};
+}
+% ---- row 1 (top): validation phase
+\node[anchor=east, align=right] at (-0.03,2.35) {Validation\\phase};
+\fill[gray!25] (0.077,2.1) rectangle (1.085,2.6);
+\node at (0.58,2.35) {warm-up};
+\fill[blue!18] (1.085,2.1) rectangle (3.849,2.6);
+\node at (2.45,2.35) {training (2012-02-01 to 2014-12-31)};
+\fill[blue!35] (3.849,2.1) rectangle (4.0,2.6);
+\fill[green!25] (4.0,2.1) rectangle (5.0,2.6);
+\node at (4.5,2.35) {validation 2015};
+\node[font=\scriptsize] at (4.5,2.78) {13 origins};
+\foreach \k in {0,...,12}{ \draw[thick] ({4.0+\k*28/365},2.1) -- ({4.0+\k*28/365},1.95); }
+% ---- row 2 (bottom): test phase
+\node[anchor=east, align=right] at (-0.03,1.25) {Test\\phase};
+\fill[gray!25] (0.077,1.0) rectangle (1.085,1.5);
+\node at (0.58,1.25) {warm-up};
+\fill[blue!18] (1.085,1.0) rectangle (4.849,1.5);
+\node at (2.95,1.25) {refit on training + validation (2012-02-01 to 2015-12-31)};
+\fill[blue!35] (4.849,1.0) rectangle (5.0,1.5);
+\fill[orange!30] (5.0,1.0) rectangle (5.388,1.5);
+\node at (5.194,1.25) {test};
+\node[font=\scriptsize] at (5.194,1.68) {5 origins};
+\foreach \k in {0,...,4}{ \draw[thick] ({5.005+\k*28/366},1.0) -- ({5.005+\k*28/366},0.85); }
+% ---- legend
+\fill[blue!35] (0.1,-0.75) rectangle (0.25,-0.55);
+\node[anchor=west] at (0.27,-0.65) {TFT early-stopping holdout (last 56 days)};
+\draw[thick] (2.75,-0.75) -- (2.75,-0.55);
+\node[anchor=west] at (2.78,-0.65) {forecast origin ($h=28$, non-overlapping windows)};
+\end{tikzpicture}}
+\caption{Temporal splits and rolling forecast origins. In the validation
+phase, models are trained up to 2014 and evaluated on 13 origins in 2015; in
+the test phase, they are refitted up to 2015 with frozen hyperparameters and
+evaluated once on 5 origins in 2016 (2016-01-04 to 2016-05-22). The first
+year is a warm-up for the 365-day lag and the year-over-year macro features.}
+\label{fig:splits}
+\end{figure*}
+
+\subsubsection{Evaluación única y criterios fijados de antemano}
+El conjunto de prueba se evaluó una sola vez. Cada script que lo usa exige
+una autorización explícita y se niega a correr si ya existe el resultado de
+prueba; la marca se escribe al final, de modo que un fallo intermedio no
+consume la evaluación. Antes de la prueba se fijó un criterio de validación
+para el TFT: $\mathrm{WRMSSE}$ del ensamble~B menor que el del ensamble~A. Se
+fijó también que, si no se cumplía, se pasaría a la prueba sin modificar
+covariables ni hiperparámetros, para no ajustar el experimento a posteriori.
+La misma regla rige la reconciliación (Sección~\ref{sec:setup-rec}) y el
+análisis de robustez de la Sección~\ref{sec:results}: el criterio de lectura
+de cada análisis secundario se registró antes de ejecutarlo.
+% fuente: DECISIONS D-21, D-24, D-28, D-30, D-31.
+
+% =============================================================================
+\subsection{Configuración experimental}
+\label{sec:setup}
+
+\subsubsection{Modelo de referencia}
+SeasonalNaive repite, para cada día del horizonte, la venta del mismo día de
+la semana anterior al origen (periodo 7). Fija el umbral mínimo que cualquier
+modelo debe superar.
+
+\subsubsection{LightGBM}
+LightGBM \cite{ke2017lightgbm} se entrena como un modelo global único sobre
+las 30.490 series y pronostica de forma directa los 28 días del horizonte:
+como todas sus variables de ventas tienen un desfase de al menos 28 días, el
+mismo modelo sirve para cualquier paso. Las variables de la configuración~A
+son los 14 rezagos y estadísticos móviles de ventas, 12 de calendario (día del
+mes, semana y día del año, fin de semana, codificación cíclica del día de la
+semana y de la semana del año, número de eventos y días hasta el siguiente
+evento y desde el anterior), el precio, un indicador de precio disponible,
+SNAP y siete identificadores categóricos (producto, departamento, categoría,
+tienda, estado, nombre y tipo de evento). Se entrenan dos objetivos: tweedie
+con potencia de varianza 1,1, el principal por tratarse de conteos con muchos
+ceros, y error cuadrático (L2) como control de robustez. Los hiperparámetros
+son fijos e idénticos en A, B y C (Tabla~\ref{tab:hparams}): ajustarlos por
+configuración introduciría el presupuesto de optimización como un segundo
+factor. El número de árboles se fija con parada temprana sobre las ventanas
+de validación; como esas mismas ventanas sirven para reportar el WRMSSE de
+validación, esas cifras son algo optimistas, aunque por igual en las tres
+configuraciones. Para la prueba, cada modelo se reentrena hasta el 31 de
+diciembre de 2015 con el número de árboles de su modelo de validación, sin
+parada temprana.
+% fuente: src/config.py (LGBM_PARAMS, tweedie 1.1); PROJECT_REFERENCE §10, §11;
+% DECISIONS D-19, H-15, D-28 (árboles: A tw 136, A reg 331, B tw 133, B reg 312).
+
+\begin{table}[!t]
+\centering
+\caption{Hyperparameters of LightGBM and the TFT. All Values Are Shared by
+Every Configuration}
+\label{tab:hparams}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.42\columnwidth}l@{}}
+\toprule
+Hyperparameter & Value \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{LightGBM (fixed)}} \\
+Objective & tweedie ($p=1.1$); L2 \\
+Learning rate & 0.05 \\
+Number of leaves & 255 \\
+Minimum data in leaf & 200 \\
+Feature / bagging fraction & 0.8 / 0.8 (every iteration) \\
+L2 regularization ($\lambda$) & 0.1 \\
+Maximum bins & 255 \\
+Boosting rounds & $\le 2{,}000$; early stopping 100 \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{TFT (fixed)}} \\
+Attention heads & 4 \\
+Attention dropout & 0.0 \\
+Batch & 32 series $\times$ 1,024 windows \\
+Maximum steps & 3,000 \\
+Early stopping & every 200 steps; patience 3 \\
+Early-stopping holdout & last 56 days of training \\
+Loss / scaler & MSE / robust (per window) \\
+Seeds & 1, 2, 3 (ensemble: mean) \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{TFT (tuned with Optuna on Config.\ A, FOODS\_3)}} \\
+Hidden size & \{32, 64, 128\} $\rightarrow$ 128 \\
+Learning rate & log $[10^{-4}, 3{\cdot}10^{-3}]$ $\rightarrow$ $5.59{\cdot}10^{-4}$ \\
+Dropout & $[0, 0.3]$ $\rightarrow$ 0.042 \\
+Input size (days) & \{56, 112, 168\} $\rightarrow$ 168 \\
+\bottomrule
+\end{tabular}
+\end{table}
+% fuente: src/config.py (LGBM_PARAMS, TFT_PARAMS); results/tuning/tft_best_params.json.
+
+\subsubsection{Temporal Fusion Transformer}
+Se usa la implementación del TFT \cite{lim2021tft} de la librería
+neuralforecast \cite{nixtla2025neuralforecast}, como modelo global sobre
+todas las series con observaciones en el entrenamiento. Las entradas siguen
+los tipos de la Sección~\ref{sec:tft}. Las covariables estáticas son la
+codificación \emph{one-hot} de departamento, categoría, tienda y estado
+(23 columnas); el identificador del producto queda fuera, porque con 3.049
+valores sería muy costoso y la historia de la serie ya lo caracteriza. Las
+conocidas a futuro son las 12 variables de calendario, el precio, su
+indicador de disponibilidad y SNAP en la configuración~A (15 columnas), más
+las 40 columnas macro en la~B (55). La historia de ventas entra como ventana
+de entrada de longitud fija. Los precios faltantes se rellenan con 0 y el
+indicador de disponibilidad permite distinguirlos de un precio nulo. La
+pérdida es el error cuadrático medio, coherente con el WRMSSE; el error
+absoluto apuntaría a la mediana, que en series intermitentes es casi siempre
+cero.
+% fuente: src/models/tft_data.py (docstring); src/models/tft.py (MSE).
+
+La parada temprana usa los últimos 56 días del entrenamiento (noviembre y
+diciembre de 2014), de modo que no toca las ventanas de 2015 sobre las que se
+reporta el WRMSSE. Para la prueba se repite el mismo protocolo desplazado un
+año: reentrenamiento hasta el 31 de diciembre de 2015 con parada temprana en
+sus últimos 56 días. Cada configuración se entrena con tres semillas, y el
+pronóstico de la configuración es la media de las tres; se reporta también
+la dispersión entre semillas. Con la misma semilla, el entrenamiento en la
+GPU es determinista.
+% fuente: src/config.py (TFT_VAL_SIZE, TFT_SEEDS); DECISIONS D-26, D-28, H-20.
+
+Los hiperparámetros se optimizaron con Optuna \cite{akiba2019optuna}
+(Tabla~\ref{tab:hparams}): muestreador TPE, poda por mediana tras 5 ensayos
+y 400 pasos, y un máximo de 1.500 pasos por ensayo. El objetivo fue la menor
+pérdida sobre el bloque de parada temprana. Por coste, la búsqueda se hizo
+sobre el departamento FOODS\_3 (823 productos en las 10 tiendas, el de mayor
+peso en el WRMSSE) y solo con la configuración~A. Se ejecutaron 35 ensayos:
+21 completos y 14 podados. Los valores óptimos se congelaron para~A y~B. Esta
+elección es conservadora: si introduce algún sesgo, favorece a~A y juega en
+contra de la hipótesis. Dos óptimos quedaron en el borde del espacio
+(el tamaño oculto y la ventana de entrada). El espacio no se amplió por
+memoria: con 128 unidades ocultas y 168 días de entrada, un modelo de la
+configuración~B ya ocupa 82,9~GB de la GPU, y el tamaño de lote se fijó en
+1.024 ventanas porque, con esos valores, se estimó que 2.048 no cabía.
+% fuente: DECISIONS H-21, D-27; results/tuning/tft_best_params.json.
+
+En la predicción, el modelo recibe en cada origen las últimas 168 ventas de
+cada serie y las covariables conocidas de los 28 días siguientes. Los
+pronósticos oficiales se generaron, por un defecto detectado después de la
+prueba, con una ventana de 112 días; la Sección~\ref{sec:results} describe el
+defecto y reevalúa los mismos modelos con la ventana correcta como análisis
+de robustez.
+% fuente: DECISIONS H-25, D-31.
+
+\subsubsection{Reconciliación jerárquica}
+\label{sec:setup-rec}
+Todos los modelos pronostican el nivel producto-tienda, de modo que su WRMSSE
+es, por construcción, el de la agregación \emph{bottom-up}. Para que las
+demás estrategias tengan sentido se necesitan pronósticos base propios en los
+12.350 nodos agregados (niveles 1 a 11). Se obtienen con AutoETS
+\cite{hyndman2002ets} de statsforecast \cite{nixtla2025statsforecast}
+(periodo estacional 7, selección automática del modelo), reajustado en cada
+origen sobre las ventas agregadas desde el 1 de febrero de 2012 y con los
+valores negativos recortados a cero. Estas bases no usan macro y son las
+mismas para~A y~B, de modo que la diferencia entre configuraciones entra solo
+por el nivel inferior.
+% fuente: DECISIONS D-30.
+
+Se comparan seis estrategias, implementadas con hierarchicalforecast
+\cite{olivares2022hierarchicalforecast,nixtla2025hierarchicalforecast}: base
+(incoherente, cada nivel con su propio pronóstico; es una referencia),
+\emph{bottom-up}, dos variantes de \emph{top-down}, MinT-OLS y MinT-WLS
+estructural (Sección~\ref{sec:reconciliation}). Como la jerarquía del M5 es
+agrupada, el \emph{top-down} se aplica sobre el árbol estricto total
+$\rightarrow$ estado $\rightarrow$ tienda $\rightarrow$ tienda $\times$
+categoría $\rightarrow$ tienda $\times$ departamento $\rightarrow$
+producto-tienda, y los niveles restantes se obtienen sumando el nivel
+inferior. La primera variante reparte según las proporciones de los
+pronósticos; la segunda, según las proporciones medias de los 365 días
+previos al origen. MinT opera sobre los 42.840 nodos. Las variantes de MinT
+que requieren residuos dentro de la muestra (WLS por varianza y
+\emph{shrinkage}) quedan excluidas, porque ni el TFT ni LightGBM los producen
+por serie; la de \emph{shrinkage} exigiría además una covarianza densa de
+$42.840^2$ elementos. Tras reconciliar, el nivel inferior se recorta a cero y
+los niveles superiores se recalculan por suma. Se reconcilian TFT~A y~B
+(ensambles) y LightGBM~A y~B con objetivo tweedie. La estrategia de cada
+modelo se elige en validación por menor WRMSSE, y en la prueba se evalúan
+todas las combinaciones, una sola vez, para no seleccionar a posteriori.
+% fuente: DECISIONS D-30.
+
+\subsubsection{Métrica y contraste estadístico}
+La exactitud se mide con el WRMSSE de 12 niveles
+(Sección~\ref{sec:wrmsse}), implementado desde cero y verificado contra los
+conteos y la coherencia de la jerarquía. La escala de cada serie se calcula
+desde su primera venta no nula y los pesos con las ventas en dólares de los
+últimos 28 días del entrenamiento: hasta el 31 de diciembre de 2014 para
+validación y hasta el 31 de diciembre de 2015 para prueba. Ambos se calculan
+una vez y todos los modelos se evalúan con los mismos. Las series sin ventas
+en el entrenamiento, o con escala nula, reciben peso cero y el resto de su
+nivel se renormaliza; en el nivel 12 de validación son 963 de 30.490. Se
+reporta el WRMSSE total y por nivel, y la diferencia relativa de~B frente
+a~A.
+% fuente: DECISIONS D-20, H-11.
+
+La significancia se contrasta con el bootstrap pareado y estratificado por
+nivel de la Sección~\ref{sec:bootstrap}, con $R=1.000$ réplicas y semilla
+fija. El contraste principal es $H_1$ (TFT~B frente a TFT~A en prueba). Con el
+mismo procedimiento se contrastan LightGBM~B frente a~A con ambos objetivos,
+LightGBM~C frente a~A, cada estrategia de reconciliación frente a
+\emph{bottom-up} y~B frente a~A bajo cada estrategia. Para la pregunta
+secundaria se usan, además del filtro de información mutua, los valores SHAP
+\cite{lundberg2017shap} de LightGBM~B (tweedie), calculados con TreeSHAP
+sobre 5.000 filas de entrenamiento muestreadas con semilla fija.
+% fuente: DECISIONS D-25; src/models/baseline_lgbm.py (shap_importance, 5.000 filas).
+
+\subsection{Software y hardware}
+\label{sec:software}
+Todo el código está en Python~3.11.8. El procesamiento de datos usa polars
+1.43.2 \cite{polars} y pandas 2.3.3; LightGBM 4.7.0
+\cite{lightgbmsoftware}; el TFT, PyTorch 2.13.0 \cite{paszke2019pytorch},
+PyTorch Lightning 2.5.6 y neuralforecast 3.2.1; los modelos estadísticos y la
+reconciliación, statsforecast 2.1.1 y hierarchicalforecast 1.5.1; la
+optimización, Optuna 4.9.0; la selección de indicadores, scikit-learn 1.9.0
+\cite{pedregosa2011sklearn} y statsmodels 0.14.6; y la importancia, SHAP
+0.51.0. Las versiones están fijadas en un archivo de entorno, los
+experimentos se registran con MLflow 3.15.1 y el repositorio incluye 696
+pruebas automatizadas (83,47~\% de cobertura).
+% fuente: environment.yml; PROJECT_REFERENCE §13.
+% Decisión (2026-11-08): PyTorch Lightning, statsmodels, MLflow y pandas se
+% nombran sin cita.
+
+Los experimentos se ejecutaron en el servidor de la universidad: un
+contenedor con 4 GPU NVIDIA H200 de 141~GB, 128~GB de RAM y 16 núcleos de CPU.
+Cada modelo TFT usa una sola GPU. El bloque de LightGBM y SeasonalNaive tarda
+unos 20 minutos (entre 98 y 183~s por modelo LightGBM, con un pico de RAM de
+30,5~GB); la optimización del TFT, unos 25 minutos de pared en las 4 GPU
+(1,43 GPU-h); el entrenamiento de los seis modelos TFT de validación, hasta
+3~h de pared, y el de los seis de prueba, hasta 4,2~h.
+% fuente: docs/SERVER.md §7; DECISIONS H-17, H-21, D-28.
+
+\subsection{Disponibilidad del código}
+\label{sec:code}
+El código, la configuración, las pruebas y las tablas de resultados están
+disponibles en \url{https://github.com/FerF17/mad_disertacion}. Un
+\emph{Makefile} reproduce cada etapa desde los datos crudos.

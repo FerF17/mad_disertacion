@@ -1,26 +1,133 @@
-\section{Introduction}
+\section{Introducción}
 \label{sec:intro}
 
-\subsection{Context}
-% TODO: retail demand forecasting and its role in inventory/replenishment decisions.
-% TODO: hierarchical structure of retail data (item, department, category, store, state, total).
-% TODO: the M5 competition as a benchmark (Walmart, 42,840 series, 12 aggregation levels).
+% Borrador en español (v1). Se traducirá al inglés al cerrar todo el manuscrito.
+% Estructura: contexto -> motivación -> por qué no es evidente -> brecha ->
+% qué se hace y qué se encuentra -> contribuciones -> objetivo general (último párrafo).
+% Cifras: results/test_results.csv, results/bootstrap_tft_test.json,
+% results/h25_bootstrap_test.json, results/bootstrap_lgbm_test.json.
 
-\subsection{Motivation}
-% TODO: why/what for: exogenous macroeconomic signals are widely assumed to help demand forecasts.
-% TODO: risk of information leakage due to publication lags of macro releases (revisions, real-time vintages).
-% TODO: practical relevance: should a retailer invest in macro data pipelines?
+% --- Contexto ---------------------------------------------------------------
+\IEEEPARstart{E}{l} pronóstico de demanda es una de las entradas centrales de la
+operación minorista: de este proceso dependen la reposición, los niveles de inventario y,
+en último término, el nivel de servicio y el capital inmovilizado
+\cite{fildes2022retail}. 
 
-\subsection{Gap}
-% TODO: prior work rarely controls for publication lag nor tests significance of gains at the hierarchy level.
-% TODO: few studies compare tree-based and deep models with identical covariate sets under one protocol.
+En una cadena minorista ese pronóstico no se produce
+para una sola serie sino para una jerarquía: las ventas de cada producto en cada
+tienda se agregan por departamento, categoría, tienda, estado y total, y cada
+nivel alimenta decisiones distintas, desde la reposición de stock en el punto de venta
+hasta la planificación financiera.
 
-\subsection{Objective and Contributions}
-% TODO: last paragraph = general objective (one sentence).
-% TODO: specific objectives / research questions (H1 test, per-level, reconciliation, relevance of macro features).
-% TODO: contributions as an itemize list:
-%   - leakage-controlled protocol with publication-lag alignment;
-%   - config A/B/C ablation across LightGBM and TFT;
-%   - paired bootstrap over series for significance;
-%   - hierarchical reconciliation analysis;
-%   - open code and results.
+La competencia 'M5 Forecasting Competition' convirtió este problema en un benchmark público: 30.490 series
+diarias de producto-tienda de Walmart, organizadas en 12 niveles de agregación
+que suman 42.840 series y evaluadas con el error cuadrático escalado ponderado
+(WRMSSE) \cite{makridakis2022m5accuracy}. Sus resultados mostraron el dominio
+de los modelos globales de gradient boosting, en particular LightGBM,
+entrenados sobre la historia de ventas, el calendario y el precio
+\cite{januschowski2022trees}.
+
+% --- Motivación -------------------------------------------------------------
+Junto a esas variables endógenas, en economía suele suponerse que el entorno macroeconómico
+mueve la demanda: el empleo, el crédito, los precios y la confianza del
+consumidor condicionan el poder de compra de los hogares, y los indicadores de
+confianza contienen información, aunque modesta, sobre el gasto agregado futuro
+\cite{ludvigson2004confidence};
+además, un conjunto amplio de indicadores macroeconómicos ha mejorado el pronóstico
+táctico de ventas frente a los métodos que usaban las empresas
+\cite{sagaert2018tactical}. A la vez, los modelos profundos de pronóstico
+admiten covariables exógenas con poco esfuerzo: el Temporal Fusion Transformer
+(TFT) distingue entradas estáticas, conocidas a futuro y observadas, y aprende
+qué variables usar \cite{lim2021tft}.
+Bases como FRED-MD ofrecen series mensuales listas para
+usar \cite{mccracken2016fredmd}. Todo ello sugiere una conclusión práctica:
+añadir la macro a un modelo profundo debería mejorar el pronóstico, y a un
+minorista le convendría mantener esos datos en su pipeline.
+
+% --- Por qué no es evidente -------------------------------------------------
+Esa conclusión descansa en tres supuestos que rara vez se verifican. Primero,
+la evidencia disponible proviene de ventas agregadas a frecuencia
+mensual \cite{sagaert2018tactical}. A frecuencia diaria y por producto-tienda,
+donde dominan la intermitencia y los efectos de calendario y de precios
+\cite{huber2020daily} (en el M5, el 78,2~\% de las
+series tiene más de la mitad de sus días en cero), no es evidente que una señal
+nacional y mensual aporte algo que la propia serie no contenga. 
+
+Segundo, los indicadores macroeconómicos se publican con semanas de rezago y 
+se revisan después de publicados \cite{croushore2011frontiers}. Si se alinean 
+no por la fecha en que estuvieron disponibles, sino por el periodo al que se refieren, 
+el modelo usaría información que no habría tenido al pronosticar y podría incurrir
+en un error de validación optimista. Este proceso de fuga de información es un 
+error frecuente, documentado en campos que usan aprendizaje automático y 
+asociado a resultados que no se reproducen \cite{kapoor2023leakage}.
+
+Tercero, en los estudios con indicadores macroeconómicos la ganancia se mide
+frente a métodos de otra familia, de modo que mezcla el efecto del modelo con
+el de la variable, y no se contrasta con una prueba estadística
+\cite{sagaert2018tactical,verstraete2020leading}; en los modelos profundos, tampoco
+se compara el modelo con y sin la covariable \cite{lim2021tft}.
+
+% --- Brecha -----------------------------------------------------------------
+Los aspectos mencionados constituyen la brecha que busca abordar este trabajo. A saber,  
+un experimento controlado que mida el aporte incremental de indicadores
+macroeconómicos al pronóstico jerárquico diario del M5, que respete la
+disponibilidad real de cada dato en el origen del pronóstico y que contraste la
+diferencia con una prueba pareada sobre toda la jerarquía.
+
+% --- Qué se hace y qué se encuentra -----------------------------------------
+Para cubrirla se diseñó un experimento A/B con un TFT como modelo principal. La
+configuración~A usa la historia de ventas, el calendario, el precio y el
+indicador SNAP; la configuración~B añade 20 indicadores de FRED. La Arquitectura,
+hiperparámetros y semillas son los mismos en ambas configuraciones, de modo que la única
+diferencia es el conjunto de entrada. El enfoque utilizado optimiza los hiperparámetros 
+solo sobre~A y se congelan para~B: de forma que si se introduce algún sesgo, juega en
+contra de la hipótesis. 
+
+La macro entra bajo un protocolo anti-fuga de tres capas: 1. cada dato se incorpora 
+en su fecha real de publicación, 2. las variables de ventas usan solo la información 
+disponible en el origen, y 3. la macro lleva un rezago adicional de dos meses para 
+estar disponible durante los 28 días del horizonte. El mismo contraste se repite 
+con LightGBM, se desagrega por nivel jerárquico y se somete a seis estrategias 
+de reconciliación. El periodo de prueba cubre 143 días de 2016, de los que sus 5 
+ventanas de 28 días evalúan 140, y se evaluó una sola vez, con criterios de 
+lectura fijados de antemano.
+
+El resultado es negativo. En prueba, el TFT con macro es un 24,4~\% peor que sin
+ella (WRMSSE de 0,8793 frente a 0,7068), con un intervalo de confianza del
+95~\% para la diferencia enteramente positivo, [+0,156; +0,190], obtenido por
+bootstrap pareado. Tras la evaluación se detectó que el TFT predecía con una
+ventana de historia más corta que la usada en el entrenamiento; corregido ese
+defecto, la brecha baja a +6,3~\% y sigue siendo significativa. LightGBM con
+macro también empeora (+4,4~\%), el daño se concentra en los niveles agregados
+de la jerarquía y la reconciliación no lo corrige.
+
+% --- Contribuciones ---------------------------------------------------------
+Las contribuciones de este trabajo son cuatro:
+\begin{itemize}
+  \item Un resultado negativo riguroso sobre el valor de la macro de FRED en el
+        pronóstico jerárquico del M5, consistente en dos periodos de evaluación,
+        dos familias de modelos y una replicación independiente sobre un
+        subconjunto de desarrollo.
+  \item Un protocolo anti-fuga en tres capas para covariables exógenas en
+        pronóstico a horizonte, que distingue entre una variable que no mira el
+        futuro y una variable que está realmente disponible en el origen del
+        pronóstico.
+  \item Un framework reproducible, que va de los datos crudos a
+        la reconciliación, con versiones fijadas, semillas, pruebas
+        automatizadas y un bloqueo que impide reevaluar el conjunto de prueba;
+        el código y los resultados son públicos.
+  \item Evidencia metodológica sobre dos riesgos de evaluación: un ensayo en un
+        subconjunto de desarrollo invirtió el signo del efecto observado en el
+        M5 completo, y un defecto silencioso en la ventana de inferencia
+        cuadruplicó la brecha entre configuraciones.
+\end{itemize}
+
+% --- Objetivo general (debe ser el último párrafo) --------------------------
+El objetivo general del presente trabajo es evaluar, mediante un experimento
+controlado, si incorporar indicadores
+macroeconómicos de FRED a un TFT reduce de forma estadísticamente significativa
+el WRMSSE sobre la jerarquía completa del M5. Para ello se contrasta la hipótesis
+$H_1\colon \mathrm{WRMSSE}(\mathrm{TFT}_B) < \mathrm{WRMSSE}(\mathrm{TFT}_A)$
+con un bootstrap pareado de 1.000 réplicas al nivel $\alpha = 0{,}05$ y, como
+pregunta secundaria, se identifica qué indicadores aportan mayor poder
+predictivo incremental, medido con información mutua y valores SHAP.

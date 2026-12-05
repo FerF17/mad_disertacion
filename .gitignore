@@ -37,6 +37,7 @@ docs/manuscript/*.lot
 docs/manuscript/*.synctex.gz
 docs/manuscript/*.fdb_latexmk
 docs/manuscript/*.fls
+docs/bibliografia/
 
 # ─── Jupyter Notebooks ────────────────────────────────────────────────────────
 .ipynb_checkpoints/

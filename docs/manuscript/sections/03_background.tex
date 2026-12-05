@@ -1,32 +1,144 @@
-\section{Theoretical Background}
+\section{Marco teórico}
 \label{sec:background}
 
+% Borrador en español (v1). Solo lo necesario para leer los resultados; no se
+% explican conceptos que el lector ya conoce (k-fold, redes neuronales, boosting).
+% Definiciones operativas: _archivo/docs/DECISIONS.md (D-15, D-20, D-25, D-30);
+% src/evaluation/bootstrap.py (docstring).
+
 \subsection{WRMSSE}
-% Metric of the M5 accuracy competition \cite{makridakis2022m5accuracy}. For series $i$ with
-% training history $y_1,\dots,y_n$ and forecast horizon $h$:
+\label{sec:wrmsse}
+
+El M5 evalúa la exactitud con el WRMSSE, una media ponderada del error
+cuadrático escalado de cada serie de la jerarquía \cite{makridakis2022m5accuracy}.
+Para la serie $i$, con historia de entrenamiento $y_{i,1},\dots,y_{i,n}$ y un
+conjunto de días evaluados $\mathcal{T}$ de tamaño $H$,
 \begin{equation}
-\mathrm{RMSSE}_i=\sqrt{\frac{\frac{1}{h}\sum_{t=n+1}^{n+h}\left(y_{i,t}-\hat{y}_{i,t}\right)^2}{\frac{1}{n-1}\sum_{t=2}^{n}\left(y_{i,t}-y_{i,t-1}\right)^2}}
+\mathrm{RMSSE}_i=\sqrt{\dfrac{\frac{1}{H}\sum_{t\in\mathcal{T}}\left(y_{i,t}-\hat{y}_{i,t}\right)^2}{\frac{1}{n-t_i}\sum_{t=t_i+1}^{n}\left(y_{i,t}-y_{i,t-1}\right)^2}},
 \label{eq:rmsse}
 \end{equation}
+donde $t_i$ es el día de la primera venta no nula de la serie. El denominador
+es el error cuadrático medio del pronóstico ingenuo dentro de la muestra, de
+modo que $\mathrm{RMSSE}_i<1$ indica un pronóstico mejor que repetir el último
+valor. Cuando hay varios orígenes de pronóstico, $\mathcal{T}$ reúne los días de
+todas las ventanas y cada serie conserva un único RMSSE; la escala y los pesos
+se calculan una sola vez con el entrenamiento de cada partición.
+
+El WRMSSE promedia los 12 niveles de agregación del M5:
 \begin{equation}
-\mathrm{WRMSSE}=\sum_{i=1}^{42{,}840} w_i\,\mathrm{RMSSE}_i,\qquad \sum_i w_i = 1 \text{ within each level}
+\mathrm{WRMSSE}=\frac{1}{12}\sum_{l=1}^{12}\sum_{i\in\mathcal{N}_l} w_i\,\mathrm{RMSSE}_i,
+\qquad \sum_{i\in\mathcal{N}_l} w_i = 1,
 \label{eq:wrmsse}
 \end{equation}
-% TODO: weights $w_i$ = share of last-28-day dollar sales; average over the 12 levels (each level weight 1/12).
-% TODO: check against the M5 guide/paper definition (weights per level, 12 levels).
+donde $\mathcal{N}_l$ es el conjunto de series del nivel $l$ y $w_i$ es la
+proporción de la serie $i$ en las ventas en dólares de los últimos 28 días de
+entrenamiento dentro de su nivel.
 
-\subsection{TFT Covariate Handling}
-% TODO: static covariates, known-future inputs, observed (past-only) inputs \cite{lim2021tft}.
-% TODO: variable selection networks, gating (GRN), interpretable multi-head attention.
+Esta construcción condiciona la lectura de los resultados. Cada nivel pesa lo
+mismo, $1/12$, sin importar cuántas series tenga: los niveles 1 a 9 suman solo
+154 series y, sin embargo, aportan el 75~\% de la métrica, mientras que las
+30.490 series producto-tienda del nivel 12 aportan $1/12$. Un sesgo pequeño
+pero común a muchas series, que en cada producto se pierde en el ruido, se
+acumula al agregar y domina el WRMSSE. Por eso los resultados se reportan
+también por nivel.
 
-\subsection{MinT Reconciliation}
-% TODO: summing matrix $S$, base forecasts $\hat{y}$, covariance $W$ of base errors \cite{wickramasuriya2019mint}.
+\subsection{Tipos de entrada del TFT}
+\label{sec:tft}
+
+El TFT \cite{lim2021tft} separa las entradas según qué se sabe de ellas en el
+origen $T$ de un pronóstico a horizonte $h$:
+(i)~covariables estáticas $s$, constantes en el tiempo (aquí, los
+identificadores de la jerarquía);
+(ii)~entradas conocidas a futuro $x_t$, disponibles para todo
+$t\in\{T-k+1,\dots,T+h\}$, con $k$ la longitud de la ventana de historia,
+como el calendario o el precio; y
+(iii)~entradas observadas $z_t$, disponibles solo hasta $T$, como las ventas
+pasadas. Cada grupo pasa por una red de selección de variables que pondera sus
+componentes, y el pronóstico de los $h$ días se emite en una sola pasada.
+
+La clasificación de una covariable como conocida a futuro es una afirmación
+sobre su disponibilidad. Sea $\tau(x_t)$ la fecha en que el valor $x_t$ se
+publica. Una covariable puede entrar como conocida a futuro solo si
 \begin{equation}
-\tilde{y}=S\left(S^{\top}W^{-1}S\right)^{-1}S^{\top}W^{-1}\hat{y}
+\tau(x_t)\le T\qquad \forall\, t\in\{T+1,\dots,T+h\}.
+\label{eq:availability}
+\end{equation}
+Alinear cada dato por su fecha de publicación garantiza la condición más
+débil, $\tau(x_t)\le t$: la variable no mira el futuro, pero en general no
+está disponible en el origen para todo el horizonte. Un indicador mensual
+publicado a mediados del mes siguiente, por ejemplo, ya es conocido el día
+$t$, pero no lo era en un origen $T$ situado semanas antes. Los indicadores
+macroeconómicos solo cumplen \eqref{eq:availability} si se rezagan lo
+suficiente para cubrir el horizonte. En este trabajo, con $h=28$, la macro se
+rezaga dos meses adicionales y entra como entrada conocida a futuro. Sin ese
+rezago tendría que tratarse como entrada observada, solo hasta $T$, y usarla
+como conocida introduciría una fuga que ninguna verificación de la forma
+$\tau(x_t)\le t$ detecta.
+
+\subsection{Reconciliación jerárquica}
+\label{sec:reconciliation}
+
+Sea $\hat{\mathbf{y}}\in\mathbb{R}^{m}$ el vector de pronósticos base de
+todos los nodos de la jerarquía ($m=42.840$ en el M5) y
+$\mathbf{S}\in\{0,1\}^{m\times n}$ la matriz de agregación que suma las
+$n=30.490$ series del nivel inferior en cada nodo. Los pronósticos base son en
+general incoherentes: el total no coincide con la suma de sus partes. Los
+métodos lineales de reconciliación los proyectan sobre el espacio coherente
+\cite{wickramasuriya2019mint}:
+\begin{equation}
+\tilde{\mathbf{y}}=\mathbf{S}\mathbf{G}\hat{\mathbf{y}},
+\label{eq:reconciliation}
+\end{equation}
+donde $\mathbf{G}\in\mathbb{R}^{n\times m}$ define el método. Bottom-up toma
+solo los pronósticos del nivel inferior, $\mathbf{G}=[\mathbf{0}\;\;\mathbf{I}_n]$.
+Top-down reparte el pronóstico del total según proporciones históricas o
+pronosticadas \cite{athanasopoulos2009tourism}. MinT
+elige la matriz $\mathbf{G}$ que minimiza la traza de la covarianza de los
+errores reconciliados, sujeta a insesgadez \cite{wickramasuriya2019mint}:
+\begin{equation}
+\tilde{\mathbf{y}}=\mathbf{S}\left(\mathbf{S}^{\top}\mathbf{W}^{-1}\mathbf{S}\right)^{-1}\mathbf{S}^{\top}\mathbf{W}^{-1}\hat{\mathbf{y}},
 \label{eq:mint}
 \end{equation}
-% TODO: bottom-up, top-down, and MinT variants (diagonal / shrinkage W).
+donde $\mathbf{W}$ es la covarianza de los errores base a horizonte $h$. Como
+$\mathbf{W}$ es desconocida, se aproxima. MinT-OLS supone
+$\mathbf{W}\propto\mathbf{I}_m$. MinT-WLS en su variante estructural supone
+$\mathbf{W}\propto\boldsymbol{\Lambda}=\mathrm{diag}(\mathbf{S}\mathbf{1}_n)$,
+es decir, una varianza proporcional al número de series que agrega cada nodo.
+Ninguna de las dos necesita residuos dentro de la muestra, lo que las hace
+aplicables a modelos globales como el TFT o LightGBM, que no los producen por
+serie. Como la jerarquía del M5 es agrupada y no un árbol (los niveles cruzan
+estado, tienda, categoría, departamento y producto), bottom-up y MinT operan
+sobre la estructura completa, mientras que top-down requiere fijar un árbol
+estricto dentro de ella (Sección~\ref{sec:methods}).
 
-\subsection{Paired Bootstrap over Series}
-% TODO: resample series with replacement, compute the paired difference of WRMSSE between configurations \cite{efron1993bootstrap}.
-% TODO: percentile CI and one-sided p-value for H1; number of replicates; why no k-fold test is used (temporal dependence \cite{bergmeir2018cv}).
+\subsection{Bootstrap pareado sobre series}
+\label{sec:bootstrap}
+
+Por \eqref{eq:wrmsse}, el WRMSSE es una suma de contribuciones por serie, y la
+diferencia entre dos configuraciones $A$ y $B$ evaluadas con los mismos pesos y
+escalas se descompone exactamente:
+\begin{equation}
+\Delta=\mathrm{WRMSSE}_B-\mathrm{WRMSSE}_A=\frac{1}{12}\sum_{l=1}^{12}\sum_{i\in\mathcal{N}_l} d_i,
+\label{eq:delta}
+\end{equation}
+con $d_i=w_i\left(\mathrm{RMSSE}_{B,i}-\mathrm{RMSSE}_{A,i}\right)$. La
+incertidumbre de $\Delta$ se estima con un bootstrap no paramétrico
+\cite{efron1993bootstrap} que remuestrea series con reemplazo dentro de cada
+nivel, de modo que cada nivel conserva su tamaño y su peso $1/12$. En cada
+réplica se usan los mismos índices para $A$ y $B$. Al trabajar sobre $d_i$, la
+correlación entre dos modelos que solo difieren en sus covariables se cancela
+en lugar de inflar la varianza. Con $R=1.000$ réplicas se reporta el intervalo
+percentil del 95~\% de $\Delta$ y el valor $p$ unilateral para
+$H_1\colon\Delta<0$, con la corrección habitual
+$p=\left(1+\#\{\Delta^{*}_r\ge 0\}\right)/(R+1)$
+\cite{davison1997bootstrap}. Como tamaño del efecto se reporta la $d_z$ de
+Cohen sobre los RMSSE sin ponderar del nivel 12.
+
+La unidad de remuestreo es la serie y no el periodo: una validación cruzada
+aleatoria mezclaría pasado y futuro \cite{bergmeir2018cv}, los orígenes de
+pronóstico son pocos (13 en validación, 5 en prueba) y están correlacionados,
+y la prueba de Diebold--Mariano compara dos pronósticos de una sola serie
+\cite{diebold1995comparing}. El precio es un supuesto de independencia entre
+series, que hace optimista el intervalo porque las series agregadas son sumas
+de las inferiores y comparten choques comunes
+(Sección~\ref{sec:res-discussion}).

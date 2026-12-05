@@ -1,36 +1,149 @@
-\section{Prior Works}
+\section{Trabajos previos}
 \label{sec:prior}
 
-\subsection{Hierarchical Retail Forecasting and M5}
-% TODO: \cite{makridakis2022m5accuracy,makridakis2022m5uncertainty,fildes2022retail,huber2020daily,ma2016highdim}.
-% TODO: intermittent demand: \cite{croston1972intermittent,syntetos2005intermittent}.
-% TODO: tree-based dominance in M5 \cite{januschowski2022trees,ke2017lightgbm}.
+% Borrador en español (v2). Criterio de citas: parsimonia, una referencia por
+% afirmación (dos solo si cada una aporta algo distinto).
+% Hechos verificados en el texto completo (docs/bibliografia y repositorios
+% de autor): Sagaert 2018/2019, Verstraete 2020, Ma 2016, Huber 2020,
+% Spiliotis 2022, Steinker 2017, In y Jung 2022, Lim 2021.
 
-\subsection{Deep Learning with Covariates}
-% TODO: TFT \cite{lim2021tft}, DeepAR \cite{salinas2020deepar}, N-BEATS \cite{oreshkin2020nbeats}, NBEATSx \cite{olivares2023nbeatsx}, NHITS \cite{challu2023nhits}.
-% TODO: critiques of transformers \cite{zeng2023transformers} and deep vs. trees on tabular data \cite{grinsztajn2022trees}.
+\subsection{Pronóstico minorista jerárquico y el M5}
 
-\subsection{Macroeconomic Indicators and Real-Time Data}
-% TODO: macro indicators in sales forecasting \cite{sagaert2018tactical}; FRED-MD \cite{mccracken2016fredmd}.
-% TODO: real-time data and publication lags \cite{croushore2001realtime}; leakage-aware validation \cite{bergmeir2018cv}.
+El pronóstico minorista se produce en varios niveles simultaneos: el
+producto en la tienda, qué gobierna la reposición, hasta qué alimenta la 
+planificación financiera \cite{fildes2022retail}. A
+nivel de producto y tienda, la literatura ha medido el valor de impulsores
+internos de la demanda. Ma et al.\ \cite{ma2016highdim} quienes pronostican las ventas
+semanales de 926 productos de un supermercado y obtienen una mejora del
+12,6~\% al incorporar la información promocional de otros productos. Huber y
+Stuckenschmidt \cite{huber2020daily} pronostican la demanda diaria por
+categoría en más de cien panaderías a partir del calendario, los días
+especiales y las características de cada tienda, y Spiliotis et al.\
+\cite{spiliotis2022dailysku} muestran, sobre 3.300 series diarias de un
+minorista griego, que varios métodos de aprendizaje automático superan a los
+métodos clásicos para demanda intermitente, como el de Croston
+\cite{croston1972intermittent}. Ninguno de los trabajos mencionados usa indicadores macroeconómicos, de hecho a
+esta granularidad, los impulsores estudiados son el precio, las promociones y
+el calendario.
 
-\subsection{Forecast Reconciliation}
-% TODO: bottom-up/top-down \cite{gross1990disaggregation,athanasopoulos2009tourism}; optimal combination \cite{hyndman2011optimal}; MinT \cite{wickramasuriya2019mint}; software \cite{olivares2022hierarchicalforecast}; overview \cite{petropoulos2022forecasting}.
+La competencia M5 llevó este problema a escala: 42.840 series jerárquicas de
+Walmart, de las cuales los participantes pronosticaban las 30.490 del nivel
+producto-tienda, que luego se sumaban hacia los niveles superiores
+\cite{makridakis2022m5accuracy}. Los datos incluían precios, eventos y el
+indicador del programa SNAP. La ganaron modelos globales de LightGBM
+\cite{ke2017lightgbm}: la solución ganadora promedia pronósticos directos y
+recursivos entrenados por tienda, por tienda-categoría y por tienda-departamento, 
+con variables construidas únicamente a partir de los datos de la competencia 
+\cite{in2022m5winner}. Januschowski et al.\ \cite{januschowski2022trees} 
+atribuyen este dominio de los modelos de árboles a su capacidad de aprender patrones comunes 
+a muchas series y de manejar covariables heterogéneas. La literatura del M5 se 
+ha centrado en el modelo y en la información provista; el aporte de fuentes 
+externas, como la macroeconomía, no se ha medido sobre este conjunto.
 
-\subsection{Positioning}
-% TODO: fill the table below (one row per work); state how this work differs.
+\subsection{Aprendizaje profundo con covariables}
+
+Las arquitecturas profundas recientes aceptan covariables exógenas, y en
+algunos dominios con ganancias claras: NBEATSx mejora sustancialmente el
+pronóstico de precios de electricidad al incorporar la carga y la generación
+pronosticadas \cite{olivares2023nbeatsx}. El modelo TFT es el que formaliza con más
+cuidado el tipo de cada entrada, al separar covariables estáticas, conocidas a
+futuro y observadas \cite{lim2021tft}. En un experimento minorista, sobre
+135.000 pares producto-tienda diarios de Corporación Favorita, el precio diario del
+petróleo y las transacciones entran solo como entradas observadas, y las
+promociones y los feriados como conocidas. El TFT supera al siguiente mejor
+modelo en un 7~\% en la pérdida P50, pero el trabajo no compara el modelo con
+y sin esas variables, de modo que no mide su aporte.
+
+Dos resultados moderan las expectativas sobre estos modelos. Un modelo lineal
+simple supera a varios transformers en benchmarks estándar de pronóstico a
+largo plazo \cite{zeng2023transformers}, y en datos tabulares típicos los
+árboles siguen superando al aprendizaje profundo, en parte porque son más
+robustos a variables poco informativas \cite{grinsztajn2022trees}. Ambos son
+pertinentes aquí: a escala diaria y de producto-tienda, un conjunto de
+indicadores macroeconómicos es un caso de muchas variables con poca señal.
+
+\subsection{Indicadores macroeconómicos y disponibilidad de los datos}
+
+La evidencia más directa sobre el valor de la macro en el pronóstico de ventas
+proviene de la planificación táctica. Sagaert et al.\
+\cite{sagaert2018tactical} pronostican las ventas mensuales de un proveedor de
+la industria de neumáticos en cuatro segmentos, con 67.851 indicadores de FRED
+y sus rezagos seleccionados mediante LASSO, a horizontes de 1 a 12 meses.
+Frente al método de la empresa (Holt-Winters) la mejora es del 18,8~\%, pero
+frente a un ETS automático es pequeña: un MAPE de 15,1 frente a 15,3. El ETS resulta el más exacto y el modelo con
+indicadores es un 15~\% peor en cinco plantas del mismo sector; los autores defienden su valor por la
+estabilidad del pronóstico, no por la exactitud \cite{sagaert2019leading}.
+Verstraete et al.\ \cite{verstraete2020leading} automatizan el enfoque con
+66.420 series mensuales de FRED en tres empresas y mejoran a los métodos
+convencionales en los primeros horizontes, aunque ETS y el método ingenuo
+estacional los superan en los más lejanos en uno de los tres casos. Todos estos
+estudios operan sobre ventas mensuales y agregadas de proveedores
+industriales, no sobre la
+demanda diaria de cada producto en cada tienda, y ninguno contrasta sus
+diferencias con una prueba estadística.
+
+Los trabajos mencionados tratan la disponibilidad de los indicadores de forma desigual.
+Sagaert et al.\ exigen que el rezago de cada indicador sea al menos igual al
+horizonte, de modo que nunca se use un valor futuro \cite{sagaert2018tactical};
+Verstraete et al.\ declaran no restringir los rezagos según el horizonte
+\cite{verstraete2020leading}. Ninguno considera la fecha de publicación ni las
+revisiones: ambos usan los valores actuales de FRED. La literatura de datos en
+tiempo real muestra que esa diferencia importa, porque los indicadores se
+publican con rezagos distintos y se revisan después, y los resultados de un
+pronóstico pueden cambiar según la versión de los datos que se use
+\cite{croushore2011frontiers}. El caso del clima muestra cuánto pesa la
+disponibilidad real: Steinker et al.\ \cite{steinker2017weather} miden el
+valor del clima para las ventas diarias agregadas de un minorista en línea,
+para ello usan los pronósticos del clima disponibles al planificar y no el clima
+observado directamente: el resultado muestra la reducción del error cuadrático en 13,9~\% a un día pero solo
+del 4,8~\% a siete días, principalmente porque la calidad del pronóstico del clima cae con el
+horizonte. En términos generales, la evaluación de pronósticos es propensa a
+errores de este tipo, desde la fuga de información hasta las particiones que
+no respetan el orden temporal \cite{hewamalage2023pitfalls}.
+
+\subsection{Reconciliación jerárquica}
+
+Los pronósticos de una jerarquía deben ser coherentes. Los métodos clásicos
+toman un solo nivel y derivan el resto, de abajo hacia arriba o de arriba hacia
+abajo \cite{athanasopoulos2009tourism}. La reconciliación óptima combina los
+pronósticos de todos los niveles \cite{hyndman2011optimal}, y MinT la formula
+como la minimización de la varianza total del error reconciliado
+\cite{wickramasuriya2019mint}. Estos trabajos estudian cómo combinar
+pronósticos dados. Sin embargo, no se hace referencia a si la reconciliación puede corregir un sesgo que una
+covariable introduce en los niveles agregados del modelo base.
+
+\subsection{Posicionamiento}
+
+La Tabla~\ref{tab:positioning} resume los trabajos más cercanos según cinco
+criterios. A diferencia de ellos, este estudio
+(i)~opera a nivel diario de producto-tienda sobre la jerarquía completa del M5;
+(ii)~alinea la macro por su fecha de publicación y añade un rezago de modelado
+que garantiza su disponibilidad durante todo el horizonte;
+(iii)~aísla el efecto de la covariable con un diseño A/B en el que la
+arquitectura, los hiperparámetros y las semillas permanecen fijos; y
+(iv)~contrasta la diferencia con un bootstrap pareado y una evaluación única
+del conjunto de prueba.
+
+% Fuente de cada celda: texto completo de cada trabajo (docs/bibliografia;
+% Lim 2021 en arXiv 1912.09363).
 \begin{table*}[!t]
 \centering
-\caption{Positioning of This Work Against Related Studies}
+\caption{Posicionamiento de este trabajo frente a los estudios relacionados}
 \label{tab:positioning}
 \renewcommand{\arraystretch}{1.2}
-\begin{tabular}{lccccc}
+\setlength{\tabcolsep}{4pt}% 6 pt por defecto desbordaba 17 pt el ancho de texto
+\small
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\begin{tabular}{lL{3.1cm}L{2.5cm}L{2.1cm}L{3.6cm}L{2.0cm}}
 \toprule
-Work & Granularity & Exogenous macro & Hierarchy & Leakage control & Statistical test \\
+Trabajo & Granularidad & Covariable exógena & Jerarquía & Disponibilidad de la covariable & Prueba estadística \\
 \midrule
-\textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} \\
-\textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} \\
-This work & \textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} & \textcolor{red}{TODO} \\
+Sagaert et al.\ \cite{sagaert2018tactical} & Mensual; ventas agregadas por segmento & Macro (67.851 series FRED) & No & Rezago $\ge h$; valores actuales & No \\
+Verstraete et al.\ \cite{verstraete2020leading} & Mensual; ventas agregadas de 3 empresas & Macro (66.420 series FRED) & No & Rezagos no restringidos por horizonte; valores actuales & No \\
+Steinker et al.\ \cite{steinker2017weather} & Diaria; ventas agregadas de un minorista & Clima & No & Pronósticos del clima (y clima observado como referencia) & Diebold--Mariano, Wilcoxon \\
+Lim et al.\ \cite{lim2021tft} & Diaria; producto-tienda (Favorita) & Petróleo diario & No & Solo como entrada observada & No \\
+In y Jung \cite{in2022m5winner} & Diaria; producto-tienda (M5) & Ninguna & 12 niveles (suma) & No aplica & No \\
+Este trabajo & Diaria; producto-tienda (M5) & Macro (20 series FRED) & 12 niveles y 6 reconciliaciones & Fecha de publicación y rezago de modelado de 2 meses & Bootstrap pareado ($R=1.000$) \\
 \bottomrule
 \end{tabular}
 \end{table*}
