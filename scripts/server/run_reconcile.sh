@@ -15,7 +15,7 @@
 #   FORCE=0     1 = recomputa aunque existan los artefactos (y permite repetir el test)
 #   DRY_RUN=1   solo imprime los comandos (sin python ni conda)
 #
-# Recursos (estimados sobre el humo en FOODS_3, ver DECISIONS/D-30): AutoETS es
+# Recursos (estimados sobre el humo en FOODS_3, ver docs/DECISIONS.md D-30 en el tag git design-log): AutoETS es
 # CPU puro (~0,15-0,25 s por serie y origen, ~2.000-3.000 s por origen en 1 hilo,
 # ~3-4 min con 16 hilos; val ~45 min y test ~15 min en total); la reconciliación
 # no usa GPU y pica del orden de 10-20 GB de RAM (hoja 30.490 x 364 días en

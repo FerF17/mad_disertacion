@@ -129,6 +129,6 @@ fi
 echo ""
 echo "============================================================"
 echo " ✓ setup_env.sh completado."
-echo "   Siguiente paso: bash scripts/server/run_pipeline.sh [all|data|features|baselines|check]"
+echo "   Siguiente paso: bash scripts/server/run_pipeline.sh [all|data|features|baselines|tft|tft-test|check]"
 echo "   o vía sbatch: sbatch scripts/server/slurm_job.sbatch"
 echo "============================================================"

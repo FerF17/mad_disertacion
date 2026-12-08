@@ -22,7 +22,7 @@ Este repositorio contiene el código, los resultados y la documentación de una 
 
 - **M5 (Walmart):** 30.490 series producto-tienda, 1.941 días y una jerarquía de 12 niveles con 42.840 series en total.
 - **FRED:** 20 series macroeconómicas (catálogo y variables derivadas en [`docs/feature_catalog.md`](docs/feature_catalog.md)).
-- **Partición temporal:** entrenamiento 2011–2014, validación 2015 (13 orígenes rodantes) y prueba 2016 (5 orígenes, 143 días). El horizonte es de 28 días, el oficial del M5. No se usa validación cruzada aleatoria porque mezclaría pasado y futuro.
+- **Partición temporal:** entrenamiento 2011–2014, validación 2015 (13 orígenes rodantes de 28 días, 364 de los 365 días de 2015) y prueba 2016 (5 orígenes de 28 días: 140 días evaluados dentro de los 143 días calendario del periodo de prueba, de 2016-01-01 a 2016-05-22). El horizonte es de 28 días, el oficial del M5. No se usa validación cruzada aleatoria porque mezclaría pasado y futuro.
 - **Métrica:** WRMSSE, la métrica oficial del M5, implementada y verificada desde cero. Pondera cada serie por su peso en ventas y promedia los 12 niveles de la jerarquía.
 - **Evaluación única en prueba:** el conjunto de prueba se evalúa una sola vez. Un archivo centinela en el código impide repetirla. Los criterios para interpretar cada análisis se fijaron antes de ver sus resultados.
 - **Prevención de fuga de información en tres capas:**
@@ -40,7 +40,7 @@ WRMSSE, menor es mejor. TFT: ensamble de 3 semillas por configuración.
 | TFT B, con macro | 0,9391 | 0,8793 |
 | **Brecha B − A, evaluación principal** | **+27,5 %** | **+24,4 %** |
 | Brecha B − A, con el defecto de predicción corregido | +11,2 % | +6,3 % |
-| Mejor modelo: LightGBM A (tweedie) | 0,6540 | 0,6461 |
+| Mejor modelo: LightGBM A (tweedie) | 0,6539 | 0,6461 |
 
 Contrastes en prueba 2016 (bootstrap pareado de 1.000 réplicas):
 
@@ -73,7 +73,7 @@ En los tres contrastes el intervalo es enteramente positivo: la Config. B es sig
 - **H₁ se rechaza.** La macro no reduce el error del TFT: lo aumenta de forma significativa (+24,4 % en prueba). El orden A < B se mantiene en cada una de las tres semillas.
 - **El rechazo es robusto al defecto de tamaño de entrada.** El TFT se entrenó con 168 días de historia pero predijo con 112, y la librería completó con ceros los días faltantes sin avisar. Al repredecir con 168 días sin reentrenar, la brecha baja a +6,3 % (IC 95 % [+0,036; +0,047]). Cambia la magnitud, no la conclusión.
 - **Se replica en otra familia de modelos.** LightGBM con macro también empeora en prueba (+4,4 % con tweedie, +2,5 % con regression), con un efecto mucho menor. LightGBM sin macro es el mejor modelo.
-- **El daño se concentra en los niveles agregados (L1–L9).** En el nivel producto-tienda (L10–L12) es casi nulo. El patrón es el mismo en TFT y LightGBM.
+- **El daño se concentra en los niveles agregados (L1–L9).** En los niveles de producto (L10 ítem, L11 ítem × estado, L12 ítem × tienda) es pequeño: entre +1,2 % y +4,2 % en TFT y entre +0,3 % y +0,8 % en LightGBM tweedie (+0,1 % a +0,3 % en regresión), frente a +21 % a +49 % en TFT en L1–L9. El patrón es el mismo en TFT y LightGBM.
 - **La reconciliación no mejora a los modelos de ML.** Con bases AutoETS en los agregados, bottom-up es la mejor estrategia en tres de los cuatro modelos. MinT-WLS es la mejor no trivial. TFT B es el único caso en que reconciliar ayuda (−14,6 % frente a su bottom-up), y aun así sigue siendo peor que TFT A. La reconciliación no corrige el efecto de la macro.
 - **Pocos indicadores aportan.** Solo 2 de los 20 superan la prueba de información mutua: `TOTALSL` (crédito al consumo) y `UNRATE` (desempleo). En LightGBM B, las 40 columnas macro suman el 3,2 % de la importancia SHAP. La Config. C tampoco mejora (+2,4 % frente a A en validación).
 - **Desplazamiento de la distribución macro.** En 2015–2016, 24 de las 40 columnas macro salen del rango de entrenamiento, con valores z de hasta 12,6 (índice del dólar). Este desplazamiento no explica por sí solo todo el daño: **el mecanismo exacto queda abierto**.
@@ -86,12 +86,12 @@ En los tres contrastes el intervalo es enteramente positivo: la Config. B es sig
 1. Un resultado negativo riguroso sobre el valor de la macro FRED en el pronóstico jerárquico del M5, consistente en dos periodos, dos familias de modelos y una replicación independiente.
 2. Un protocolo de prevención de fuga en tres capas para variables exógenas en pronóstico a horizonte.
 3. Un framework reproducible de datos a reconciliación, con Makefile, versiones exactas, semillas fijas, pruebas automatizadas y un bloqueo que impide reevaluar la prueba.
-4. Evidencia metodológica: un ensayo en subconjunto puede invertir el signo del resultado, y un defecto silencioso de predicción puede multiplicar por cuatro una brecha entre modelos.
+4. Evidencia metodológica: un ensayo en subconjunto puede invertir el signo del resultado, y un defecto silencioso de predicción puede multiplicar por casi cuatro (en prueba) una brecha entre modelos.
 
 **Limitaciones**
 
-- La prueba cubre 143 días porque los últimos 28 días del M5 no son públicos, así que no es comparable con la tabla de la competencia. La selección de la macro se basa en solo 48 meses efectivos.
-- Se evaluó una sola arquitectura de deep learning. Los hiperparámetros se optimizaron sobre un subconjunto, solo con la Config. A, y el óptimo quedó en el borde del espacio de búsqueda. No se incluyeron modelos de demanda intermitente, aunque el 78 % de las series lo es.
+- La prueba abarca 143 días calendario (los últimos 28 días del M5 no son públicos) y se evalúan 140 en 5 ventanas de 28, así que no es comparable con la tabla de la competencia. La selección de la macro se basa en solo 48 meses efectivos.
+- Se evaluó una sola arquitectura de deep learning. Los hiperparámetros se optimizaron sobre un subconjunto, solo con la Config. A, y el óptimo quedó en el borde del espacio de búsqueda. No se incluyeron modelos de demanda intermitente, aunque el 78 % de las series tiene más de la mitad de sus días en cero.
 - El bootstrap trata las series de cada nivel como independientes, por lo que los intervalos son algo optimistas.
 - Las bases de los agregados en la reconciliación son solo AutoETS.
 - El mecanismo del daño queda abierto y no se evalúa el despliegue en producción.
@@ -118,24 +118,32 @@ En los tres contrastes el intervalo es enteramente positivo: la Config. B es sig
 │   ├── 06_macro_shift_diagnostic.ipynb # Desplazamiento de la macro y sesgo por nivel
 │   ├── 07_reconciliation.ipynb         # Reconciliación jerárquica
 │   └── 08_final_results.ipynb          # Resultados oficiales sobre el M5 completo
-├── tests/                   # Suite pytest (~700 tests, cobertura > 80 %)
+├── tests/                   # Suite pytest (696 tests, cobertura del 83 %; el umbral exigido es 80 %)
 ├── scripts/
 │   ├── server/              # Scripts del servidor (setup, pipeline, TFT, HPO, reconciliación, H-25, empaquetado)
-│   ├── make_figures.py      # Genera figures/fig1..fig4 desde results/
-│   └── import_results.sh    # Importa en local el tarball del servidor
+│   ├── make_figures.py          # PNG fig1..fig4 del README, desde results/
+│   ├── make_methods_figures.py  # PDF vectoriales de Métodos (requiere data/processed/m5_long)
+│   ├── make_results_figures.py  # PDF vectoriales de Resultados, desde results/
+│   └── import_results.sh        # Importa en local el tarball del servidor
 ├── results/                 # Artefactos versionados por etapa (métricas, bootstrap, HPO, reconciliación)
-├── figures/                 # Figuras finales (fig1..fig4) y de EDA, HPO y reconciliación
+├── figures/                 # Figuras finales (fig1..fig4), HPO, reconciliación y los 6 PDF del manuscrito
 ├── docs/
+│   ├── PROJECT_SUMMARY.md   # Documento de cierre: resumen del proyecto, resultados y estado
 │   ├── SERVER.md            # Anexo operativo del servidor y solución de problemas
 │   ├── feature_catalog.md   # Catálogo de variables generado desde el registro
 │   ├── template.tex         # Plantilla del manuscrito
 │   └── manuscript/          # Manuscrito
 ├── data/                    # NO versionado: datos crudos y procesados
 ├── models/                  # NO versionado: modelos entrenados
+├── LICENSE                  # Licencia MIT del código
 ├── environment.yml          # Entorno conda con versiones fijadas
 ├── Makefile                 # Un target por etapa del pipeline
 └── .env.example             # Plantilla de credenciales y rutas
 ```
+
+Fuera de git (se regeneran o viven solo en local): `_archivo/` (documentos de trabajo), `figures/00_eda_*.png` (salidas del notebook 00), los resultados de desarrollo (`results/notebooks_dev/` y demás salidas de `--dev`) y los datos, modelos y pronósticos por serie.
+
+Documento de cierre del proyecto: [`docs/PROJECT_SUMMARY.md`](docs/PROJECT_SUMMARY.md).
 
 ## 7. Reproducción paso a paso
 
@@ -233,11 +241,15 @@ make import-results TARBALL=server_results_<host>_<timestamp>.tar.gz
 
 ### 7.5 Regenerar figuras y notebooks
 
-Las figuras finales se generan solo desde los resultados versionados, sin GPU ni datos crudos:
+Las figuras se generan con tres scripts, cada uno con su target de make:
 
-```bash
-python scripts/make_figures.py        # regenera figures/fig1..fig4
-```
+| Target | Script | Salida | Requiere |
+|---|---|---|---|
+| `make figures` | `scripts/make_figures.py` | `figures/fig1..fig4` (PNG del README) | Solo `results/` versionados |
+| `make results-figures` | `scripts/make_results_figures.py` | `figures/results_*.pdf` (4 PDF del manuscrito) | Solo `results/` versionados |
+| `make methods-figures` | `scripts/make_methods_figures.py` | `figures/methods_eda_m5.pdf` y `methods_macro_shift.pdf` | `data/processed/m5_long` (`make etl-m5`) |
+
+Ninguno necesita GPU. Los 6 PDF del manuscrito están versionados; el contenido se reproduce, pero no bit a bit entre versiones de matplotlib.
 
 Para ejecutar un notebook y guardar sus salidas:
 
@@ -276,13 +288,14 @@ Los artefactos versionados de `results/` permiten comprobar las tablas del READM
 | `make bootstrap-lgbm` | Bootstrap pareado de LightGBM A vs. B/C |
 | `make tft-dev` / `make tft` / `make tft-serial` | TFT en dev / completo con 3 semillas en paralelo / completo en serie |
 | `make tft-tune` / `make tft-tune-summary` | HPO con Optuna / resumen del estudio |
-| `make tft-gate` | Gate y bootstrap TFT vs. LightGBM en validación |
+| `make tft-gate` | Gate de S4 (TFT B vs. TFT A) con bootstrap pareado en validación |
 | `make tft-test` / `make tft-test-check` | TFT en prueba (centinela) / verificación |
 | `make tft-h25` / `make tft-h25-test` | Sensibilidad al tamaño de entrada en validación / prueba |
 | `make reconcile-ets` / `make reconcile` / `make reconcile-test` | Bases AutoETS / reconciliación en validación / en prueba |
 | `make reconcile-check` / `make reconcile-dev` | Verificación / humo en FOODS_3 |
 | `make server-setup` / `make server-run` / `make server-pack` | Entorno, pipeline y empaquetado en el servidor |
 | `make import-results TARBALL=...` | Importa en local el tarball del servidor |
+| `make figures` / `make results-figures` / `make methods-figures` | Figuras del README / PDF de Resultados / PDF de Métodos |
 | `make mlflow-ui` | UI de MLflow en `localhost:5000` |
 | `make help` | Lista todos los comandos |
 
@@ -314,4 +327,4 @@ git show design-log:docs/DECISIONS.md
 - **Programa:** Maestría en Ciencia de Datos, Universidad San Francisco de Quito (USFQ)
 - **Director:** Alejandro Proaño
 - **Repositorio:** <https://github.com/FerF17/mad_disertacion>
-- **Licencia:** por definir
+- **Licencia:** el código se distribuye bajo licencia MIT (ver [`LICENSE`](LICENSE)). El manuscrito (`docs/manuscript/`) y las figuras quedan con todos los derechos reservados del autor, salvo indicación contraria.

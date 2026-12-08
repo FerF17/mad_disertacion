@@ -66,7 +66,7 @@ etapas):
 
 ```bash
 tmux new -s m5                  # recomendado; Ctrl+B, D para desconectar
-nohup bash scripts/server/run_pipeline.sh all > logs/nohup_pipeline.out 2>&1 & disown
+mkdir -p logs && nohup bash scripts/server/run_pipeline.sh all > logs/nohup_pipeline.out 2>&1 & disown
 sbatch scripts/server/slurm_job.sbatch all     # si el servidor usa SLURM
 ```
 
@@ -113,7 +113,8 @@ make tft-tune-summary      # solo el resumen
 ```
 
 Busca hiperparámetros del TFT sobre FOODS_3, solo Config. A: 32 trials de
-1.500 pasos sobre un journal compartido de Optuna
+tope (los 4 workers lo sobrepasan: el estudio cerró con 35, 21 completos y 14
+podados) de 1.500 pasos sobre un journal compartido de Optuna
 (`results/tuning/tft_A_dev.journal`). Espacio: `hidden_size` {32, 64, 128},
 `learning_rate` log [1e-4, 3e-3], `dropout` [0, 0,3], `input_size` {56, 112,
 168}; `windows_batch_size` fijo en 1.024. Es seguro relanzar: el journal se
@@ -133,7 +134,8 @@ cat results/tft_gate_val.json
 grep "pico RAM" logs/tft_val_*.log
 ```
 
-Variables útiles: `N_GPUS`, `MAX_PARALLEL`, `TFT_SEEDS` (por defecto `1 2 3`),
+Variables útiles: `N_GPUS`, `MAX_PARALLEL`, `TFT_SEEDS` (por defecto `1 2 3`; la lee solo el Makefile, así que con
+`run_pipeline.sh STAGE=tft` o `run_tft.sh` directo se usa `SEEDS`),
 `FORCE` y `GPU_IDS` (ids físicos separados por espacios, p. ej.
 `GPU_IDS="0 1 3" make tft`, para excluir una GPU ocupada por un proceso
 ajeno). Salidas: `results/dl_results.csv`, `results/tft_gate_val.json`,
@@ -269,9 +271,19 @@ bash scripts/server/pack_results.sh --no-mlruns    # omite mlruns/ (puede ser gr
 PACK_MODELS=0 bash scripts/server/pack_results.sh  # sin models/
 ```
 
-Genera `server_results_<host>_<timestamp>.tar.gz` con `results/`, `logs/`,
-`models/`, `data/processed/forecasts/` (los necesita el bootstrap pareado) y
-opcionalmente `mlruns/`. Los archivos faltantes se omiten con advertencia.
+Genera `server_results_<host>_<timestamp>.tar.gz`. No copia `results/` entero:
+empaqueta una lista fija de artefactos (`baseline_results.csv`,
+`baseline_metrics.json`, `shap_baseline_lgbm.csv`, `wrmsse_weights.parquet`,
+`data_quality_report.html`, `dl_results.csv`, `tft_gate_val.json`,
+`test_results.csv`, `baseline_results_test.csv` y tres figuras de HPO y
+reconciliación) y los comodines `results/macro_*`, `bootstrap_tft_*.json`,
+`h25_sensitivity_*.csv`, `h25_bootstrap_*.json`, `reconciliation_*.csv` y
+`bootstrap_reconciliation_*.json`, más los directorios `results/tuning/`,
+`logs/`, `data/processed/forecasts/` (los necesita el bootstrap pareado),
+`models/` (omitible con `PACK_MODELS=0`) y `mlruns/` (omitible con
+`--no-mlruns`). No incluye `bootstrap_lgbm_*.json` (se generan en local con
+`make bootstrap-lgbm`) ni los `*_log_excerpt.txt`. Los archivos faltantes se
+omiten con advertencia.
 El script imprime el `scp` exacto; desde la máquina local:
 
 ```bash
@@ -280,7 +292,8 @@ make import-results TARBALL=server_results_<host>_<timestamp>.tar.gz
 ```
 
 `import-results` extrae el tarball, corre `python -m src.models.run_baselines
---check-only` para verificar integridad y sugiere los `git add`. Los `.ipynb`
+--check-only` para verificar integridad y sugiere los `git add` de los artefactos versionables
+(baselines, TFT, reconciliación y H-25). Los `.ipynb`
 ejecutados en el servidor se traen con `git pull` tras un push, o con `scp
 usuario@servidor:~/disertacion/mad_disertacion/notebooks/<nb>.ipynb notebooks/`.
 

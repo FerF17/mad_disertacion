@@ -114,7 +114,7 @@ FRED_CORE_INDICATORS: dict[str, str] = {
     "CPIAUCSL": "Consumer Price Index (All Urban Consumers)",
     "UNRATE": "Civilian Unemployment Rate",
     "UMCSENT": "University of Michigan Consumer Sentiment",
-    "CSUSHPISA": "Case-Shiller U.S. National Home Price Index",
+    "CSUSHPISA": "S&P/Case-Shiller U.S. National Home Price Index",
     "TOTALSL": "Total Consumer Credit Outstanding",
     "RSXFS": "Retail Sales (excl. Motor Vehicles)",
     "INDPRO": "Industrial Production Index",
@@ -133,9 +133,9 @@ FRED_EXTENDED_INDICATORS: dict[str, str] = {
     "USEPUINDXD": "US Economic Policy Uncertainty Index",
     "JTSJOL": "Job Openings: Total Nonfarm",
     "ISRATIO": "Total Business: Inventories to Sales Ratio",
-    "RETAILIMSA": "Advance Retail Sales (seasonally adjusted)",
-    "PPIFIS": "PPI: Finished Goods",
-    "DTWEXBGS": "US Dollar Broad Index",
+    "RETAILIMSA": "Retailers Inventories",
+    "PPIFIS": "Producer Price Index by Commodity: Final Demand",
+    "DTWEXBGS": "Nominal Broad U.S. Dollar Index",
 }
 
 # ─── Feature Store final y selección macro — Sprint S2 ───────────────────────

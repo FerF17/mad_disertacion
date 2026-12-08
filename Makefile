@@ -20,7 +20,7 @@ endif
         check-env data data-m5 data-fred data-check mlflow-ui help \
         server-setup server-run server-pack import-results \
         tft-dev tft tft-serial tft-gate tft-test tft-check tft-test-check tft-tune tft-tune-summary tft-h25 tft-h25-test \
-        reconcile-ets reconcile-ets-test reconcile reconcile-test reconcile-check reconcile-dev
+        reconcile-ets reconcile-ets-test reconcile reconcile-test reconcile-check reconcile-dev \n        figures methods-figures results-figures feature-store-dev
 
 # ─── Ayuda ────────────────────────────────────────────────────────────────────
 help:
@@ -44,6 +44,7 @@ help:
 	@echo "  make etl-m5-dev     Igual, solo FOODS_3 (subset de desarrollo)"
 	@echo "  make etl-fred-daily Alinea las 20 series FRED a frecuencia diaria"
 	@echo "  make feature-store  Construye el Feature Store base (M5 + macro)"
+	@echo "  make feature-store-dev Igual, solo FOODS_3 (subset de desarrollo)"
 	@echo "  make quality-report Genera results/data_quality_report.html"
 	@echo "  make etl-all        Pipeline ETL completo de S1 en orden"
 	@echo "  make etl-check      Verifica todas las capas procesadas (S1 + S2)"
@@ -66,7 +67,7 @@ help:
 	@echo "  make tft-dev        TFT A y B, semilla 1, en dev (FOODS_3; TFT_MAX_STEPS=N opcional)"
 	@echo "  make tft            TFT A y B x TFT_SEEDS en paralelo (1/GPU) + ensamble + gate (servidor; N_GPUS, MAX_PARALLEL, FORCE)"
 	@echo "  make tft-serial     Igual pero en serie y sin gate (local, 1 GPU)"
-	@echo "  make tft-gate       [GATE CRITICO] y bootstrap TFT vs LightGBM en validacion"
+	@echo "  make tft-gate       [GATE CRITICO] TFT B vs TFT A en validacion (bootstrap pareado)"
 	@echo "  make tft-test       TFT en test (D-21, solo tras revisar el gate) + baselines + informe"
 	@echo "  make tft-check      Verifica los artefactos TFT de validacion (A y B, semillas y ensamble)"
 	@echo "  make tft-test-check Verifica los artefactos TFT de test"
@@ -84,9 +85,15 @@ help:
 	@echo "  Servidor universitario"
 	@echo "  ─────────────────────────────────────────────────────────"
 	@echo "  make server-setup   Prepara el entorno en el servidor (conda/GPU/.env/RAM)"
-	@echo "  make server-run     Ejecuta el pipeline en el servidor (STAGE=all|data|features|baselines|check)"
+	@echo "  make server-run     Ejecuta el pipeline en el servidor (STAGE=all|data|features|baselines|tft|tft-test|check)"
 	@echo "  make server-pack    Empaqueta resultados/logs/modelos del servidor en un .tar.gz"
 	@echo "  make import-results Importa el .tar.gz del servidor en el repo local (TARBALL=ruta)"
+	@echo ""
+	@echo "  Figuras"
+	@echo "  ─────────────────────────────────────────────────────────"
+	@echo "  make figures         PNG fig1..fig4 del README (solo lee results/)"
+	@echo "  make methods-figures PDF de Metodos del manuscrito (requiere data/processed/m5_long)"
+	@echo "  make results-figures PDF de Resultados del manuscrito (solo lee results/)"
 	@echo ""
 
 # ─── Entorno ──────────────────────────────────────────────────────────────────
@@ -320,7 +327,7 @@ tft-test:
 	@N_GPUS=$(N_GPUS) MAX_PARALLEL=$(MAX_PARALLEL) GPU_IDS="$(GPU_IDS)" SEEDS="$(TFT_SEEDS)" "$(SH_BIN)" scripts/server/run_tft.sh test
 
 tft-gate:
-	@echo "  → [GATE CRITICO] y bootstrap TFT vs LightGBM en validación..."
+	@echo "  → [GATE CRITICO] TFT B vs TFT A en validación (bootstrap pareado)..."
 	@python -m src.models.run_dl gate
 
 tft-serial:
@@ -414,3 +421,19 @@ reconcile-dev:
 	@echo "  → Humo de la reconciliación en dev (FOODS_3, 2 ventanas; no reportable)..."
 	@python -m src.reconciliation.base_ets --split val --dev --max-origins 2 --n-jobs 1 --force
 	@python -m src.reconciliation.hierarchical_reconciliation --split val --dev --max-windows 2 --force
+
+# ─── Figuras ──────────────────────────────────────────────────────────────────
+# Cada script escribe siempre a figures/. Los 6 PDF del manuscrito están versionados.
+figures:
+	@echo "  → Generando figures/fig1..fig4 (PNG del README, desde results/)..."
+	@$(PYTHON) scripts/make_figures.py
+
+# Requiere data/processed/m5_long (make etl-m5) y results/macro_shift_ranges.csv.
+methods-figures:
+	@echo "  → Generando los PDF de Métodos del manuscrito (requiere data/processed/m5_long)..."
+	@$(PYTHON) scripts/make_methods_figures.py
+
+# Solo lee results/ (sin datos crudos ni GPU).
+results-figures:
+	@echo "  → Generando los PDF de Resultados del manuscrito (solo lee results/)..."
+	@$(PYTHON) scripts/make_results_figures.py

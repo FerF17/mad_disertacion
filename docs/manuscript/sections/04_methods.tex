@@ -21,7 +21,8 @@ describen aquí se fijaron antes de evaluar el conjunto de prueba.
 
 \subsubsection{M5}
 % fuente: PROJECT_REFERENCE §4 (cobertura), §9 (nulos), §12 (EDA);
-% results/00_eda_summary.txt; scripts/make_methods_figures.py (78,23 %).
+% results/00_eda_summary.txt; scripts/make_methods_figures.py (78,23 %, calculado desde el CSV crudo sobre 1.941 días; el EDA
+% inicial results/00_eda_summary.txt, con 1.913 días, da 78,4 %).
 El conjunto principal son los datos públicos de la competencia M5
 \cite{makridakis2022m5accuracy,kaggle2020m5}: ventas diarias en unidades de
 3.049 productos en 10 tiendas de Walmart de tres estados (California, Texas y
@@ -116,7 +117,7 @@ the mutual-information filter (Configuration~C, Section~\ref{sec:design}).}
 \end{table}
 % Nombres verificados en fred.stlouisfed.org (2026-11-08): RETAILIMSA =
 % Retailers Inventories; PPIFIS = Producer Price Index by Commodity: Final
-% Demand. Ojo: src/config.py describe RETAILIMSA como "Advance Retail Sales".
+% Demand.
 
 Cada indicador entra al modelo en dos transformaciones, calculadas sobre la
 serie mensual y expandidas después a frecuencia diaria: (i) el nivel
@@ -129,7 +130,8 @@ discute en la Sección~\ref{sec:results}: en 2015 y 2016 la mayoría de los
 indicadores toma valores fuera del rango que el modelo vio en entrenamiento.
 De las 40 columnas, 27 salen de ese rango en algún día de validación y 24 en
 algún día de prueba; en el índice del dólar, la media de prueba se sitúa
-casi 8 desviaciones típicas por encima de la media de entrenamiento.
+12,6 desviaciones típicas (del periodo de entrenamiento) por encima de la media
+de entrenamiento.
 % fuente: results/macro_shift_summary.json (n_outside_train_any_day),
 % results/macro_shift_ranges.csv (z_mean_vs_train de fred_DTWEXBGS_z en test).
 

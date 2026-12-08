@@ -22,7 +22,7 @@ periodo de prueba de 143 días. Un contraste se declara significativo cuando el
 intervalo de confianza del 95~\% del bootstrap pareado no contiene el cero.
 
 % =============================================================================
-\subsection{Modelos de referencia y contraste de $H_1$}
+\subsection{Modelos de referencia y contraste de \texorpdfstring{$H_1$}{H1}}
 \label{sec:res-h1}
 
 La Tabla~\ref{tab:master} reúne el WRMSSE de todos los modelos y la
@@ -56,7 +56,7 @@ LightGBM (L2)       & A    & 0.6881 & 0.6476 \\
 TFT                 & A    & 0.7362 & 0.7068 \\
                     &      & {\scriptsize [0.707, 0.859]} & {\scriptsize [0.712, 0.794]} \\
                     & B    & 0.9391 & 0.8793 \\
-                    &      & {\scriptsize [0.961, 1.125]} & {\scriptsize [0.857, 1.236]} \\
+                    &      & {\scriptsize [0.961, 1.125]} & {\scriptsize [0.857, 1.235]} \\
 \bottomrule
 \multicolumn{4}{@{}p{0.97\columnwidth}@{}}{\scriptsize $^\dagger$The paired
 bootstrap uses a retrained run of this model (0.6657), which differs only in
@@ -116,7 +116,10 @@ LightGBM Tw.\ (C) & Val. & 0.0158 & +2.4  & [0.001, 0.030] & $-$0.02 \\
 \multicolumn{6}{@{}p{0.97\columnwidth}@{}}{\scriptsize Rows compare B with A, except the last, which compares C with A. One-sided $p$ for
 $H_1$ ($\Delta<0$) is at least 0.95 in every contrast except LightGBM L2 on
 validation ($p=0.10$). $d_z$: Cohen's effect size on the unweighted level-12
-RMSSE.}
+RMSSE. For LightGBM Tw.\ on validation, the bootstrap uses the retrained B run
+(WRMSSE 0.6657, which differs from the 0.6644 of Table~\ref{tab:master} only in
+training nondeterminism), so $\Delta=+1.8\%$ rather than the $+1.6\%$ obtained
+from Table~\ref{tab:master}.}
 \end{tabular}
 \end{table}
 % fuente: results/bootstrap_tft_test.json, results/bootstrap_tft_val.json,
@@ -134,7 +137,7 @@ secundario que no estaba registrado de antemano.
 
 La variabilidad entre semillas del TFT es considerable. En validación, la
 desviación típica entre semillas es de 0,079 en~A y 0,083 en~B; en prueba,
-de 0,042 y 0,209, esta última dominada por la semilla~1 de~B (1,236). El
+de 0,042 y 0,209, esta última dominada por la semilla~1 de~B (1,235). El
 ensamble de~A es mejor que cualquiera de sus semillas en prueba, mientras que
 el de~B queda por detrás de su mejor semilla (0,857). Aun así, los rangos de
 las semillas de~A y~B no se solapan en ninguno de los dos periodos
@@ -246,7 +249,7 @@ paired-bootstrap confidence intervals.}
 \end{figure}
 
 Aun corregida, la brecha sigue siendo positiva y significativa en los dos
-periodos: +11,2~\% en validación y +6,3~\% en prueba, con intervalo
+periodos: +11,2~\% en validación y +6,3~\% en prueba, con intervalo en prueba
 [+0,036;~+0,047] y $d_z=0{,}23$. Por nivel, sigue concentrada en los
 agregados: entre +6,6~\% y +12,1~\% en los niveles 1 a 9 y como máximo
 +1,6~\% en los de producto (Fig.~\ref{fig:levels}). Se cumple, por tanto, el
@@ -505,7 +508,9 @@ CI entirely positive. FOODS\_3 figures use the subset's own hierarchy, so
 only signs and significance are comparable. Validation rows of LightGBM on
 FOODS\_3 come from the initial development run; the other FOODS\_3 rows come
 from the independent reimplementation (TFT with 600 training steps and the
-168-day window).}
+168-day window). The +1.6\% of LightGBM Tw.\ on validation (Full M5) uses the
+baseline run (0.6644); the bootstrap uses a retrained run of B (0.6657, same
+model, training nondeterminism) and gives +1.8\% (Table~\ref{tab:contrasts}).}
 \end{tabular}
 \end{table}
 % fuente: FOODS_3 val LightGBM: results/baseline_results_dev.csv;

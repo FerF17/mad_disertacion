@@ -71,8 +71,8 @@ mlartifacts/
 # ─── Resultados y figuras intermedias ────────────────────────────────────────
 results/*
 !results/.gitkeep
-# Artefactos auditables de S2 — se commitean a propósito (ver DECISIONS.md
-# D-11/H-07/H-08 y PROJECT_REFERENCE.md): S3/S4 los leen en vez de re-derivar
+# Artefactos auditables de S2 — se commitean a propósito (ver docs/DECISIONS.md
+# D-11/H-07/H-08 y docs/PROJECT_REFERENCE.md en el tag git design-log): S3/S4 los leen en vez de re-derivar
 # la selección o el escalador macro.
 !results/macro_scaler.json
 !results/macro_feature_selection.json
@@ -132,6 +132,13 @@ figures/*
 !figures/fig2_brecha_por_nivel.png
 !figures/fig3_sensibilidad_h25.png
 !figures/fig4_reconciliacion_test.png
+# PDF vectoriales del manuscrito (\graphicspath de main.tex): se versionan para que un clon compile.
+!figures/methods_eda_m5.pdf
+!figures/methods_macro_shift.pdf
+!figures/results_ranking.pdf
+!figures/results_levels.pdf
+!figures/results_robustness.pdf
+!figures/results_reconciliation.pdf
 
 # ─── Testing y cobertura ─────────────────────────────────────────────────────
 .pytest_cache/

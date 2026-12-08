@@ -19,7 +19,7 @@ tienda se agregan por departamento, categoría, tienda, estado y total, y cada
 nivel alimenta decisiones distintas, desde la reposición de stock en el punto de venta
 hasta la planificación financiera.
 
-La competencia 'M5 Forecasting Competition' convirtió este problema en un benchmark público: 30.490 series
+La competencia \emph{M5 Forecasting Competition} convirtió este problema en un benchmark público: 30.490 series
 diarias de producto-tienda de Walmart, organizadas en 12 niveles de agregación
 que suman 42.840 series y evaluadas con el error cuadrático escalado ponderado
 (WRMSSE) \cite{makridakis2022m5accuracy}. Sus resultados mostraron el dominio
@@ -105,9 +105,11 @@ de la jerarquía y la reconciliación no lo corrige.
 Las contribuciones de este trabajo son cuatro:
 \begin{itemize}
   \item Un resultado negativo riguroso sobre el valor de la macro de FRED en el
-        pronóstico jerárquico del M5, consistente en dos periodos de evaluación,
-        dos familias de modelos y una replicación independiente sobre un
-        subconjunto de desarrollo.
+        pronóstico jerárquico del M5: la macro no lo mejora en ninguno de los dos
+        periodos de evaluación ni en ninguna de las dos familias de modelos
+        (en LightGBM la diferencia no es significativa en validación), y una
+        replicación independiente sobre un subconjunto de desarrollo apunta en
+        la misma dirección.
   \item Un protocolo anti-fuga en tres capas para covariables exógenas en
         pronóstico a horizonte, que distingue entre una variable que no mira el
         futuro y una variable que está realmente disponible en el origen del

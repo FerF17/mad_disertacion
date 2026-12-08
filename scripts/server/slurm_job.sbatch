@@ -17,7 +17,10 @@
 #SBATCH --mem=64G
 #SBATCH --cpus-per-task=16
 #SBATCH --time=06:00:00
-# Descomentar la siguiente línea cuando se implemente S4 (TFT, requiere GPU):
+# Descomentar la siguiente línea para las etapas con TFT (S4, ya implementado;
+# `all` incluye `tft` y exige GPU). Ojo: --mem=64G y --time=06:00:00 pueden
+# quedar cortos para el TFT (validación: hasta ~3 h y ~37,5 GB por run; ver
+# docs/SERVER.md, que pide >= 40 GB de RAM y 4 GPU). Ajustar antes de usarlo.
 # #SBATCH --gres=gpu:1
 
 set -euo pipefail
