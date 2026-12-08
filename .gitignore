@@ -84,6 +84,8 @@ results/*
 !results/wrmsse_weights.parquet
 !results/baseline_metrics.json
 !results/shap_baseline_lgbm.csv
+# Réplica en el subset dev (FOODS_3): la cita la tabla tab:dev del manuscrito.
+!results/baseline_results_dev.csv
 # Resultado del bootstrap pareado (D-25): se commitea, es evidencia del [GATE].
 !results/bootstrap_lgbm_val.json
 # Resultado del HPO del TFT (Fase 4): el journal de Optuna NO se versiona.

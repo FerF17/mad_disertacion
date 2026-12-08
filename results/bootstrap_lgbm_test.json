@@ -4,7 +4,7 @@
   "scope": "test",
   "n_boot": 1000,
   "seed": 42,
-  "method": "Bootstrap pareado estratificado por nivel sobre las contribuciones w_i*RMSSE_i del WRMSSE (13 ventanas apiladas); p unilateral H1: delta<0.",
+  "method": "Bootstrap pareado estratificado por nivel sobre las contribuciones w_i*RMSSE_i del WRMSSE (5 ventanas apiladas del scope test); p unilateral H1: delta<0.",
   "comparisons": [
     {
       "a": "A/tweedie",

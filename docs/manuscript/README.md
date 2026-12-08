@@ -3,7 +3,7 @@
 Estructura: `main.tex` (portada USFQ + cuerpo IEEE), `frontmatter/` (resumen y abstract), `sections/` (01 a 06), `manuscript.bib`, `.latexmkrc` y `WRITING_PLAN.md` (plan de redacción; fuera de git).
 El cuerpo (secciones 01 a 06) es un borrador v1 en español; el título, el abstract, las palabras clave en inglés, los captions y el contenido de las tablas y figuras están en inglés. La traducción del cuerpo es un pendiente.
 
-Pendientes humanos: Dedicatoria y Agradecimientos (texto de plantilla en rojo en `main.tex`), confirmar el título (`% TODO` en `main.tex`) y, si el programa lo exige, traducir el cuerpo al inglés.
+Pendientes humanos: revisar los borradores de Dedicatoria y Agradecimientos (marcados `% BORRADOR` en `main.tex`) y, tras la revisión completa del documento, traducir el cuerpo al inglés. El título está confirmado.
 
 ## Figuras
 
