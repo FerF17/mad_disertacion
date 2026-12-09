@@ -171,3 +171,6 @@ logs/
 
 # ─── Empaquetado de resultados del servidor universitario ────────────────────
 server_results_*.tar.gz
+
+# ─── Simposio y Presentación Final (Defensa de trabajo) ──────────────────────
+simposio & presentacion/
